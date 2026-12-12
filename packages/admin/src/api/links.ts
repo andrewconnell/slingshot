@@ -98,7 +98,11 @@ const deleteLinkRoute = createRoute({
   tags,
   request: { params: IdParams },
   responses: {
-    204: { description: 'Deleted, and removed from KV.' },
+    204: {
+      description:
+        'Deleted with its click history, imported short.io history included, ' +
+        'and removed from KV.',
+    },
     400: invalidResponse,
     401: unauthorizedResponse,
     404: notFoundResponse,
