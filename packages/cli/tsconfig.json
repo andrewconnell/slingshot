@@ -3,10 +3,11 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "target": "es2023",
-    "module": "nodenext",
-    "moduleResolution": "nodenext",
+    "module": "preserve",
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true,
     "allowImportingTsExtensions": true,
     "types": ["node"]
   },
-  "include": ["src/**/*.ts", "test/**/*.ts", "vitest.config.mts"]
+  "include": ["src/**/*.ts", "test/**/*.ts", "vitest.config.mts", "build.mts"]
 }

@@ -1,16 +1,42 @@
 {
   "name": "@andrewconnell/slingshot-cli",
   "version": "0.0.0",
+  "description": "Import, verify, export and apply Slingshot shortlinks from the command line.",
   "license": "MIT",
   "type": "module",
+  "bin": {
+    "slingshot": "dist/slingshot.mjs"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22.18.0 <23 || >=24.2.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/andrewconnell/slingshot.git",
+    "directory": "packages/cli"
+  },
+  "homepage": "https://github.com/andrewconnell/slingshot/tree/main/packages/cli#readme",
+  "bugs": {
+    "url": "https://github.com/andrewconnell/slingshot/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
+    "build": "node build.mts",
+    "prepack": "node build.mts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage"
   },
   "devDependencies": {
+    "@andrewconnell/slingshot-core": "*",
     "@types/node": "^26.6.12",
     "@vitest/coverage-v8": "^5.1.2",
+    "esbuild": "^0.28.2",
     "vitest": "^5.1.2"
   }
 }

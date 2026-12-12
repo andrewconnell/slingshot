@@ -44,3 +44,4 @@ export type {
   RedirectStatus,
   UtmKey,
 } from './types';
+export { VERIFY_HOST_HEADER } from './verify';

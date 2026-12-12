@@ -5,7 +5,11 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./slug": "./src/slug.ts",
+    "./path": "./src/path.ts",
+    "./discovery": "./src/discovery.ts",
+    "./verify": "./src/verify.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json",

@@ -1,0 +1,120 @@
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import {
+  UsageError,
+  archiveDir,
+  parseApiOrigin,
+  parseHostnameArg,
+  readSecret,
+  readSetting,
+} from '../src/config.ts';
+import { testDeps } from './helpers/deps.ts';
+
+describe('readSecret', () => {
+  it('returns the trimmed value', () => {
+    const deps = testDeps({ env: { SHORT_IO_API_KEY: '  k  ' } });
+    expect(readSecret(deps, 'SHORT_IO_API_KEY')).toBe('k');
+  });
+
+  it.each([{}, { SHORT_IO_API_KEY: '' }, { SHORT_IO_API_KEY: '  ' }])(
+    'refuses %j',
+    (env) => {
+      const deps = testDeps({ env });
+      expect(() => readSecret(deps, 'SHORT_IO_API_KEY')).toThrow(
+        new UsageError('Set SHORT_IO_API_KEY in the environment.'),
+      );
+    },
+  );
+});
+
+describe('readSetting', () => {
+  it('falls back to the environment', () => {
+    const deps = testDeps({ env: { SLINGSHOT_API_URL: 'https://e.test' } });
+    expect(readSetting(deps, undefined, 'SLINGSHOT_API_URL', 'api-url')).toBe(
+      'https://e.test',
+    );
+  });
+
+  it('prefers the flag', () => {
+    const deps = testDeps({ env: { SLINGSHOT_API_URL: 'https://e.test' } });
+    expect(
+      readSetting(deps, 'https://f.test', 'SLINGSHOT_API_URL', 'api-url'),
+    ).toBe('https://f.test');
+  });
+
+  it('refuses when neither is set', () => {
+    const deps = testDeps();
+    expect(() =>
+      readSetting(deps, undefined, 'SLINGSHOT_API_URL', 'api-url'),
+    ).toThrow(new UsageError('Pass --api-url or set SLINGSHOT_API_URL.'));
+  });
+});
+
+describe('parseApiOrigin', () => {
+  it.each([
+    ['https://links.example.com/', 'https://links.example.com'],
+    ['https://links.example.com', 'https://links.example.com'],
+    ['http://localhost:8787', 'http://localhost:8787'],
+    ['http://127.0.0.1:8787/', 'http://127.0.0.1:8787'],
+  ])('accepts %s', (value, origin) => {
+    expect(parseApiOrigin(value)).toBe(origin);
+  });
+
+  it.each([
+    'http://links.example.com',
+    'https://links.example.com/api',
+    'https://u:p@links.example.com',
+    'https://links.example.com/?x=1',
+    'https://links.example.com/#x',
+    'ftp://x.test',
+    'not a url',
+  ])('refuses %s', (value) => {
+    expect(() => parseApiOrigin(value)).toThrow(
+      new UsageError(
+        '--api-url must be an origin such as https://links.example.com',
+      ),
+    );
+  });
+});
+
+describe('parseHostnameArg', () => {
+  it.each([
+    ['ACONN.me.', 'aconn.me'],
+    ['aka.codedeploygo.live', 'aka.codedeploygo.live'],
+    ['bücher.example', 'xn--bcher-kva.example'],
+  ])('normalizes %s', (value, hostname) => {
+    expect(parseHostnameArg(value)).toBe(hostname);
+  });
+
+  it.each([
+    '',
+    'localhost',
+    'a b.com',
+    'aconn.me/x',
+    'aconn.me\\x',
+    'u@aconn.me',
+    'aconn.me:8080',
+    'aconn.me?x',
+    'aconn.me#x',
+    '1.2.3.4',
+    '%%',
+  ])('refuses %j', (value) => {
+    expect(() => parseHostnameArg(value)).toThrow(
+      new UsageError(`${value} is not a hostname`),
+    );
+  });
+});
+
+describe('archiveDir', () => {
+  it('defaults to slingshot-archive under the cwd', () => {
+    const deps = testDeps();
+    expect(archiveDir(deps, undefined)).toBe(
+      resolve(deps.cwd, 'slingshot-archive'),
+    );
+  });
+
+  it('resolves a flag against the cwd', () => {
+    const deps = testDeps();
+    expect(archiveDir(deps, 'out')).toBe(resolve(deps.cwd, 'out'));
+  });
+});
