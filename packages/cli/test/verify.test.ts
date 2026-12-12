@@ -1,0 +1,461 @@
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import {
+  compareObserved,
+  probeUrl,
+  VERIFY_TIMEOUT_MS,
+  VERIFY_USER_AGENT,
+  verify,
+  type Observed,
+} from '../src/commands/verify.ts';
+import { COMMANDS, main, USAGE } from '../src/main.ts';
+import { VERSION } from '../src/version.ts';
+import { testDeps, type TestDeps } from './helpers/deps.ts';
+import { fakeFetch, jsonReply, type RecordedCall, type Reply } from './helpers/fetch.ts';
+
+const API = 'https://links.example.com';
+const VIA = 'verify.example.net';
+const env = { SLINGSHOT_API_URL: API, SLINGSHOT_API_TOKEN: 'slt_secret_value' };
+const slingLinks = `GET ${API}/api/links?domain=aconn.me&limit=200`;
+const DEST = 'https://www.example.com/';
+
+// reason: JSON read back from the archive
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Json = any;
+
+function apiLink(slug: string, over: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    id: `id-${slug}`,
+    domain: 'aconn.me',
+    slug,
+    shortUrl: `https://aconn.me/${slug}`,
+    destination: DEST,
+    title: null,
+    status: 302,
+    tags: [],
+    utm: { source: null, medium: null, campaign: null, term: null, content: null },
+    expiresAt: null,
+    expiredDestination: null,
+    source: 'shortio-import',
+    shortioId: `lnk_${slug}`,
+    createdAt: '2021-01-01T00:00:00.000Z',
+    updatedAt: '2021-01-01T00:00:00.000Z',
+    ...over,
+  };
+}
+
+const imported = [apiLink('a'), apiLink('b'), apiLink('c')];
+const withCreated = [...imported, apiLink('own', { source: 'created', shortioId: null })];
+
+function redirect(status: number, location: string | null, body = false): Response {
+  return new Response(body ? 'moved' : null, {
+    status,
+    headers: location === null ? {} : { location },
+  });
+}
+
+const shortio = (slug: string) => `GET https://aconn.me/${slug}`;
+const viaUrl = (slug: string) => `GET https://${VIA}/${slug}`;
+
+interface Init {
+  links?: unknown[];
+  routes?: Record<string, Reply | Reply[]>;
+  deps?: TestDeps;
+}
+
+/** Every slug answers 301 to DEST on short.io and through the verify host. */
+function setup(over: Init = {}) {
+  const links = over.links ?? withCreated;
+  const routes: Record<string, Reply | Reply[]> = {
+    [slingLinks]: jsonReply(200, { links, nextCursor: null }),
+  };
+  for (const slug of ['a', 'b', 'c', 'own', 'd']) {
+    routes[shortio(slug)] = () => redirect(301, DEST, true);
+    routes[viaUrl(slug)] = () => redirect(301, DEST);
+  }
+  Object.assign(routes, over.routes);
+  const fake = fakeFetch(routes);
+  const inits: (RequestInit | undefined)[] = [];
+  const deps = over.deps ?? testDeps({ env });
+  deps.fetch = (input, init) => {
+    inits.push(init);
+    return fake.fetch(input, init);
+  };
+  return { deps, calls: fake.calls, inits };
+}
+
+const archivePath = (deps: TestDeps, ...parts: string[]) =>
+  join(deps.cwd, 'slingshot-archive', ...parts);
+
+function readArchive(deps: TestDeps, ...parts: string[]): Json {
+  return JSON.parse(readFileSync(archivePath(deps, ...parts), 'utf8'));
+}
+
+function writeArchive(deps: TestDeps, parts: string[], value: unknown): void {
+  const file = archivePath(deps, ...parts);
+  mkdirSync(join(file, '..'), { recursive: true });
+  writeFileSync(file, JSON.stringify(value));
+}
+
+const via = ['--domain', 'aconn.me', '--via', VIA];
+const live = ['--domain', 'aconn.me', '--live'];
+const probes = (calls: RecordedCall[]) => calls.filter((c) => !c.url.startsWith(API));
+
+describe('verify --via', () => {
+  it('passes when status and Location are equal on every imported slug', async () => {
+    const { deps, calls, inits } = setup();
+    expect(await verify(via, deps)).toBe(0);
+    expect(deps.stdout).toEqual(['aconn.me: 3 slugs checked, 0 mismatches.']);
+    const sent = probes(calls);
+    expect(sent).toHaveLength(6);
+    expect(sent.map((c) => c.url)).not.toContain('https://aconn.me/own');
+    expect(sent.map((c) => c.url)).not.toContain(`https://${VIA}/own`);
+    const probeInits = inits.filter((i) => i?.redirect !== undefined);
+    expect(probeInits).toHaveLength(6);
+    for (const init of probeInits) {
+      expect(init?.redirect).toBe('manual');
+      expect(init?.method).toBe('GET');
+      expect(init?.signal).toBeInstanceOf(AbortSignal);
+    }
+    for (const call of sent) {
+      expect(call.headers.get('user-agent')).toMatch(/^SlingshotVerifyBot\//);
+      const viaCall = call.url.startsWith(`https://${VIA}/`);
+      expect(call.headers.get('x-slingshot-host')).toBe(viaCall ? 'aconn.me' : null);
+    }
+    expect(readArchive(deps, 'aconn.me', 'verify-expected.json')).toEqual({
+      version: 1,
+      domain: 'aconn.me',
+      recordedAt: '2026-12-12T00:00:00.000Z',
+      expected: {
+        a: { status: 301, location: DEST },
+        b: { status: 301, location: DEST },
+        c: { status: 301, location: DEST },
+      },
+    });
+    expect(readArchive(deps, 'aconn.me', 'verify-report.json')).toEqual({
+      version: 1,
+      domain: 'aconn.me',
+      mode: 'via',
+      checkedAt: '2026-12-12T00:00:00.000Z',
+      checked: 3,
+      mismatches: [],
+    });
+  });
+
+  it('paces the slugs and never prints the token', async () => {
+    const { deps } = setup();
+    await verify([...via, '--interval-ms', '250'], deps);
+    expect(deps.sleeps).toEqual([250, 250]);
+    expect([...deps.stdout, ...deps.stderr].join('\n')).not.toContain('slt_secret_value');
+  });
+
+  it('sends the punycode hostname in the header and encodes the slug', async () => {
+    const deps = testDeps({ env });
+    const links = [apiLink('a b')];
+    const routes = {
+      'GET https://xn--bcher-kva.example/a%20b': () => redirect(301, DEST),
+      [`GET https://${VIA}/a%20b`]: () => redirect(301, DEST),
+      [`GET ${API}/api/links?domain=xn--bcher-kva.example&limit=200`]: jsonReply(200, {
+        links: links.map((l) => ({ ...l, domain: 'xn--bcher-kva.example' })),
+        nextCursor: null,
+      }),
+    };
+    const { deps: d, calls } = setup({ deps, links, routes });
+    expect(await verify(['--domain', 'Bücher.example', '--via', VIA], d)).toBe(0);
+    const viaCall = calls.find((c) => c.url === `https://${VIA}/a%20b`);
+    expect(viaCall?.headers.get('x-slingshot-host')).toBe('xn--bcher-kva.example');
+  });
+
+  it('fails when the status differs', async () => {
+    const { deps } = setup({ routes: { [viaUrl('b')]: () => redirect(302, DEST) } });
+    expect(await verify(via, deps)).toBe(1);
+    expect(deps.stdout).toEqual([
+      `MISMATCH b: short.io 301 ${DEST} | slingshot 302 ${DEST}`,
+      'aconn.me: 3 slugs checked, 1 mismatch.',
+    ]);
+    const report = readArchive(deps, 'aconn.me', 'verify-report.json');
+    expect(report.mismatches).toEqual([
+      {
+        slug: 'b',
+        expected: { status: 301, location: DEST },
+        actual: { status: 302, location: DEST },
+        hint: null,
+      },
+    ]);
+  });
+
+  it('fails on a different query order and says so', async () => {
+    const { deps } = setup({
+      routes: {
+        [shortio('a')]: () => redirect(301, 'https://www.example.com/?a=1&b=2'),
+        [viaUrl('a')]: () => redirect(301, 'https://www.example.com/?b=2&a=1'),
+      },
+    });
+    expect(await verify(via, deps)).toBe(1);
+    expect(deps.stdout[0]).toBe(
+      'MISMATCH a: short.io 301 https://www.example.com/?a=1&b=2 | slingshot 301 https://www.example.com/?b=2&a=1 (same parameters in a different order)',
+    );
+  });
+
+  it('fails on different percent-encoding and says so', async () => {
+    const { deps } = setup({
+      routes: {
+        [shortio('a')]: () => redirect(301, 'https://www.example.com/a%20b'),
+        [viaUrl('a')]: () => redirect(301, 'https://www.example.com/a b'),
+      },
+    });
+    expect(await verify(via, deps)).toBe(1);
+    expect(deps.stdout[0]).toContain('(same URL with different percent-encoding)');
+  });
+
+  it('fails when Location is missing on one side', async () => {
+    const { deps } = setup({ routes: { [viaUrl('c')]: () => redirect(301, null) } });
+    expect(await verify(via, deps)).toBe(1);
+    expect(deps.stdout[0]).toBe(
+      `MISMATCH c: short.io 301 ${DEST} | slingshot 301 - (Location missing on one side)`,
+    );
+  });
+
+  it('treats a probe that throws as a mismatch without printing the cause', async () => {
+    const { deps } = setup({
+      routes: {
+        [viaUrl('b')]: () => {
+          throw new TypeError('fetch failed', { cause: new Error('secret-cause') });
+        },
+      },
+    });
+    expect(await verify(via, deps)).toBe(1);
+    expect(deps.stdout[0]).toBe(
+      `MISMATCH b: short.io 301 ${DEST} | slingshot error (request failed)`,
+    );
+    expect(JSON.stringify([deps.stdout, deps.stderr])).not.toContain('secret-cause');
+    const report = readArchive(deps, 'aconn.me', 'verify-report.json');
+    expect(report.mismatches[0].actual).toEqual({ error: 'request failed' });
+  });
+
+  it('records an error from short.io and fails on it', async () => {
+    const { deps } = setup({
+      routes: {
+        [shortio('a')]: () => {
+          throw new DOMException('slow', 'TimeoutError');
+        },
+      },
+    });
+    expect(await verify(via, deps)).toBe(1);
+    expect(deps.stdout[0]).toBe(
+      `MISMATCH a: short.io error (timed out) | slingshot 301 ${DEST}`,
+    );
+    expect(readArchive(deps, 'aconn.me', 'verify-expected.json').expected.a).toEqual({
+      error: 'timed out',
+    });
+  });
+
+  it('fails when the domain has no imported links', async () => {
+    const { deps } = setup({ links: [apiLink('own', { source: 'created', shortioId: null })] });
+    expect(await verify(via, deps)).toBe(1);
+    expect(deps.stderr).toEqual(['No imported links on aconn.me. Run import-links first.']);
+    expect(existsSync(archivePath(deps, 'aconn.me', 'verify-expected.json'))).toBe(false);
+  });
+
+  it('writes under --archive-dir', async () => {
+    const { deps } = setup();
+    expect(await verify([...via, '--archive-dir', 'elsewhere'], deps)).toBe(0);
+    expect(existsSync(join(deps.cwd, 'elsewhere', 'aconn.me', 'verify-expected.json'))).toBe(true);
+  });
+});
+
+describe('verify --live', () => {
+  const recorded = {
+    version: 1,
+    domain: 'aconn.me',
+    recordedAt: '2026-12-11T00:00:00.000Z',
+    expected: {
+      a: { status: 301, location: DEST },
+      b: { status: 301, location: DEST },
+      c: { status: 301, location: DEST },
+    },
+  };
+
+  function liveSetup(over: Init & { expected?: unknown } = {}) {
+    const s = setup(over);
+    if (over.expected !== null) {
+      writeArchive(s.deps, ['aconn.me', 'verify-expected.json'], over.expected ?? recorded);
+    }
+    return s;
+  }
+
+  it('passes when the live answers equal the recorded ones', async () => {
+    const { deps, calls } = liveSetup();
+    expect(await verify(live, deps)).toBe(0);
+    expect(deps.stdout).toEqual(['aconn.me: 3 slugs checked, 0 mismatches.']);
+    expect(probes(calls).map((c) => c.url)).toEqual([
+      'https://aconn.me/a',
+      'https://aconn.me/b',
+      'https://aconn.me/c',
+    ]);
+    expect(probes(calls).every((c) => c.headers.get('x-slingshot-host') === null)).toBe(true);
+    expect(readArchive(deps, 'aconn.me', 'verify-report.json').mode).toBe('live');
+  });
+
+  it('fails when a live answer changed', async () => {
+    const { deps } = liveSetup({ routes: { [shortio('c')]: () => redirect(302, DEST) } });
+    expect(await verify(live, deps)).toBe(1);
+    expect(deps.stdout[0]).toBe(`MISMATCH c: short.io 301 ${DEST} | slingshot 302 ${DEST}`);
+  });
+
+  it('exits 2 without a recorded file', async () => {
+    const { deps, calls } = liveSetup({ expected: null });
+    expect(await main(['verify', ...live], deps)).toBe(2);
+    expect(deps.stderr[0]).toBe('Run verify --via first, before cutover.');
+    expect(probes(calls)).toEqual([]);
+  });
+
+  it('reports a slug imported after the recording as not recorded', async () => {
+    const { deps, calls } = liveSetup({ links: [...imported, apiLink('d')] });
+    expect(await verify(live, deps)).toBe(1);
+    expect(deps.stdout).toEqual([
+      'MISMATCH d: not recorded (run verify --via again after the last import)',
+      'aconn.me: 4 slugs checked, 1 mismatch.',
+    ]);
+    expect(probes(calls).map((c) => c.url)).not.toContain('https://aconn.me/d');
+    const report = readArchive(deps, 'aconn.me', 'verify-report.json');
+    expect(report.mismatches).toEqual([
+      { slug: 'd', expected: null, actual: null, hint: 'not recorded' },
+    ]);
+  });
+
+  it('checks a recorded slug that is no longer listed', async () => {
+    const { deps, calls } = liveSetup({ links: [apiLink('a'), apiLink('b')] });
+    expect(await verify(live, deps)).toBe(0);
+    expect(probes(calls)).toHaveLength(3);
+  });
+
+  it('compares against a recorded error as a mismatch', async () => {
+    const expected = { ...recorded, expected: { ...recorded.expected, a: { error: 'timed out' } } };
+    const { deps } = liveSetup({ expected });
+    expect(await verify(live, deps)).toBe(1);
+    expect(deps.stdout[0]).toBe(`MISMATCH a: short.io error (timed out) | slingshot 301 ${DEST}`);
+  });
+
+  it.each([
+    ['another domain', { ...recorded, domain: 'other.example' }],
+    ['an unknown version', { ...recorded, version: 2 }],
+    ['no answers', { ...recorded, expected: [] }],
+    ['a malformed answer', { ...recorded, expected: { a: { status: '301' } } }],
+    ['an answer that is not an object', { ...recorded, expected: { a: 301 } }],
+    ['a malformed location', { ...recorded, expected: { a: { status: 301, location: 5 } } }],
+    ['not an object', 'text'],
+  ])('rejects a recorded file with %s', async (_name, expected) => {
+    const { deps } = liveSetup({ expected });
+    expect(await main(['verify', ...live], deps)).toBe(1);
+    expect(deps.stderr[0]).toContain('verify-expected.json is not a verify record for aconn.me.');
+  });
+});
+
+describe('verify usage', () => {
+  it.each([
+    ['both', ['--domain', 'aconn.me', '--via', VIA, '--live']],
+    ['neither', ['--domain', 'aconn.me']],
+  ])('exits 2 with %s of --via and --live', async (_name, args) => {
+    const { deps, calls } = setup();
+    expect(await main(['verify', ...args], deps)).toBe(2);
+    expect(deps.stderr[0]).toBe('Pass exactly one of --via <hostname> or --live.');
+    expect(calls).toEqual([]);
+  });
+
+  it('exits 2 when --via is the domain itself', async () => {
+    const { deps } = setup();
+    expect(await main(['verify', '--domain', 'aconn.me', '--via', 'ACONN.me.'], deps)).toBe(2);
+    expect(deps.stderr[0]).toBe('--via must be the verify hostname, not the domain itself.');
+  });
+
+  it('exits 2 without --domain', async () => {
+    const { deps } = setup();
+    expect(await main(['verify', '--live'], deps)).toBe(2);
+    expect(deps.stderr[0]).toBe('Pass --domain <hostname>.');
+  });
+
+  it.each(['abc', '-1', '1.5'])('rejects --interval-ms %s', async (value) => {
+    const { deps } = setup();
+    expect(await main(['verify', ...via, '--interval-ms', value], deps)).toBe(2);
+    expect(deps.stderr[0]).toContain('--interval-ms');
+  });
+
+  it('is registered and listed in the usage', () => {
+    expect(Object.keys(COMMANDS)).toContain('verify');
+    expect(USAGE).toContain('verify');
+  });
+});
+
+describe('probeUrl', () => {
+  it('uses a user agent that names the version and a 15 second timeout', async () => {
+    expect(VERIFY_USER_AGENT).toBe(
+      `SlingshotVerifyBot/${VERSION} (+https://github.com/andrewconnell/slingshot)`,
+    );
+    expect(VERIFY_TIMEOUT_MS).toBe(15000);
+  });
+
+  it('cancels the body and reads status and Location', async () => {
+    let cancelled = false;
+    const body = new ReadableStream({
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const deps = testDeps({
+      fetch: () =>
+        Promise.resolve(new Response(body, { status: 307, headers: { location: '/x' } })),
+    });
+    expect(await probeUrl(deps, 'https://aconn.me/a')).toEqual({ status: 307, location: '/x' });
+    expect(cancelled).toBe(true);
+  });
+
+  it('reports an abort as timed out and anything else as failed', async () => {
+    const fail = (error: unknown) =>
+      probeUrl(testDeps({ fetch: () => Promise.reject(error) }), 'https://aconn.me/a');
+    expect(await fail(new DOMException('x', 'TimeoutError'))).toEqual({ error: 'timed out' });
+    expect(await fail(new DOMException('x', 'AbortError'))).toEqual({ error: 'timed out' });
+    expect(await fail(new TypeError('x'))).toEqual({ error: 'request failed' });
+    expect(await fail('boom')).toEqual({ error: 'request failed' });
+  });
+});
+
+describe('compareObserved', () => {
+  const ok = (status: number, location: string | null): Observed => ({ status, location });
+
+  it('matches only equal status and equal Location strings', () => {
+    expect(compareObserved(ok(301, DEST), ok(301, DEST))).toEqual({ match: true, hint: null });
+    expect(compareObserved(ok(404, null), ok(404, null))).toEqual({ match: true, hint: null });
+    expect(compareObserved(ok(301, DEST), ok(302, DEST))).toEqual({ match: false, hint: null });
+    expect(compareObserved(ok(301, DEST), ok(301, `${DEST}x`))).toEqual({
+      match: false,
+      hint: null,
+    });
+    expect(compareObserved(ok(301, DEST), ok(301, null)).hint).toBe('Location missing on one side');
+    expect(compareObserved(ok(301, null), ok(301, DEST)).hint).toBe('Location missing on one side');
+  });
+
+  it('never matches an error, not even two equal ones', () => {
+    const err: Observed = { error: 'request failed' };
+    expect(compareObserved(err, err)).toEqual({ match: false, hint: null });
+    expect(compareObserved(err, ok(301, DEST))).toEqual({ match: false, hint: null });
+    expect(compareObserved(ok(301, DEST), err)).toEqual({ match: false, hint: null });
+  });
+
+  it('hints at reordered parameters only when nothing else differs', () => {
+    const order = 'same parameters in a different order';
+    expect(compareObserved(ok(301, '/p?a=1&b=2'), ok(301, '/p?b=2&a=1')).hint).toBe(order);
+    expect(compareObserved(ok(301, '/p?a=1&a=2'), ok(301, '/p?a=2&a=1')).hint).toBe(order);
+    expect(compareObserved(ok(301, '/p?a=1&b=2'), ok(301, '/q?b=2&a=1')).hint).toBeNull();
+    expect(compareObserved(ok(301, '/p?a=1'), ok(301, '/p?a=2')).hint).toBeNull();
+    expect(compareObserved(ok(301, '/p?a=1#x'), ok(301, '/p?a=1#y')).hint).toBeNull();
+  });
+
+  it('hints at percent-encoding, and survives a malformed escape', () => {
+    const enc = 'same URL with different percent-encoding';
+    expect(compareObserved(ok(301, '/a%20b'), ok(301, '/a b')).hint).toBe(enc);
+    expect(compareObserved(ok(301, '/a%zz'), ok(301, '/a b')).hint).toBeNull();
+    expect(compareObserved(ok(301, '/a%20b'), ok(301, '/a%20c')).hint).toBeNull();
+  });
+});

@@ -1,6 +1,7 @@
 import { importHistory, probeHistory } from './commands/history.ts';
 import { importLinks } from './commands/import-links.ts';
 import { inventory } from './commands/inventory.ts';
+import { verify } from './commands/verify.ts';
 import { whoami } from './commands/whoami.ts';
 import { EXIT, UsageError } from './config.ts';
 import type { Deps } from './deps.ts';
@@ -17,6 +18,7 @@ export const COMMANDS: Record<string, Command> = {
   'import-links': importLinks,
   inventory,
   'probe-history': probeHistory,
+  verify,
   whoami,
 };
 
@@ -28,6 +30,8 @@ Commands:
   probe-history   Check one link's short.io statistics for a daily series
   import-history  Import short.io click history for imported links
                   (--refresh imports finished links again before cutover)
+  verify          Compare short.io and Slingshot redirects before cutover
+                  (--via <verify hostname> before, --live after)
   whoami          Check the API token and show the account
   help            Show this help
   --version       Print the version`;
