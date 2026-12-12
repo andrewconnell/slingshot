@@ -5,6 +5,10 @@ import { rethrowAs } from '../service/d1-errors';
 import { ApiFailure } from '../service/errors';
 import { CONTROL } from '../service/schemas';
 
+// With the u flag a whole pair is one code point, so only an unpaired
+// surrogate matches.
+const LONE_SURROGATE = /\p{Cs}/u;
+
 // The click_breakdown.dimension CHECK values.
 export const BREAKDOWN_DIMENSIONS = [
   'country',
@@ -35,8 +39,9 @@ export const HistoryBody = z
       .array(
         z.strictObject({
           dimension: z.enum(BREAKDOWN_DIMENSIONS),
-          // no control characters, as in tag names: their JSON escapes
-          // would grow the batch's string past D1's limit
+          // no control characters (as in tag names) and no lone
+          // surrogates: their JSON escapes would grow the batch's
+          // string past D1's limit
           value: z
             .string()
             .trim()
@@ -44,6 +49,9 @@ export const HistoryBody = z
             .max(200)
             .refine((v) => !CONTROL.test(v), {
               message: 'must not contain control characters',
+            })
+            .refine((v) => !LONE_SURROGATE.test(v), {
+              message: 'must not contain a lone surrogate',
             }),
           clicks: Count,
         }),

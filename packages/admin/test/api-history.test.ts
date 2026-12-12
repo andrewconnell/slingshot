@@ -271,6 +271,14 @@ describe('PUT /api/links/{id}/history', () => {
       { ...BODY, breakdowns: [{ dimension: 'browser', value: 'Chr\nome', clicks: 1 }] },
     ],
     [
+      'a breakdown value with a lone high surrogate',
+      { ...BODY, breakdowns: [{ dimension: 'browser', value: 'Chr\uD800ome', clicks: 1 }] },
+    ],
+    [
+      'a breakdown value with a lone low surrogate',
+      { ...BODY, breakdowns: [{ dimension: 'browser', value: '\uDC00Chrome', clicks: 1 }] },
+    ],
+    [
       'a breakdown value with DEL',
       { ...BODY, breakdowns: [{ dimension: 'browser', value: 'Chrome\u007f', clicks: 1 }] },
     ],
@@ -281,6 +289,18 @@ describe('PUT /api/links/{id}/history', () => {
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('invalid_request');
     expect(await totalRows(link.id)).toBe(0);
+  });
+
+  it('takes a value with a whole surrogate pair', async () => {
+    const { token, link } = await setup();
+    const res = await callApi(token, 'PUT', `/links/${link.id}/history`, {
+      ...BODY,
+      breakdowns: [{ dimension: 'browser', value: 'Chrome \u{1F600}', clicks: 1 }],
+    });
+    expect(res.status).toBe(200);
+    expect(await breakdownRows(link.id, 'shortio')).toEqual([
+      { period: 'all', dimension: 'browser', value: 'Chrome \u{1F600}', clicks: 1 },
+    ]);
   });
 
   it('names each repeat in its message', async () => {
