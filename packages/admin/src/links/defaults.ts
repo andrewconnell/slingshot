@@ -8,6 +8,9 @@ import { findTemplateById, findTemplateByName, type TemplateRow } from '../templ
 import { templateTags } from '../templates/service';
 import type { CreateLinkInput } from './schemas';
 
+// a link carries at most this many tags (TagList)
+const MAX_TAGS = 20;
+
 const unknownTemplate = () => new ApiFailure(400, 'unknown_template', 'No such template.');
 
 // The domain a new link goes on and the template that fills its
@@ -68,11 +71,15 @@ export function applyTemplate(
       utm[key] = template[`utm_${key}`];
     }
   }
-  const next: CreateLinkInput = {
-    ...input,
-    tags: [...new Set([...templateTags(template), ...(input.tags ?? [])])],
-    utm,
-  };
+  const tags = [...new Set([...templateTags(template), ...(input.tags ?? [])])];
+  if (tags.length > MAX_TAGS) {
+    throw new ApiFailure(
+      400,
+      'invalid_request',
+      `The template tags plus tags exceed ${MAX_TAGS}.`,
+    );
+  }
+  const next: CreateLinkInput = { ...input, tags, utm };
   if (!('ogPassthrough' in input)) {
     next.ogPassthrough = template.og_passthrough === 1;
   }

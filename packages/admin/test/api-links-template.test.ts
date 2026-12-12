@@ -97,6 +97,38 @@ describe('create from a template', () => {
     expect(await linkCount(host)).toBe(1);
   });
 
+  it('refuses a union of template and explicit tags over 20', async () => {
+    const own = Array.from({ length: 15 }, (_, i) => `own-${i}`);
+    const { token, host } = await setup({ tags: own });
+    const body = { template: 'social-linkedin', destination: DEST, variables: { stem: 'a' } };
+    const extra = Array.from({ length: 6 }, (_, i) => `extra-${i}`);
+    const over = await callApi(token, 'POST', '/links', { ...body, tags: extra });
+    expect(over.status).toBe(400);
+    expect(over.body.error.code).toBe('invalid_request');
+    expect(over.body.error.message).toContain('exceed 20');
+    expect(await linkCount(host)).toBe(0);
+    // duplicates of the template's tags do not count twice
+    const ok = await callApi(token, 'POST', '/links', {
+      ...body,
+      tags: [...own.slice(0, 10), ...extra.slice(0, 5)],
+    });
+    expect(ok.status).toBe(201);
+    expect(ok.body.tags).toHaveLength(20);
+  });
+
+  it('never satisfies a pattern variable from the prototype', async () => {
+    const { token, host } = await setup({ slugPattern: '{constructor}-li' });
+    const res = await callApi(token, 'POST', '/links', {
+      template: 'social-linkedin',
+      destination: DEST,
+      variables: {},
+    });
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('missing_variable');
+    expect(res.body.error.message).toContain('constructor');
+    expect(await linkCount(host)).toBe(0);
+  });
+
   it('names the missing variables', async () => {
     const { token } = await setup();
     const res = await callApi(token, 'POST', '/links', {
