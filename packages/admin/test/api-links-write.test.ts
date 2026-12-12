@@ -235,6 +235,49 @@ describe('PATCH /links/{id}', () => {
     expect(res.body.og).toEqual(NO_OG);
   });
 
+  it('keeps the stored OpenGraph values when a refresh of the same destination fails', async () => {
+    const { token, host } = await setup();
+    const link = await newLink(token, host, { openGraph: 'fetch' });
+    expect(link.og.title).toBe('Old');
+    mockFetch({ [`GET ${OLD}`]: () => new Response('gone', { status: 500 }) });
+    captureLogs();
+    const refreshed = await callApi(token, 'PATCH', `/links/${link.id}`, {
+      openGraph: 'refresh',
+    });
+    expect(refreshed.status).toBe(200);
+    expect(refreshed.body).toEqual(link);
+    expect(await changeLogOf(link.id, 'update')).toHaveLength(0);
+
+    const titled = await callApi(token, 'PATCH', `/links/${link.id}`, {
+      title: 'T2',
+      openGraph: 'refresh',
+    });
+    expect(titled.status).toBe(200);
+    expect(titled.body.title).toBe('T2');
+    expect(titled.body.og).toEqual({ ...NO_OG, title: 'Old' });
+    expect(await get(token, link.id)).toEqual(titled.body);
+    expect(parseLinkRecord(await kvRecord(host, link.slug))).toMatchObject({
+      title: 'T2',
+      og: { title: 'Old' },
+    });
+  });
+
+  it('stores empty OpenGraph values when the fetch for a new destination fails', async () => {
+    const { token, host } = await setup();
+    captureLogs();
+    for (const openGraph of ['auto', 'refresh'] as const) {
+      const link = await newLink(token, host, { openGraph: 'fetch' });
+      expect(link.og.title).toBe('Old');
+      const res = await callApi(token, 'PATCH', `/links/${link.id}`, {
+        destination: 'https://www.example.com/missing',
+        openGraph,
+      });
+      expect(res.status).toBe(200);
+      expect(res.body.og).toEqual(NO_OG);
+      expect((await get(token, link.id)).og).toEqual(NO_OG);
+    }
+  });
+
   it('merges ogOverrides per key, and null clears one', async () => {
     const { token, host } = await setup();
     const link = await newLink(token, host);

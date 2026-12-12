@@ -400,12 +400,17 @@ export async function updateLink(
   }
 
   // The fetched values describe the destination: refetched when it
-  // changes (or on request), cleared when it changes with 'skip'.
+  // changes (or on request), cleared when it changes with 'skip'. A
+  // failed fetch clears them only for a new destination; a failed
+  // refresh of the same one keeps what was fetched before.
   const openGraph = input.openGraph ?? 'auto';
   const destinationChanged = merged.destination !== old.destination;
   let og: Readonly<OgData> | null = null;
   if (openGraph === 'refresh' || (openGraph === 'auto' && destinationChanged)) {
-    og = (await fetchOpenGraph(merged.destination)).og;
+    const fetched = await fetchOpenGraph(merged.destination);
+    if (fetched.failure === null || destinationChanged) {
+      og = fetched.og;
+    }
   } else if (destinationChanged) {
     og = EMPTY_OG;
   }
