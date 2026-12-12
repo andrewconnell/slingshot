@@ -81,18 +81,48 @@ export function parseShortioDomain(x: unknown): ShortioDomain | null {
   return { id, hostname, features };
 }
 
-/** An ISO timestamp from epoch milliseconds or a parseable string. */
+const ISO_8601 =
+  /^(\d{4})-(\d{2})-(\d{2})(?:T([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,9})?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d))?$/;
+
+/** True when the year, month and day name a real calendar day. */
+function isCalendarDay(year: number, month: number, day: number): boolean {
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return (
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day
+  );
+}
+
+/**
+ * An ISO timestamp from an ISO 8601 string or from epoch milliseconds.
+ * Anything looser (`Date` accepts "Jan 1 2027" and "2027-02-30") is
+ * treated as unparsable.
+ */
 function isoOrNull(x: unknown): string | null {
-  if (typeof x !== 'number' && typeof x !== 'string') return null;
-  const ms = typeof x === 'number' ? x : Date.parse(x);
+  let ms: number;
+  if (typeof x === 'number') {
+    ms = x;
+  } else if (typeof x === 'string') {
+    const match = ISO_8601.exec(x);
+    if (match === null) return null;
+    if (!isCalendarDay(Number(match[1]), Number(match[2]), Number(match[3]))) {
+      return null;
+    }
+    ms = Date.parse(x);
+  } else {
+    return null;
+  }
   const date = new Date(ms);
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
 const REDIRECT_TYPES = [301, 302, 307, 308] as const;
 
+/** Only an integer, as a number or a string of digits only. */
 function redirectTypeOf(x: unknown): ShortioLink['redirectType'] {
-  const n = typeof x === 'string' ? Number(x) : x;
+  let n: unknown = x;
+  if (typeof x === 'string') n = /^\d+$/.test(x) ? Number(x) : null;
   return REDIRECT_TYPES.find((type) => type === n) ?? null;
 }
 

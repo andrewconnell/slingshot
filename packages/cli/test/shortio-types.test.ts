@@ -34,6 +34,14 @@ describe('parseShortioLink', () => {
     [{ redirectType: '307' }, 307],
     [{ redirectType: 'x' }, null],
     [{ redirectType: 303 }, null],
+    [{ redirectType: '0301' }, 301],
+    [{ redirectType: '301.0' }, null],
+    [{ redirectType: ' 301' }, null],
+    [{ redirectType: '' }, null],
+    [{ redirectType: '0x12d' }, null],
+    [{ redirectType: '3e2' }, null],
+    [{ redirectType: 301.5 }, null],
+    [{ redirectType: true }, null],
   ])('redirectType from %j is %j', (over, type) => {
     expect(parseShortioLink(shortioLink(over))?.redirectType).toBe(type);
   });
@@ -43,6 +51,16 @@ describe('parseShortioLink', () => {
     [{ expiresAt: '2027-01-01T00:00:00Z' }, '2027-01-01T00:00:00.000Z'],
     [{ expiresAt: 'soon' }, null],
     [{ expiresAt: 1e20 }, null],
+    [{ expiresAt: Number.NaN }, null],
+    [{ expiresAt: '2027-01-01' }, '2027-01-01T00:00:00.000Z'],
+    [{ expiresAt: '2027-01-01T01:00:00+01:00' }, '2027-01-01T00:00:00.000Z'],
+    [{ expiresAt: '2027-01-01T00:00:00.5Z' }, '2027-01-01T00:00:00.500Z'],
+    [{ expiresAt: '2027-02-30T00:00:00Z' }, null],
+    [{ expiresAt: '2027-01-01T24:00:00Z' }, null],
+    [{ expiresAt: '2027-01-01 00:00:00' }, null],
+    [{ expiresAt: 'Jan 1 2027' }, null],
+    [{ expiresAt: '1798761600000' }, null],
+    [{ expiresAt: '' }, null],
     [{ expiresAt: null }, null],
     [{ expiresAt: true }, null],
   ])('expiresAt from %j is %j', (over, iso) => {

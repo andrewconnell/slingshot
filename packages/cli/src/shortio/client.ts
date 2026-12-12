@@ -68,8 +68,13 @@ export class ShortioClient {
     return answer.body;
   }
 
-  async listDomains(): Promise<{ raw: unknown[]; domains: ShortioDomain[] }> {
+  async listDomains(): Promise<{
+    raw: unknown[];
+    domains: ShortioDomain[];
+    unparsed: number;
+  }> {
     const raw: unknown[] = [];
+    let previous = new Set<unknown>();
     for (let offset = 0; ; offset += DOMAIN_PAGE) {
       const page = await this.get(
         `${SHORTIO_API_ORIGIN}/api/domains?limit=${DOMAIN_PAGE}&offset=${offset}`,
@@ -79,9 +84,21 @@ export class ShortioClient {
       if (!Array.isArray(page)) throw new Error(UNEXPECTED_ANSWER);
       raw.push(...(page as unknown[]));
       if (page.length < DOMAIN_PAGE) break;
+      const ids = new Set<unknown>(
+        page.flatMap((item: unknown) =>
+          isObj(item) && typeof item.id === 'number' ? [item.id] : [],
+        ),
+      );
+      if (ids.size === 0) {
+        throw new Error('short.io sent a full page of domains without ids.');
+      }
+      if ([...ids].every((id) => previous.has(id))) {
+        throw new Error('short.io repeated a page of domains.');
+      }
+      previous = ids;
     }
     const domains = raw.flatMap((item) => parseShortioDomain(item) ?? []);
-    return { raw, domains };
+    return { raw, domains, unparsed: raw.length - domains.length };
   }
 
   async listLinks(
@@ -98,12 +115,19 @@ export class ShortioClient {
         `links of domain ${domainId}`,
         LIST,
       );
-      const next = isObj(page) ? (page.nextPageToken ?? null) : undefined;
-      if (
-        !isObj(page) ||
-        !Array.isArray(page.links) ||
-        (next !== null && typeof next !== 'string')
-      ) {
+      if (!isObj(page) || !Array.isArray(page.links)) {
+        throw new Error(UNEXPECTED_ANSWER);
+      }
+      // only an explicit null ends paging; a missing key could be a
+      // truncated answer
+      if (!('nextPageToken' in page)) {
+        throw new HttpError(
+          200,
+          'api.short.io sent a link page without nextPageToken',
+        );
+      }
+      const next = page.nextPageToken;
+      if (next !== null && typeof next !== 'string') {
         throw new Error(UNEXPECTED_ANSWER);
       }
       for (const item of page.links as unknown[]) {

@@ -1,8 +1,9 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { UsageError } from '../src/config.ts';
 import { RateLimitedError } from '../src/http.ts';
 import { COMMANDS, EXIT, USAGE, main } from '../src/main.ts';
+import { shortioFromEnv } from '../src/shortio/client.ts';
 import { VERSION } from '../src/version.ts';
 import { testDeps } from './helpers/deps.ts';
 
@@ -92,5 +93,29 @@ describe('main', () => {
     const deps = testDeps();
     expect(await main(['toString'], deps, {})).toBe(2);
     expect(deps.stderr[0]).toBe('Unknown command: toString');
+  });
+});
+
+describe('main and an error cause', () => {
+  it('prints neither the cause nor a key, and writes no file', async () => {
+    const deps = testDeps({
+      env: { SHORT_IO_API_KEY: 'k_secret' },
+      fetch: () =>
+        Promise.reject(
+          new Error('connect failed https://api.short.io/x?apiKey=k_secret'),
+        ),
+    });
+    const code = await main(['probe'], deps, {
+      probe: async (_args, d) => {
+        await shortioFromEnv(d).listDomains();
+        return 0;
+      },
+    });
+    expect(code).toBe(EXIT.problems);
+    expect(deps.stderr).toEqual(['slingshot: could not reach api.short.io']);
+    expect(deps.stdout.concat(deps.stderr).join('\n')).not.toContain(
+      'k_secret',
+    );
+    expect(readdirSync(deps.cwd)).toEqual([]);
   });
 });

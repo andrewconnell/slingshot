@@ -12,7 +12,6 @@ import { brokenBodyReply, fakeFetch, jsonReply } from './helpers/fetch.ts';
 import { shortioDomain, shortioLink } from './fixtures/shortio.ts';
 
 const KEY = 'k_secret';
-const errors: string[] = [];
 
 function client(
   fetch: ReturnType<typeof fakeFetch>['fetch'],
@@ -26,9 +25,7 @@ function client(
 }
 
 async function failure(promise: Promise<unknown>): Promise<unknown> {
-  const error = await promise.catch((e: unknown) => e);
-  errors.push(error instanceof Error ? error.message : String(error));
-  return error;
+  return await promise.catch((e: unknown) => e);
 }
 
 describe('ShortioClient', () => {
@@ -57,6 +54,50 @@ describe('ShortioClient', () => {
     expect(calls).toHaveLength(2);
     expect(calls[0]?.headers.get('authorization')).toBe(KEY);
     expect(calls[0]?.headers.get('accept')).toBe('application/json');
+  });
+
+  it('listDomains counts the domains it could not parse', async () => {
+    const { fetch } = fakeFetch({
+      [`GET ${SHORTIO_API_ORIGIN}/api/domains?limit=300&offset=0`]: jsonReply(
+        200,
+        [shortioDomain(), { junk: true }, shortioDomain({ id: -1 })],
+      ),
+    });
+    const out = await client(fetch).api.listDomains();
+    expect(out.domains).toHaveLength(1);
+    expect(out.unparsed).toBe(2);
+  });
+
+  it('listDomains stops when a page repeats the previous ids', async () => {
+    const page = Array.from({ length: 300 }, (_, i) =>
+      shortioDomain({ id: i + 1, hostname: `d${i + 1}.example.com` }),
+    );
+    const { fetch, calls } = fakeFetch({
+      [`GET ${SHORTIO_API_ORIGIN}/api/domains?limit=300&offset=0`]: jsonReply(
+        200,
+        page,
+      ),
+      [`GET ${SHORTIO_API_ORIGIN}/api/domains?limit=300&offset=300`]: jsonReply(
+        200,
+        page,
+      ),
+    });
+    expect(await failure(client(fetch).api.listDomains())).toMatchObject({
+      message: 'short.io repeated a page of domains.',
+    });
+    expect(calls).toHaveLength(2);
+  });
+
+  it('listDomains refuses a full page without any ids', async () => {
+    const { fetch } = fakeFetch({
+      [`GET ${SHORTIO_API_ORIGIN}/api/domains?limit=300&offset=0`]: jsonReply(
+        200,
+        Array.from({ length: 300 }, () => ({ junk: true })),
+      ),
+    });
+    expect(await failure(client(fetch).api.listDomains())).toMatchObject({
+      message: 'short.io sent a full page of domains without ids.',
+    });
   });
 
   it('listDomains refuses an answer that is not an array', async () => {
@@ -91,11 +132,26 @@ describe('ShortioClient', () => {
     expect(calls[0]?.headers.get('authorization')).toBe(KEY);
   });
 
-  it('listLinks treats a missing nextPageToken as the end', async () => {
+  it('listLinks refuses a page without a nextPageToken key', async () => {
     const { fetch } = fakeFetch({
       [`GET ${SHORTIO_API_ORIGIN}/api/links?domain_id=7&limit=150`]: jsonReply(
         200,
-        { links: [] },
+        { links: [shortioLink()] },
+      ),
+    });
+    const error = await failure(client(fetch).api.listLinks(7));
+    expect(error).toBeInstanceOf(HttpError);
+    expect(error).toMatchObject({
+      status: 200,
+      message: 'api.short.io sent a link page without nextPageToken',
+    });
+  });
+
+  it('listLinks ends only on an explicit null token', async () => {
+    const { fetch } = fakeFetch({
+      [`GET ${SHORTIO_API_ORIGIN}/api/links?domain_id=7&limit=150`]: jsonReply(
+        200,
+        { links: [], nextPageToken: null },
       ),
     });
     expect((await client(fetch).api.listLinks(7)).raw).toEqual([]);
@@ -287,9 +343,28 @@ describe('ShortioClient', () => {
     expect(error).toBeInstanceOf(RateLimitedError);
   });
 
-  it('never puts the key in an error message', () => {
-    expect(errors.length).toBeGreaterThan(5);
-    expect(errors.join('\n')).not.toContain(KEY);
+  it('never puts the key in an error message', async () => {
+    const links = `${SHORTIO_API_ORIGIN}/api/links?domain_id=101&limit=150`;
+    const { fetch } = fakeFetch({
+      [`GET ${SHORTIO_API_ORIGIN}/api/domains?limit=300&offset=0`]: jsonReply(
+        404,
+        {},
+      ),
+      [`GET ${links}`]: jsonReply(200, { links: [] }),
+      [`GET ${SHORTIO_API_ORIGIN}/link_country/lnk_1`]: jsonReply(503, {}),
+    });
+    const { api } = client(fetch);
+    const down = client(() => Promise.reject(new Error(`down ${KEY}`)));
+    const errors = [
+      await failure(api.listDomains()),
+      await failure(api.listLinks(101)),
+      await failure(api.targeting('lnk_1')),
+      await failure(down.api.listDomains()),
+    ];
+    expect(errors).toHaveLength(4);
+    for (const error of errors) {
+      expect((error as Error).message).not.toContain(KEY);
+    }
   });
 });
 
