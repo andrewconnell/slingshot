@@ -1,6 +1,8 @@
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  plural,
+  readInterval,
   UsageError,
   archiveDir,
   parseApiOrigin,
@@ -173,5 +175,29 @@ describe('parseOptions', () => {
     ['a positional', ['one'], false],
   ])('turns %s into a UsageError', (_name, args, allow) => {
     expect(() => parseOptions(args, options, allow)).toThrow(UsageError);
+  });
+});
+
+describe('readInterval', () => {
+  it('is undefined when the flag is absent', () => {
+    expect(readInterval(undefined)).toBeUndefined();
+  });
+
+  it('reads a whole number of milliseconds, 0 included', () => {
+    expect(readInterval('0')).toBe(0);
+    expect(readInterval('250')).toBe(250);
+  });
+
+  it.each(['', 'abc', '-1', '1.5', ' 5'])('rejects %j', (value) => {
+    expect(() => readInterval(value)).toThrow(UsageError);
+    expect(() => readInterval(value)).toThrow('--interval-ms must be a whole number');
+  });
+});
+
+describe('plural', () => {
+  it('uses the singular only for exactly one', () => {
+    expect(plural(1, 'link', 'links')).toBe('link');
+    expect(plural(0, 'link', 'links')).toBe('links');
+    expect(plural(2, 'link', 'links')).toBe('links');
   });
 });

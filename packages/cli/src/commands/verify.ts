@@ -5,6 +5,8 @@ import {
   EXIT,
   parseHostnameArg,
   parseOptions,
+  plural,
+  readInterval,
   UsageError,
 } from '../config.ts';
 import type { Deps } from '../deps.ts';
@@ -40,10 +42,6 @@ export interface VerifyReport {
 const EXPECTED_FILE = 'verify-expected.json';
 const REPORT_FILE = 'verify-report.json';
 const NOT_RECORDED = 'not recorded';
-
-function plural(n: number, one: string, many: string): string {
-  return n === 1 ? one : many;
-}
 
 /**
  * One GET without following redirects. A failure is an answer too
@@ -155,16 +153,6 @@ function readExpected(
     map.set(slug, observed);
   }
   return map;
-}
-
-function readInterval(value: string | undefined): number | undefined {
-  if (value === undefined) return undefined;
-  if (!/^\d+$/.test(value)) {
-    throw new UsageError(
-      '--interval-ms must be a whole number of milliseconds, 0 or more.',
-    );
-  }
-  return Number(value);
 }
 
 /**

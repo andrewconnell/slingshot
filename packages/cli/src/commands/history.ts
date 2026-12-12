@@ -4,6 +4,8 @@ import {
   EXIT,
   parseHostnameArg,
   parseOptions,
+  plural,
+  readInterval,
   UsageError,
 } from '../config.ts';
 import type { Deps } from '../deps.ts';
@@ -81,10 +83,6 @@ const NO_CLICKS = 'Pick a link that has clicks.';
 
 // short.io ids name archive files, so only a plain id is used as one
 const PLAIN_ID = /^[A-Za-z0-9_-]{1,64}$/;
-
-function plural(n: number, one: string, many: string): string {
-  return n === 1 ? one : many;
-}
 
 /**
  * Checks one link's short.io statistics for a daily click series
@@ -165,16 +163,6 @@ export async function probeHistory(
   }
   deps.out(`Probe written to ${file}.`);
   return result.ok ? EXIT.ok : EXIT.problems;
-}
-
-function readInterval(value: string | undefined): number | undefined {
-  if (value === undefined) return undefined;
-  if (!/^\d+$/.test(value)) {
-    throw new UsageError(
-      '--interval-ms must be a whole number of milliseconds, 0 or more.',
-    );
-  }
-  return Number(value);
 }
 
 function readCheckpoint(raw: unknown, host: string, file: string): Checkpoint {

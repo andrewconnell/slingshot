@@ -4,6 +4,7 @@ import {
   EXIT,
   parseHostnameArg,
   parseOptions,
+  plural,
   UsageError,
 } from '../config.ts';
 import type { Deps } from '../deps.ts';
@@ -35,10 +36,6 @@ function readOg(value: string | undefined): 'fetch' | 'skip' {
 }
 
 /** `<code>: <message>` for an API answer, the message alone otherwise. */
-function plural(n: number, one: string, many: string): string {
-  return n === 1 ? one : many;
-}
-
 function describeFailure(error: HttpError): string {
   return error.code === null ? error.message : `${error.code}: ${error.message}`;
 }

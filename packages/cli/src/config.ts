@@ -110,3 +110,19 @@ export function parseHostnameArg(value: string): string {
 export function archiveDir(deps: Deps, flag: string | undefined): string {
   return resolve(deps.cwd, flag ?? 'slingshot-archive');
 }
+
+/** `one` for exactly 1, `many` otherwise. */
+export function plural(n: number, one: string, many: string): string {
+  return n === 1 ? one : many;
+}
+
+/** `--interval-ms`: a whole number of milliseconds, or absent. */
+export function readInterval(value: string | undefined): number | undefined {
+  if (value === undefined) return undefined;
+  if (!/^\d+$/.test(value)) {
+    throw new UsageError(
+      '--interval-ms must be a whole number of milliseconds, 0 or more.',
+    );
+  }
+  return Number(value);
+}
