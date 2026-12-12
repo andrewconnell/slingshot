@@ -29,6 +29,12 @@ export default defineConfig({
       include: ['src/**/*.ts'],
       reportsDirectory: '.build/coverage',
       reporter: ['text-summary', 'cobertura', 'lcov'],
+      thresholds: {
+        statements: 100,
+        branches: 100,
+        functions: 100,
+        lines: 100,
+      },
     },
   },
 });
