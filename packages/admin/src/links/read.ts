@@ -1,7 +1,10 @@
 import type { LinkRow } from '@andrewconnell/slingshot-core';
+import { base64url, base64urlDecode } from '../encoding';
 import type { ServiceContext } from '../service/context';
+import { toD1Time } from '../service/d1-errors';
 import { ApiFailure } from '../service/errors';
-import type { Link } from './schemas';
+import { parseHostnameInput } from '../service/schemas';
+import type { Link, SearchQueryInput } from './schemas';
 
 // A link row with everything the API returns: core's LinkRow plus the
 // admin-only columns, the domain's hostname and the tag names.
@@ -191,4 +194,121 @@ export async function getLink(ctx: ServiceContext, id: string): Promise<Link> {
     throw new ApiFailure(404, 'not_found', 'No such link.');
   }
   return toLink(row);
+}
+
+export function encodeCursor(row: { created_at: string; id: string }): string {
+  return base64url(new TextEncoder().encode(JSON.stringify([row.created_at, row.id])));
+}
+
+// The values are only ever bound, never put into SQL text.
+export function decodeCursor(text: string): { createdAt: string; id: string } {
+  const invalid = () =>
+    new ApiFailure(400, 'invalid_cursor', 'The cursor is not valid. Start again without it.');
+  const bytes = base64urlDecode(text);
+  if (bytes === null) {
+    throw invalid();
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes));
+  } catch {
+    throw invalid();
+  }
+  if (
+    !Array.isArray(parsed) ||
+    parsed.length !== 2 ||
+    typeof parsed[0] !== 'string' ||
+    typeof parsed[1] !== 'string'
+  ) {
+    throw invalid();
+  }
+  return { createdAt: parsed[0], id: parsed[1] };
+}
+
+// The caller's links, newest first, filtered and keyset-paged. Only
+// fixed SQL fragments are joined; every value (the limit included) is
+// bound. Text search uses instr(lower(...)) because D1 caps LIKE
+// patterns at 50 bytes; the ASCII-only folding matches SQLite's lower().
+export async function searchLinks(
+  ctx: ServiceContext,
+  query: SearchQueryInput,
+): Promise<{ links: Link[]; nextCursor: string | null }> {
+  const where = ['d.account_id = ?'];
+  const values: (string | number)[] = [ctx.accountId];
+  const add = (fragment: string, ...bound: (string | number)[]) => {
+    where.push(fragment);
+    values.push(...bound);
+  };
+  if (query.q !== undefined) {
+    const needle = query.q.replace(/[A-Z]/g, (ch) => ch.toLowerCase());
+    add(
+      `(instr(lower(l.slug), ?) > 0 OR instr(lower(l.destination), ?) > 0
+        OR instr(lower(coalesce(l.title, '')), ?) > 0
+        OR instr(lower(coalesce(l.og_title, '')), ?) > 0)`,
+      needle,
+      needle,
+      needle,
+      needle,
+    );
+  }
+  if (query.tag !== undefined) {
+    add(
+      `EXISTS (SELECT 1 FROM link_tag lt JOIN tag t ON t.id = lt.tag_id
+        WHERE lt.link_id = l.id AND t.account_id = d.account_id AND t.name = ?)`,
+      query.tag,
+    );
+  }
+  if (query.domain !== undefined) {
+    const hostname = parseHostnameInput(query.domain);
+    if (hostname === null) {
+      return { links: [], nextCursor: null };
+    }
+    add('d.hostname = ?', hostname);
+  }
+  if (query.slug !== undefined) {
+    add('l.slug = ?', query.slug);
+  }
+  if (query.health !== undefined) {
+    if (query.health === 'unchecked') {
+      add('l.health_status IS NULL');
+    } else {
+      add('l.health_status = ?', query.health);
+    }
+  }
+  if (query.schedule !== undefined) {
+    const now = toD1Time(ctx.now);
+    if (query.schedule === 'scheduled') {
+      add('l.starts_at IS NOT NULL AND l.starts_at > ?', now);
+    } else if (query.schedule === 'expired') {
+      add('l.expires_at IS NOT NULL AND l.expires_at <= ?', now);
+    } else {
+      add(
+        '(l.starts_at IS NULL OR l.starts_at <= ?) AND (l.expires_at IS NULL OR l.expires_at > ?)',
+        now,
+        now,
+      );
+    }
+  }
+  if (query.expiresBefore !== undefined) {
+    add('l.expires_at IS NOT NULL AND l.expires_at < ?', toD1Time(new Date(query.expiresBefore)));
+  }
+  if (query.shortioId !== undefined) {
+    add('l.shortio_id = ?', query.shortioId);
+  }
+  if (query.cursor !== undefined) {
+    const cursor = decodeCursor(query.cursor);
+    add('(l.created_at < ? OR (l.created_at = ? AND l.id < ?))', cursor.createdAt, cursor.createdAt, cursor.id);
+  }
+  const { results } = await ctx.env.DB.prepare(
+    `SELECT ${LINK_COLUMNS} ${LINK_FROM} WHERE ${where.map((w) => `(${w})`).join(' AND ')}
+     ORDER BY l.created_at DESC, l.id DESC LIMIT ?`,
+  )
+    .bind(...values, query.limit + 1)
+    .all();
+  const rows = results.map(rowFromD1);
+  const page = rows.slice(0, query.limit);
+  return {
+    links: page.map(toLink),
+    nextCursor: rows.length > query.limit ? encodeCursor(page[page.length - 1]!) : null,
+  };
 }

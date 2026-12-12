@@ -1,6 +1,6 @@
 import { createRoute, z, type OpenAPIHono } from '@hono/zod-openapi';
-import { getLink } from '../links/read';
-import { CreateLinkBody, LinkSchema } from '../links/schemas';
+import { getLink, searchLinks } from '../links/read';
+import { CreateLinkBody, LinkPageSchema, LinkSchema, SearchQuery } from '../links/schemas';
 import { createLink } from '../links/write';
 import type { ApiEnv } from './app';
 import { serviceContext } from './context';
@@ -54,12 +54,34 @@ const getLinkRoute = createRoute({
   },
 });
 
+const searchLinksRoute = createRoute({
+  method: 'get',
+  path: '/links',
+  operationId: 'searchLinks',
+  tags,
+  request: { query: SearchQuery },
+  responses: {
+    200: {
+      description: 'A page of links, newest first, and the cursor of the next page.',
+      content: { 'application/json': { schema: LinkPageSchema } },
+    },
+    400: errorResponse('The request is not valid, or the cursor is (`invalid_cursor`).'),
+    401: unauthorizedResponse,
+  },
+});
+
 // /api/links: shortlinks, addressed by id (slugs repeat across domains).
 export function registerLinkRoutes(app: OpenAPIHono<ApiEnv>): void {
   app.openapi(createLinkRoute, async (c) => {
     const link = await createLink(serviceContext(c), c.req.valid('json'));
     c.header('Cache-Control', 'no-store');
     return c.json(link, 201);
+  });
+
+  app.openapi(searchLinksRoute, async (c) => {
+    const page = await searchLinks(serviceContext(c), c.req.valid('query'));
+    c.header('Cache-Control', 'no-store');
+    return c.json(page, 200);
   });
 
   app.openapi(getLinkRoute, async (c) => {

@@ -1,7 +1,7 @@
 // The z of @hono/zod-openapi (it adds .openapi()), so there is one zod
 // copy in the bundle.
 import { z } from '@hono/zod-openapi';
-import { HttpUrl, IsoDateTime, TagList, UtmPatch, UtmSchema } from '../service/schemas';
+import { HttpUrl, IsoDateTime, TagList, TagName, UtmPatch, UtmSchema } from '../service/schemas';
 
 export const RedirectStatusSchema = z.union([
   z.literal(301),
@@ -87,3 +87,25 @@ export const CreateLinkBody = z
   .openapi('CreateLinkBody');
 
 export type CreateLinkInput = z.output<typeof CreateLinkBody>;
+
+// GET /links filters. Every one is optional and they combine with AND.
+export const SearchQuery = z
+  .object({
+    q: z.string().min(1).max(200).optional(),
+    tag: TagName.optional(),
+    domain: z.string().max(253).optional(),
+    slug: z.string().min(1).max(200).optional(),
+    health: z.string().min(1).max(32).optional(),
+    schedule: z.enum(['active', 'scheduled', 'expired']).optional(),
+    expiresBefore: IsoDateTime.optional(),
+    shortioId: z.string().min(1).max(64).optional(),
+    limit: z.coerce.number().int().min(1).max(200).default(50),
+    cursor: z.string().min(1).max(512).optional(),
+  })
+  .openapi('SearchQuery');
+
+export type SearchQueryInput = z.output<typeof SearchQuery>;
+
+export const LinkPageSchema = z
+  .object({ links: z.array(LinkSchema), nextCursor: z.string().nullable() })
+  .openapi('LinkPage');

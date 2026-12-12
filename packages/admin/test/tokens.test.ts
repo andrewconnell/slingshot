@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
-import { base64url } from '../src/encoding';
+import { base64url, base64urlDecode } from '../src/encoding';
 import {
   API_TOKEN_PATTERN,
   generateApiToken,
@@ -43,6 +43,20 @@ describe('base64url', () => {
     expect(base64url(new Uint8Array([0xfb, 0xff]))).toBe('-_8');
     expect(base64url(new Uint8Array([]))).toBe('');
     expect(base64url(new Uint8Array(32))).toHaveLength(43);
+  });
+
+  it('decodes what it encodes, for 0 to 3 trailing bytes', () => {
+    for (const length of [0, 1, 2, 3, 4, 5, 6, 32]) {
+      const bytes = Uint8Array.from({ length }, (_, i) => (i * 97 + 0xfb) % 256);
+      expect(base64urlDecode(base64url(bytes))).toEqual(bytes);
+    }
+  });
+
+  it('returns null for a bad character or a length of 1 mod 4', () => {
+    expect(base64urlDecode('!!!')).toBeNull();
+    expect(base64urlDecode('ab=c')).toBeNull();
+    expect(base64urlDecode('a')).toBeNull();
+    expect(base64urlDecode('abcde')).toBeNull();
   });
 });
 
