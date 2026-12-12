@@ -57,9 +57,10 @@ export async function resolveTarget(
   return { domain, template };
 }
 
-// The input with the template's defaults filled in. A key present in
-// the input (even null) is explicit and wins; tags are the union,
-// template first.
+// The input with the template's defaults filled in. A key whose value
+// is not undefined (null included) is explicit and wins, so an
+// in-process caller's `{ expiresAt: undefined }` still gets the
+// template's expiry; tags are the union, template first.
 export function applyTemplate(
   input: CreateLinkInput,
   template: TemplateRow | null,
@@ -70,7 +71,7 @@ export function applyTemplate(
   }
   const utm: NonNullable<CreateLinkInput['utm']> = { ...input.utm };
   for (const key of UTM_KEYS) {
-    if (!(key in utm)) {
+    if (utm[key] === undefined) {
       utm[key] = template[`utm_${key}`];
     }
   }
@@ -83,12 +84,12 @@ export function applyTemplate(
     );
   }
   const next: CreateLinkInput = { ...input, tags, utm };
-  if (!('ogPassthrough' in input)) {
+  if (input.ogPassthrough === undefined) {
     next.ogPassthrough = template.og_passthrough === 1;
   }
   const duration =
     template.default_expiry === null ? null : parseIsoDuration(template.default_expiry);
-  if (!('expiresAt' in input) && duration !== null) {
+  if (input.expiresAt === undefined && duration !== null) {
     const start = input.startsAt === undefined || input.startsAt === null
       ? now
       : new Date(input.startsAt);

@@ -1,5 +1,8 @@
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
+import type { CreateLinkInput } from '../src/links/schemas';
+import { createLink } from '../src/links/write';
+import type { ServiceContext } from '../src/service/context';
 import { callApi, createDomainViaApi, newAccount } from './helpers/api';
 
 const DEST = 'https://www.example.com/post';
@@ -291,5 +294,63 @@ describe('create from a template', () => {
     });
     expect(res.status).toBe(201);
     expect(res.body.expiresAt).toBeNull();
+  });
+});
+
+// A ServiceContext for an in-process caller (as #6 MCP and #7 CSV
+// call the services), whose background work is awaited by settle().
+function serviceContext(accountId: string): ServiceContext & { settle(): Promise<unknown> } {
+  const pending: Array<Promise<unknown>> = [];
+  return {
+    env,
+    accountId,
+    actor: { kind: 'api_token', id: 'in-process' },
+    now: new Date(),
+    waitUntil: (p) => {
+      pending.push(p);
+    },
+    settle: () => Promise.all(pending),
+  };
+}
+
+describe('create from a template in-process', () => {
+  it('reads an undefined-valued key as not given', async () => {
+    const { accountId } = await setup();
+    const ctx = serviceContext(accountId);
+    const input: CreateLinkInput = {
+      destination: DEST,
+      template: 'social-linkedin',
+      variables: { stem: 'undef' },
+      utm: { source: undefined, medium: 'mail' },
+      expiresAt: undefined,
+      ogPassthrough: undefined,
+      openGraph: 'skip',
+      source: 'created',
+    };
+    const link = await createLink(ctx, input);
+    await ctx.settle();
+    expect(link).toMatchObject({
+      slug: 'undef-li',
+      utm: { source: 'linkedin', medium: 'mail' },
+      ogPassthrough: true,
+    });
+    const gap = Date.parse(link.expiresAt!) - Date.parse(link.createdAt);
+    expect(Math.abs(gap - 30 * DAY)).toBeLessThan(5000);
+  });
+
+  it('keeps null explicit', async () => {
+    const { accountId } = await setup();
+    const ctx = serviceContext(accountId);
+    const link = await createLink(ctx, {
+      destination: DEST,
+      template: 'social-linkedin',
+      slug: 'nulls',
+      utm: { source: null },
+      expiresAt: null,
+      openGraph: 'skip',
+      source: 'created',
+    });
+    await ctx.settle();
+    expect(link).toMatchObject({ utm: { source: null, medium: 'social' }, expiresAt: null });
   });
 });
