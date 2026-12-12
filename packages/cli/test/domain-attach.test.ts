@@ -1,4 +1,11 @@
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { CLOUDFLARE_API } from '../src/cloudflare/client.ts';
@@ -64,8 +71,12 @@ function setup(over: Record<string, Reply | Reply[]> = {}) {
 const count = (calls: RecordedCall[], method: string) =>
   calls.filter((c) => c.method === method).length;
 const output = (deps: TestDeps) => [...deps.stdout, ...deps.stderr].join('\n');
+const STAMP = '2026-12-12T00-00-00-000Z';
+const hostDir = (deps: TestDeps) =>
+  join(deps.cwd, 'slingshot-archive', 'aconn.me');
 const recordsFile = (deps: TestDeps) =>
-  join(deps.cwd, 'slingshot-archive', 'aconn.me', 'dns-records-before-attach.json');
+  join(hostDir(deps), `dns-records-before-attach-${STAMP}.json`);
+const none = ok([]);
 
 function filesUnder(dir: string): string[] {
   if (!existsSync(dir)) return [];
@@ -146,7 +157,7 @@ describe('domain attach', () => {
 
   it('restores the records when the attach fails', async () => {
     const { deps, calls } = setup({
-      [recordsRoute]: ok([cname]),
+      [recordsRoute]: [ok([cname]), none],
       [putRoute]: failure(100117, 'conflict'),
     });
     const follow = vi.fn();
@@ -165,6 +176,7 @@ describe('domain attach', () => {
       content: 'cname.short.io',
       ttl: 1,
       proxied: false,
+      comment: 'raw field',
     });
     expect(output(deps)).toContain(
       `Attach failed: Cloudflare: conflict. Restored 1 DNS record from ${recordsFile(deps)}.`,
@@ -174,7 +186,7 @@ describe('domain attach', () => {
 
   it('tells the operator to restore by hand when the restore fails too', async () => {
     const { deps, calls } = setup({
-      [recordsRoute]: ok([cname]),
+      [recordsRoute]: [ok([cname]), none],
       [putRoute]: failure(100117, 'conflict'),
       [postRoute]: failure(81057, 'exists'),
     });
@@ -182,7 +194,7 @@ describe('domain attach', () => {
     expect(count(calls, 'POST')).toBe(1);
     const text = output(deps);
     expect(text).toContain('Attach failed: Cloudflare: conflict.');
-    expect(text).toContain('Restore failed: Cloudflare: exists.');
+    expect(text).toContain('Restore failed: Cloudflare: exists. Restore');
     expect(text).toContain(recordsFile(deps));
     expect(text).toContain('Cloudflare dashboard');
   });
@@ -190,7 +202,7 @@ describe('domain attach', () => {
   it('restores the records already deleted when a later delete fails', async () => {
     const second = { ...cname, id: 'r2', type: 'A', content: '192.0.2.1' };
     const { deps, calls } = setup({
-      [recordsRoute]: ok([cname, second]),
+      [recordsRoute]: [ok([cname, second]), ok([second])],
       [`DELETE ${CLOUDFLARE_API}/zones/z1/dns_records/r2`]: failure(7003, 'no'),
     });
     expect(await domainAttach(['aconn.me', '--replace-records'], deps)).toBe(1);
@@ -207,7 +219,7 @@ describe('domain attach', () => {
   it('reports a failed attach when there was nothing to restore', async () => {
     const { deps, calls } = setup({ [putRoute]: failure(1, 'denied') });
     expect(await domainAttach(['aconn.me'], deps)).toBe(1);
-    expect(deps.stderr).toEqual(['Attach failed: Cloudflare: denied']);
+    expect(deps.stderr).toEqual(['Attach failed: Cloudflare: denied.']);
     expect(count(calls, 'POST')).toBe(0);
   });
 
@@ -258,7 +270,6 @@ describe('domain attach', () => {
   it('exits 1 when no zone holds the hostname', async () => {
     const { deps, calls } = setup({
       [zoneRoute]: ok([]),
-      [`GET ${CLOUDFLARE_API}/zones?name=me&account.id=acc123`]: ok([]),
     });
     expect(await domainAttach(['aconn.me'], deps)).toBe(1);
     expect(deps.stderr).toEqual(['No Cloudflare zone for aconn.me in this account.']);
@@ -305,6 +316,151 @@ describe('domain attach', () => {
 
   it('ships no follow-ups yet', () => {
     expect(ATTACH_FOLLOW_UPS).toEqual([]);
+  });
+});
+
+describe('domain attach snapshots', () => {
+  it('never overwrites the snapshot of an earlier run', async () => {
+    const { deps } = setup({ [recordsRoute]: ok([cname]) });
+    const earlier = join(hostDir(deps), 'dns-records-before-attach-2026-12-11T00-00-00-000Z.json');
+    mkdirSync(hostDir(deps), { recursive: true });
+    writeFileSync(earlier, 'earlier run');
+    expect(await domainAttach(['aconn.me', '--replace-records'], deps)).toBe(0);
+    expect(readFileSync(earlier, 'utf8')).toBe('earlier run');
+    expect(existsSync(recordsFile(deps))).toBe(true);
+  });
+
+  it('prints the snapshot path before the first DELETE', async () => {
+    let printed: string[] = [];
+    let deps!: TestDeps;
+    const made = setup({
+      [recordsRoute]: ok([cname]),
+      [deleteRoute]: () => {
+        printed = [...deps.stdout];
+        return ok({ id: 'r1' });
+      },
+    });
+    deps = made.deps;
+    expect(await domainAttach(['aconn.me', '--replace-records'], deps)).toBe(0);
+    expect(printed).toEqual([`Saved 1 DNS record to ${recordsFile(deps)}.`]);
+  });
+});
+
+describe('domain attach and a restore', () => {
+  const limited = jsonReply(429, { success: false, errors: [] });
+
+  it('tells a rate-limited run that nothing changed, exit 3', async () => {
+    const { deps, calls } = setup({
+      [recordsRoute]: [ok([cname]), none],
+      [putRoute]: limited,
+    });
+    expect(await domainAttach(['aconn.me', '--replace-records'], deps)).toBe(3);
+    expect(count(calls, 'PUT')).toBe(3);
+    expect(count(calls, 'POST')).toBe(1);
+    expect(deps.stderr).toEqual([
+      'Cloudflare rate limited the request. Nothing changed and the DNS records are restored. Run the same command again later.',
+    ]);
+  });
+
+  it('retries the restore through a 429', async () => {
+    const { deps, calls } = setup({
+      [recordsRoute]: [ok([cname]), none],
+      [putRoute]: limited,
+      [postRoute]: [limited, ok({ id: 'r2' })],
+    });
+    expect(await domainAttach(['aconn.me', '--replace-records'], deps)).toBe(3);
+    expect(count(calls, 'POST')).toBe(2);
+  });
+
+  it('names only the manual restore when the restore is rate limited too', async () => {
+    const { deps, calls } = setup({
+      [recordsRoute]: [ok([cname]), none],
+      [putRoute]: limited,
+      [postRoute]: limited,
+    });
+    expect(await domainAttach(['aconn.me', '--replace-records'], deps)).toBe(1);
+    expect(count(calls, 'POST')).toBe(6);
+    expect(deps.stderr).toEqual([
+      `Restore failed: Cloudflare rate limited the request. Restore the records in ${recordsFile(deps)} in the Cloudflare dashboard now.`,
+    ]);
+  });
+
+  it('exits 3 with no restore needed when a 429 ends the run unchanged', async () => {
+    const { deps, calls } = setup({ [putRoute]: limited });
+    expect(await domainAttach(['aconn.me'], deps)).toBe(3);
+    expect(count(calls, 'POST')).toBe(0);
+    expect(deps.stderr).toEqual([
+      'Cloudflare rate limited the request. Nothing changed. Run the same command again later.',
+    ]);
+  });
+
+  it('restores what is missing from a fresh listing, not what it counted', async () => {
+    // the first DELETE failed after Cloudflare had acted on it
+    const { deps, calls } = setup({
+      [recordsRoute]: [ok([cname]), none],
+      [deleteRoute]: failure(1, 'lost'),
+    });
+    expect(await domainAttach(['aconn.me', '--replace-records'], deps)).toBe(1);
+    expect(count(calls, 'POST')).toBe(1);
+    expect(output(deps)).toContain('Restored 1 DNS record from');
+  });
+
+  it('restores nothing that is still there', async () => {
+    const { deps, calls } = setup({
+      [recordsRoute]: [ok([cname]), ok([cname])],
+      [putRoute]: failure(1, 'denied'),
+    });
+    expect(await domainAttach(['aconn.me', '--replace-records'], deps)).toBe(1);
+    expect(count(calls, 'POST')).toBe(0);
+    expect(output(deps)).toContain('Restored 0 DNS records from');
+  });
+
+  it('sends comment, tags and settings back when the snapshot has them', async () => {
+    const rich = { ...cname, comment: 'short.io', tags: ['a:b'], settings: { flatten_cname: false } };
+    const { deps, calls } = setup({
+      [recordsRoute]: [ok([rich]), none],
+      [putRoute]: failure(1, 'denied'),
+    });
+    await domainAttach(['aconn.me', '--replace-records'], deps);
+    const post = calls.find((c) => c.method === 'POST');
+    expect(JSON.parse(post?.body ?? 'null')).toMatchObject({
+      comment: 'short.io',
+      tags: ['a:b'],
+      settings: { flatten_cname: false },
+    });
+  });
+
+  it('sends no extra fields for a record that has none', async () => {
+    const { comment: _omit, ...plain } = cname;
+    const { deps, calls } = setup({
+      [recordsRoute]: [ok([plain]), none],
+      [putRoute]: failure(1, 'denied'),
+    });
+    await domainAttach(['aconn.me', '--replace-records'], deps);
+    const post = calls.find((c) => c.method === 'POST');
+    expect(Object.keys(JSON.parse(post?.body ?? '{}')).sort()).toEqual([
+      'content', 'name', 'proxied', 'ttl', 'type',
+    ]);
+  });
+
+  it('names the file when the listing for the restore fails', async () => {
+    const { deps } = setup({
+      [recordsRoute]: [ok([cname]), failure(7, 'no list')],
+      [putRoute]: failure(1, 'denied'),
+    });
+    expect(await domainAttach(['aconn.me', '--replace-records'], deps)).toBe(1);
+    expect(output(deps)).toContain('Restore failed: Cloudflare: no list.');
+    expect(output(deps)).toContain(recordsFile(deps));
+  });
+
+  it('ends every failure line with exactly one period', async () => {
+    const { deps } = setup({
+      [recordsRoute]: [ok([cname]), none],
+      [putRoute]: new Response('<html>', { status: 500 }),
+    });
+    expect(await domainAttach(['aconn.me', '--replace-records'], deps)).toBe(1);
+    expect(deps.stderr[0]).toMatch(/^Attach failed: Cloudflare answered 500\. Restored 1 DNS record from /);
+    expect(output(deps)).not.toContain('..');
   });
 });
 
@@ -392,7 +548,7 @@ describe('domain attach and the Cloudflare token', () => {
   it('is not printed or archived when a failed attach is restored', async () => {
     const { code, text } = await leaks(
       {
-        [recordsRoute]: ok([cname]),
+        [recordsRoute]: [ok([cname]), none],
         [putRoute]: echo(`token ${CF_TOKEN} lacks Workers Scripts Edit`),
         [postRoute]: echo(`also ${CF_TOKEN}`),
       },

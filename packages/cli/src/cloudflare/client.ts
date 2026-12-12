@@ -32,7 +32,7 @@ export interface DnsRecord {
   ttl: number;
   proxied: boolean;
   /** The record as Cloudflare sent it, for the archive. */
-  raw: unknown;
+  raw: Record<string, unknown>;
 }
 
 export interface WorkerDomain {

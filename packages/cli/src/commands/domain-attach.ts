@@ -13,7 +13,10 @@ import {
   REDIRECT_WORKER,
   type CloudflareClient,
   type DnsRecord,
+  type NewDnsRecord,
 } from '../cloudflare/client.ts';
+import { RateLimitedError } from '../http.ts';
+import { isObj } from '../json.ts';
 import { slingshotFromEnv } from '../slingshot/client.ts';
 
 export interface AttachContext {
@@ -36,6 +39,54 @@ export const ATTACH_FOLLOW_UPS: readonly AttachFollowUp[] = [];
 const USAGE = 'Usage: slingshot domain attach <hostname> [options]';
 const RECORDS_FILE = 'dns-records-before-attach.json';
 const BLOCKING_TYPES = new Set(['A', 'AAAA', 'CNAME']);
+
+const LIMITED = 'Cloudflare rate limited the request.';
+const AGAIN = 'Run the same command again later.';
+
+/** The error's message as one sentence: a rate limit has a fixed text. */
+function sentence(error: unknown): string {
+  if (error instanceof RateLimitedError) return LIMITED;
+  const message = (error as Error).message.replace(/\.+$/, '');
+  return `${message}.`;
+}
+
+/**
+ * Puts back every saved record the zone no longer has, judged from a
+ * fresh listing and not from a count of what was deleted. Returns how
+ * many it restored.
+ */
+async function restoreRecords(
+  cloudflare: CloudflareClient,
+  zoneId: string,
+  host: string,
+  saved: DnsRecord[],
+): Promise<number> {
+  const now = await cloudflare.listDnsRecords(zoneId, host);
+  let restored = 0;
+  for (const record of saved) {
+    const there = now.some(
+      (r) =>
+        r.type === record.type &&
+        r.name === record.name &&
+        r.content === record.content,
+    );
+    if (there) continue;
+    const body: NewDnsRecord = {
+      type: record.type,
+      name: record.name,
+      content: record.content,
+      ttl: record.ttl,
+      proxied: record.proxied,
+    };
+    const raw = record.raw;
+    if (typeof raw.comment === 'string') body.comment = raw.comment;
+    if (Array.isArray(raw.tags)) body.tags = raw.tags as string[];
+    if (isObj(raw.settings)) body.settings = raw.settings;
+    await cloudflare.createDnsRecord(zoneId, body);
+    restored += 1;
+  }
+  return restored;
+}
 
 const describe = (r: DnsRecord) => `${r.type} ${r.name} → ${r.content}`;
 
@@ -134,22 +185,25 @@ export async function domainAttach(
 
   let file: string | null = null;
   if (records.length > 0) {
-    file = await archive.writeJson([host, RECORDS_FILE], {
+    // one file per run, so a re-run never replaces records an earlier
+    // run deleted
+    const stamp = deps.now().toISOString().replace(/[:.]/g, '-');
+    file = await archive.writeJson([host, `dns-records-before-attach-${stamp}.json`], {
       version: 1,
       hostname: host,
       zone,
       savedAt: deps.now().toISOString(),
       records: records.map((r) => r.raw),
     });
+    deps.out(
+      `Saved ${records.length} DNS ${plural(records.length, 'record', 'records')} to ${file}.`,
+    );
   }
 
-  const deleted: DnsRecord[] = [];
-  let stage = 'Attach';
+  let stage: 'Delete' | 'Attach' = 'Delete';
   try {
-    stage = 'Delete';
     for (const record of records) {
       await cloudflare.deleteDnsRecord(zone.id, record.id);
-      deleted.push(record);
     }
     stage = 'Attach';
     await cloudflare.attachWorkerDomain({
@@ -158,38 +212,35 @@ export async function domainAttach(
       zoneName: zone.name,
     });
   } catch (error) {
-    const reason = `${stage} failed: ${(error as Error).message}`;
+    const limited = error instanceof RateLimitedError;
+    const reason = `${stage} failed: ${sentence(error)}`;
     if (file === null) {
+      if (limited) {
+        deps.err(`${LIMITED} Nothing changed. ${AGAIN}`);
+        return EXIT.rateLimited;
+      }
       deps.err(reason);
       return EXIT.problems;
     }
-    // the records go back, so the hostname still reaches short.io
-    let restored = 0;
-    let restoreError: Error | null = null;
-    for (const record of deleted) {
-      try {
-        await cloudflare.createDnsRecord(zone.id, {
-          type: record.type,
-          name: record.name,
-          content: record.content,
-          ttl: record.ttl,
-          proxied: record.proxied,
-        });
-        restored += 1;
-      } catch (failure) {
-        restoreError ??= failure as Error;
-      }
+    let restored: number;
+    try {
+      restored = await restoreRecords(cloudflare, zone.id, host, records);
+    } catch (failure) {
+      const manual = `Restore failed: ${sentence(failure)} Restore the records in ${file} in the Cloudflare dashboard now.`;
+      // a rate-limit line would tell the operator to run it again
+      if (!limited) deps.err(reason);
+      deps.err(manual);
+      return EXIT.problems;
     }
-    if (restoreError === null) {
+    if (limited) {
       deps.err(
-        `${reason}. Restored ${restored} DNS ${plural(restored, 'record', 'records')} from ${file}.`,
+        `${LIMITED} Nothing changed and the DNS records are restored. ${AGAIN}`,
       );
-    } else {
-      deps.err(`${reason}.`);
-      deps.err(
-        `Restore failed: ${restoreError.message}. Restore the records in ${file} in the Cloudflare dashboard now.`,
-      );
+      return EXIT.rateLimited;
     }
+    deps.err(
+      `${reason} Restored ${restored} DNS ${plural(restored, 'record', 'records')} from ${file}.`,
+    );
     return EXIT.problems;
   }
 
