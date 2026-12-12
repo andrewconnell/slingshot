@@ -1,0 +1,90 @@
+import { Archive } from '../archive.ts';
+import {
+  archiveDir,
+  EXIT,
+  parseHostnameArg,
+  parseOptions,
+  UsageError,
+} from '../config.ts';
+import type { Deps } from '../deps.ts';
+import { buildInventory, type InventoryInput } from '../inventory/analyze.ts';
+import { shortioFromEnv } from '../shortio/client.ts';
+
+/**
+ * Read-only: archives short.io's own answers, then reports every slug
+ * the routing rules would misread and every feature Slingshot lacks.
+ */
+export async function inventory(args: string[], deps: Deps): Promise<number> {
+  const { values } = parseOptions(args, {
+    domain: { type: 'string', multiple: true },
+    'archive-dir': { type: 'string' },
+  });
+  const wanted = (values.domain ?? []).map(parseHostnameArg);
+  const shortio = shortioFromEnv(deps);
+  const archive = new Archive(archiveDir(deps, values['archive-dir']));
+
+  const listed = await shortio.listDomains();
+  await archive.writeJson(['shortio-domains.json'], listed.raw);
+  for (const host of wanted) {
+    if (!listed.domains.some((d) => d.hostname === host)) {
+      throw new UsageError(`short.io has no domain ${host}.`);
+    }
+  }
+  const chosen =
+    wanted.length === 0
+      ? listed.domains
+      : listed.domains.filter((d) => wanted.includes(d.hostname));
+
+  const input: InventoryInput[] = [];
+  for (const domain of chosen) {
+    const { raw, links, unparsed } = await shortio.listLinks(domain.id);
+    await archive.writeJson([domain.hostname, 'shortio-links.json'], raw);
+    const targeting: InventoryInput['targeting'] = new Map();
+    const stored: Record<string, { countries: unknown[]; regions: unknown[] }> =
+      {};
+    for (const link of links) {
+      const found = await shortio.targeting(link.idString);
+      targeting.set(link.idString, found);
+      stored[link.idString] = found;
+    }
+    await archive.writeJson([domain.hostname, 'shortio-targeting.json'], stored);
+    input.push({ domain, links, unparsed, targeting });
+  }
+
+  const report = buildInventory(input, deps.now());
+  const file = await archive.writeJson(['inventory.json'], report);
+
+  let problems = listed.unparsed > 0;
+  if (listed.unparsed > 0) {
+    deps.out(`${listed.unparsed} domains could not be parsed.`);
+  }
+  for (const domain of report.domains) {
+    deps.out(
+      `${domain.hostname}: ${domain.links} links, ${domain.findings.length} with findings`,
+    );
+    if (domain.domainFeatures.length > 0) {
+      deps.out(`  domain features: ${domain.domainFeatures.join(', ')}`);
+    }
+    for (const [a, b] of domain.trailingSlashTwins) {
+      deps.out(`  twins: ${a} and ${b}`);
+    }
+    if (domain.unparsed > 0) {
+      deps.out(`  ${domain.unparsed} links could not be parsed.`);
+    }
+    for (const finding of domain.findings) {
+      const what = [...finding.slugFindings, ...finding.features].join(', ');
+      const route =
+        finding.routesAs === null ? '' : ` → routes as ${finding.routesAs}`;
+      deps.out(
+        `  ${finding.slug ?? '(no slug)'}  ${finding.idString}  ${what}${route}`,
+      );
+    }
+    problems ||=
+      domain.domainFeatures.length > 0 ||
+      domain.trailingSlashTwins.length > 0 ||
+      domain.unparsed > 0 ||
+      domain.findings.length > 0;
+  }
+  deps.out(`Inventory written to ${file}.`);
+  return problems ? EXIT.problems : EXIT.ok;
+}

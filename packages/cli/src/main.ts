@@ -1,3 +1,4 @@
+import { inventory } from './commands/inventory.ts';
 import { whoami } from './commands/whoami.ts';
 import { EXIT, UsageError } from './config.ts';
 import type { Deps } from './deps.ts';
@@ -9,11 +10,12 @@ export { EXIT };
 export type Command = (args: string[], deps: Deps) => Promise<number>;
 
 // Each command task adds its entry here and its line to USAGE.
-export const COMMANDS: Record<string, Command> = { whoami };
+export const COMMANDS: Record<string, Command> = { inventory, whoami };
 
 export const USAGE = `Usage: slingshot <command> [options]
 
 Commands:
+  inventory   List slugs and features a migration would misread
   whoami      Check the API token and show the account
   help        Show this help
   --version   Print the version`;
