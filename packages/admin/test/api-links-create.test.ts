@@ -281,6 +281,29 @@ describe('refusals', () => {
         400,
         'destination_loops',
       ],
+      // the redirect Worker decodes the slug segment and strips a
+      // trailing dot from the host, so these are the same short URL
+      [
+        { ...base, slug: '7YpFM7', destination: `https://${host}/%37YpFM7` },
+        400,
+        'destination_loops',
+      ],
+      [
+        { ...base, slug: '7YpFM7', destination: `https://${host}./7YpFM7` },
+        400,
+        'destination_loops',
+      ],
+      // after expiry the Worker redirects to expiredDestination
+      [
+        {
+          ...base,
+          slug: '7YpFM7',
+          expiresAt: '2030-01-01T00:00:00Z',
+          expiredDestination: `https://${host}/7YpFM7`,
+        },
+        400,
+        'destination_loops',
+      ],
       [{ ...base, destination: 'javascript:alert(1)' }, 400, 'invalid_request'],
       [{ ...base, shortioId: 'lnk_x' }, 400, 'invalid_request'],
       [{ ...base, createdAt: '2020-01-02T03:04:05Z' }, 400, 'invalid_request'],
@@ -297,12 +320,14 @@ describe('refusals', () => {
     expect(await changeLogTotal()).toBe(logsBefore);
   });
 
-  it('does not count the preview page as a loop', async () => {
+  it('does not count the preview or QR page as a loop', async () => {
     const { token, host } = await setup();
     const res = await callApi(token, 'POST', '/links', {
       domain: host,
       slug: '7YpFM7',
       destination: `https://${host}/7YpFM7+`,
+      expiresAt: '2030-01-01T00:00:00Z',
+      expiredDestination: `https://${host}/7YpFM7+qr`,
       openGraph: 'skip',
     });
     expect(res.status).toBe(201);
@@ -358,9 +383,12 @@ describe('import', () => {
     expect((await linkRow(link.id))!.created_at).toBe('2020-01-02T01:04:05.000Z');
     expect(net.calls).toHaveLength(0);
 
+    const logsBefore = await changeLogTotal();
     const again = await callApi(token, 'POST', '/links', body);
     expect(again.status).toBe(409);
     expect(again.body.error.code).toBe('shortio_id_taken');
+    expect(await linksOn(host)).toBe(1);
+    expect(await changeLogTotal()).toBe(logsBefore);
   });
 
   it('defaults the creation date to now', async () => {

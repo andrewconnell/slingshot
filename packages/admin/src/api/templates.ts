@@ -15,7 +15,7 @@ import {
 } from '../templates/service';
 import type { ApiEnv } from './app';
 import { serviceContext } from './context';
-import { ErrorSchema } from './errors';
+import { errorResponse } from './errors';
 
 const CreateTemplateBodySchema = z
   .strictObject({
@@ -44,10 +44,6 @@ const UpdateTemplateBodySchema = z
 
 const NameParams = z.object({ name: z.string().min(1) });
 const ListQuery = z.object({ domain: z.string().min(1).optional() });
-
-function errorResponse(description: string) {
-  return { description, content: { 'application/json': { schema: ErrorSchema } } };
-}
 
 const invalidResponse = errorResponse('The request is not valid.');
 const unauthorizedResponse = errorResponse('No valid token.');

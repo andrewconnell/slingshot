@@ -63,7 +63,7 @@ export const OgOverridesPatch = z.strictObject({
 export const CreateLinkBody = z
   .strictObject({
     destination: HttpUrl,
-    domain: z.string().optional(),
+    domain: z.string().max(253).optional(),
     slug: z.string().optional(),
     title: z.string().min(1).max(500).nullable().optional(),
     status: RedirectStatusSchema.optional(),

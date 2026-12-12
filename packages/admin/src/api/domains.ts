@@ -10,7 +10,7 @@ import { DomainSchema, FallbackSchema } from '../domains/schemas';
 import { HttpUrl } from '../service/schemas';
 import type { ApiEnv } from './app';
 import { serviceContext } from './context';
-import { ErrorSchema } from './errors';
+import { errorResponse } from './errors';
 
 const CreateDomainBodySchema = z
   .strictObject({
@@ -30,10 +30,6 @@ const UpdateDomainBodySchema = z
   .openapi('UpdateDomainBody');
 
 const HostnameParams = z.object({ hostname: z.string().min(1) });
-
-function errorResponse(description: string) {
-  return { description, content: { 'application/json': { schema: ErrorSchema } } };
-}
 
 const invalidResponse = errorResponse('The request is not valid.');
 const unauthorizedResponse = errorResponse('No valid token.');

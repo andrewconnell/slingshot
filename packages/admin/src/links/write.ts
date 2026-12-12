@@ -1,4 +1,9 @@
-import { isValidSlug, randomSlug } from '@andrewconnell/slingshot-core';
+import {
+  isValidSlug,
+  normalizeHostname,
+  parsePath,
+  randomSlug,
+} from '@andrewconnell/slingshot-core';
 import { findAccountDomain } from '../domains/service';
 import { EMPTY_OG, fetchOpenGraph } from '../og/fetch';
 import type { ServiceContext } from '../service/context';
@@ -86,13 +91,27 @@ export function checkSchedule(
   }
 }
 
-// A destination that is the link's own short URL, whatever the scheme,
-// port, query or fragment: the redirect Worker ignores a trailing slash
-// and merges the query, so it would redirect to itself.
-export function checkNoLoop(destination: string, hostname: string, slug: string): void {
-  const url = new URL(destination);
-  if (url.hostname === hostname && (url.pathname === `/${slug}` || url.pathname === `/${slug}/`)) {
-    throw new ApiFailure(400, 'destination_loops', 'The destination is this short link itself.');
+// A URL the link redirects to (its destination, or its expired
+// destination) that is the link's own short URL, whatever the scheme,
+// port, query or fragment. The host and path are read the way the
+// redirect Worker reads a request (core's normalizeHostname and
+// parsePath: trailing dot stripped, slug segment decoded, trailing
+// slash ignored), so no other spelling of the short URL slips past.
+// The preview (+) and QR (+qr) pages are not loops.
+export function checkNoLoop(
+  target: string,
+  hostname: string,
+  slug: string,
+  field: 'destination' | 'expiredDestination',
+): void {
+  const url = new URL(target);
+  const path = parsePath(url.pathname);
+  if (
+    normalizeHostname(url.hostname) === hostname &&
+    path.kind === 'link' &&
+    path.slug === slug
+  ) {
+    throw new ApiFailure(400, 'destination_loops', `The ${field} is this short link itself.`);
   }
 }
 
@@ -151,7 +170,10 @@ export async function createLink(ctx: ServiceContext, input: CreateLinkInput): P
   };
   checkSchedule(schedule);
   const slug = await pickSlug(ctx, domain, input.slug);
-  checkNoLoop(input.destination, domain.hostname, slug);
+  checkNoLoop(input.destination, domain.hostname, slug, 'destination');
+  if (schedule.expired_destination !== null) {
+    checkNoLoop(schedule.expired_destination, domain.hostname, slug, 'expiredDestination');
+  }
   const og = input.openGraph === 'fetch' ? (await fetchOpenGraph(input.destination)).og : EMPTY_OG;
 
   const stamp = toD1Time(ctx.now);
