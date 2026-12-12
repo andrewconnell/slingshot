@@ -75,3 +75,15 @@ export function racingDb(race: (db: D1Database) => Promise<void>): D1Database {
     },
   } as unknown as D1Database;
 }
+
+// Creates a domain through the API and returns its hostname.
+export async function createDomainViaApi(
+  token: string,
+  hostname: string = freshHost(),
+): Promise<string> {
+  const res = await callApi(token, 'POST', '/domains', { hostname });
+  if (res.status !== 201) {
+    throw new Error(`createDomainViaApi failed with ${res.status}`);
+  }
+  return res.body.hostname;
+}
