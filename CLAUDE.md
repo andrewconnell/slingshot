@@ -75,7 +75,7 @@ Config lives in `release-please-config.json` + `.release-please-manifest.json`, 
 
 > See [`docs/build-code-release.md`](docs/build-code-release.md) for the deploy flow as a diagram, the gate's decision tree, and the runbook.
 
-GitHub Actions tests every PR and every push to `main`, and deploys Workers only through the release gate. `deploy-slingshot-redirect.yml` deploys the redirect Worker: it is release-gated, skips unless the variable `CI_DEPLOY_ENABLED` is `true`, fills the D1 and KV ids from secrets with `scripts/fill-instance-ids.mts`, and attaches no routes (see `docs/build-code-release.md`). Tests gate PRs, not deploys (ADR [0006](docs/adrs/0006-tests-gate-prs-not-deploys.md)). Never run `wrangler deploy` or a `--remote` command locally (see `.claude/rules/WORKERS.md`).
+GitHub Actions tests every PR and every push to `main`, and deploys Workers only through the release gate. Two workflows deploy, both release-gated, both skipping unless the variable `CI_DEPLOY_ENABLED` is `true`, both filling the D1 and KV ids from secrets with `scripts/fill-instance-ids.mts`, and neither attaching routes or domains (see `docs/build-code-release.md`). `deploy-slingshot-redirect.yml` deploys the redirect Worker. `deploy-slingshot-admin.yml` deploys the admin Worker: it applies the D1 migrations first, then deploys with the hostname and client ids as `--var` and the allow-list and client secrets in a `--secrets-file` (see `.claude/rules/WORKERS.md`). Tests gate PRs, not deploys (ADR [0006](docs/adrs/0006-tests-gate-prs-not-deploys.md)). Never run `wrangler deploy` or a `--remote` command locally (see `.claude/rules/WORKERS.md`).
 
 ### Action pins
 

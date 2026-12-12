@@ -14,12 +14,24 @@ export default defineConfig({
   plugins: [
     cloudflareTest({
       wrangler: { configPath: './wrangler.toml' },
-      miniflare: { bindings: { TEST_MIGRATIONS: migrations } },
+      miniflare: {
+        bindings: {
+          TEST_MIGRATIONS: migrations,
+          CLOUDFLARE_WORKER_ADMIN_HOSTNAME: 'example.test',
+          CLOUDFLARE_WORKER_ADMIN_ALLOWED_IDENTITIES:
+            'github:1001, microsoft:9188040d-6c67-4c5b-b112-36a304b66dad/00000000-0000-0000-1111-222233334444, microsoft:11111111-2222-3333-4444-555555555555/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
+          OAUTH_GITHUB_CLIENT_ID: 'test-github-client',
+          OAUTH_GITHUB_CLIENT_SECRET: 'test-github-secret',
+          OAUTH_MICROSOFT_CLIENT_ID: '22222222-3333-4444-5555-666666666666',
+          OAUTH_MICROSOFT_CLIENT_SECRET: 'test-microsoft-secret',
+        },
+      },
     }),
   ],
   test: {
+    restoreMocks: true,
     include: ['test/**/*.test.ts'],
-    setupFiles: ['./test/apply-migrations.ts'],
+    setupFiles: ['./test/apply-migrations.ts', './test/no-network.ts'],
     coverage: {
       // the default v8 provider does not work in the Workers runtime
       provider: 'istanbul',

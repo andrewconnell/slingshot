@@ -64,3 +64,8 @@ test('a composite action.yml is scanned the same way', () => {
   assert.equal(refs.length, 1);
   assert.equal(mappings[0]?.key, 'NODE_VERSION');
 });
+
+test('a file name that ends in secrets.json is not a reference', () => {
+  const r = scanText('w.yml', '        run: cat "$RUNNER_TEMP/admin-secrets.json" > x\n        if: secrets.REAL\n');
+  assert.deepEqual(r.refs.map((x) => x.name), ['REAL']);
+});

@@ -25,7 +25,8 @@ export interface ScanResult {
   mappings: Mapping[];
 }
 
-const REF = /\b(vars|secrets)\.([A-Za-z0-9_]+)\b/g;
+// The lookbehind skips file names like admin-secrets.json and $X/secrets.y.
+const REF = /(?<![\w.\-/$])(vars|secrets)\.([A-Za-z0-9_]+)\b/g;
 // An uppercase env key assigned exactly one setting, optionally with a
 // `|| 'default'` fallback and a trailing comment. Lowercase keys are
 // action inputs (`with:`), which R5 does not govern.

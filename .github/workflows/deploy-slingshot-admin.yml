@@ -1,0 +1,187 @@
+name: Deploy slingshot-admin
+
+# Deploys the admin Worker through the release gate (ADR 0003). It
+# applies D1 migrations first and is the only workflow that applies
+# them. Tests are not re-run: they gate PRs, not deploys (ADR 0006).
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  push:
+    branches: [main]
+    # the release commit changes only package.json and
+    # package-lock.json, so both must trigger or a release never
+    # deploys
+    paths:
+      - 'packages/admin/**'
+      - 'packages/core/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'tsconfig.base.json'
+      - 'scripts/fill-instance-ids.mts'
+      - '.github/workflows/deploy-slingshot-admin.yml'
+      - '!**/*.md'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Deploy even when a version bump is pending (bypasses the release gate).
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: 22.x
+
+jobs:
+  deploy:
+    name: Deploy slingshot-admin
+    # unset on forks and before the instance is bootstrapped, so the
+    # job skips instead of failing; main only, so a dispatch from
+    # another branch cannot deploy unreviewed code
+    if: vars.CI_DEPLOY_ENABLED == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # instance values are secrets, not vars: the runner prints every
+      # step's env: values in the public log, vars in plain text
+      - name: Checkout repo codebase
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          # the gate reads old blobs on demand, which needs the token
+          filter: blob:none # zizmor: ignore[artipacked]
+
+      # no npm cache: a deploy must not restore a cache a PR run wrote
+      - name: 🔧  Setup Node v${{ env.NODE_VERSION }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: 🔖  Check pending release
+        id: gate
+        uses: ./.github/actions/check-pending-release
+        with:
+          unit: .
+          before: ${{ github.event.before }}
+          force: ${{ github.event_name == 'workflow_dispatch' && inputs.force && 'true' || 'false' }}
+
+      - name: ⬇️  Install workspace dependencies
+        if: steps.gate.outputs.deploy == 'true'
+        run: npm ci
+
+      - name: 🔍  Check instance settings
+        if: steps.gate.outputs.deploy == 'true'
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_D1_DATABASE_ID: ${{ secrets.CLOUDFLARE_D1_DATABASE_ID }}
+          CLOUDFLARE_KV_LINKS_NAMESPACE_ID: ${{ secrets.CLOUDFLARE_KV_LINKS_NAMESPACE_ID }}
+          CLOUDFLARE_KV_OAUTH_NAMESPACE_ID: ${{ secrets.CLOUDFLARE_KV_OAUTH_NAMESPACE_ID }}
+          CLOUDFLARE_WORKER_ADMIN_HOSTNAME: ${{ secrets.CLOUDFLARE_WORKER_ADMIN_HOSTNAME }}
+          CLOUDFLARE_WORKER_ADMIN_ALLOWED_IDENTITIES: ${{ secrets.CLOUDFLARE_WORKER_ADMIN_ALLOWED_IDENTITIES }}
+          OAUTH_GITHUB_CLIENT_ID: ${{ secrets.OAUTH_GITHUB_CLIENT_ID }}
+          OAUTH_GITHUB_CLIENT_SECRET: ${{ secrets.OAUTH_GITHUB_CLIENT_SECRET }}
+          OAUTH_MICROSOFT_CLIENT_ID: ${{ secrets.OAUTH_MICROSOFT_CLIENT_ID }}
+          OAUTH_MICROSOFT_CLIENT_SECRET: ${{ secrets.OAUTH_MICROSOFT_CLIENT_SECRET }}
+        run: |
+          # names only, never values
+          missing=0
+          for name in CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_API_TOKEN \
+            CLOUDFLARE_D1_DATABASE_ID CLOUDFLARE_KV_LINKS_NAMESPACE_ID \
+            CLOUDFLARE_KV_OAUTH_NAMESPACE_ID CLOUDFLARE_WORKER_ADMIN_HOSTNAME \
+            CLOUDFLARE_WORKER_ADMIN_ALLOWED_IDENTITIES \
+            OAUTH_GITHUB_CLIENT_ID OAUTH_GITHUB_CLIENT_SECRET \
+            OAUTH_MICROSOFT_CLIENT_ID OAUTH_MICROSOFT_CLIENT_SECRET; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::$name is not set"
+              missing=1
+            fi
+          done
+          exit "$missing"
+
+      - name: 🧩  Fill instance ids into wrangler.toml
+        if: steps.gate.outputs.deploy == 'true'
+        env:
+          CLOUDFLARE_D1_DATABASE_ID: ${{ secrets.CLOUDFLARE_D1_DATABASE_ID }}
+          CLOUDFLARE_KV_LINKS_NAMESPACE_ID: ${{ secrets.CLOUDFLARE_KV_LINKS_NAMESPACE_ID }}
+          CLOUDFLARE_KV_OAUTH_NAMESPACE_ID: ${{ secrets.CLOUDFLARE_KV_OAUTH_NAMESPACE_ID }}
+        run: node scripts/fill-instance-ids.mts packages/admin/wrangler.toml
+
+      - name: 🔐  Write Worker secrets file
+        if: steps.gate.outputs.deploy == 'true'
+        env:
+          CLOUDFLARE_WORKER_ADMIN_ALLOWED_IDENTITIES: ${{ secrets.CLOUDFLARE_WORKER_ADMIN_ALLOWED_IDENTITIES }}
+          OAUTH_GITHUB_CLIENT_SECRET: ${{ secrets.OAUTH_GITHUB_CLIENT_SECRET }}
+          OAUTH_MICROSOFT_CLIENT_SECRET: ${{ secrets.OAUTH_MICROSOFT_CLIENT_SECRET }}
+        run: |
+          # jq reads the values from its environment, so they never
+          # appear on a command line or in the runner's process list.
+          # The allow-list is a Worker secret because Wrangler versions
+          # that print plain-text vars truncate values of 40+ characters
+          # to 37 plus "...", which exact-value masking cannot hide.
+          umask 077
+          jq -n '{
+            CLOUDFLARE_WORKER_ADMIN_ALLOWED_IDENTITIES: env.CLOUDFLARE_WORKER_ADMIN_ALLOWED_IDENTITIES,
+            OAUTH_GITHUB_CLIENT_SECRET: env.OAUTH_GITHUB_CLIENT_SECRET,
+            OAUTH_MICROSOFT_CLIENT_SECRET: env.OAUTH_MICROSOFT_CLIENT_SECRET
+          }' > "$RUNNER_TEMP/admin-secret-values.json"
+
+      - name: 🗄️  Apply D1 migrations
+        if: steps.gate.outputs.deploy == 'true'
+        working-directory: packages/admin
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        # Migrations from packages/core/migrations (the config's
+        # migrations_dir) run before the deploy, so new admin code
+        # never meets an old schema. This workflow is the only place
+        # they run. The redirect Worker reads D1 with explicit column
+        # lists (LINK_SQL, DOMAIN_SQL in packages/core/src/d1.ts) and
+        # deploys from the same release with no ordering, so every
+        # migration is expand/contract (.claude/rules/WORKERS.md):
+        # never rename or drop a column those queries read in the
+        # release that stops reading it.
+        run: npx wrangler d1 migrations apply DB --remote
+
+      - name: 🚀  Deploy the Worker
+        if: steps.gate.outputs.deploy == 'true'
+        working-directory: packages/admin
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_WORKER_ADMIN_HOSTNAME: ${{ secrets.CLOUDFLARE_WORKER_ADMIN_HOSTNAME }}
+          OAUTH_GITHUB_CLIENT_ID: ${{ secrets.OAUTH_GITHUB_CLIENT_ID }}
+          OAUTH_MICROSOFT_CLIENT_ID: ${{ secrets.OAUTH_MICROSOFT_CLIENT_ID }}
+        run: |
+          # wrangler prints its bindings table in the public log. These
+          # values are secrets, which GitHub already masks, so the
+          # masks are a backstop in case one is ever moved back to a var
+          [[ -n "$CLOUDFLARE_ACCOUNT_ID" ]] && echo "::add-mask::$CLOUDFLARE_ACCOUNT_ID"
+          [[ -n "$CLOUDFLARE_WORKER_ADMIN_HOSTNAME" ]] && echo "::add-mask::$CLOUDFLARE_WORKER_ADMIN_HOSTNAME"
+          # wrangler versions that print plain-text vars cut values of 40+
+          # characters to 37 plus "...", so mask that prefix too
+          [[ ${#CLOUDFLARE_WORKER_ADMIN_HOSTNAME} -ge 40 ]] && echo "::add-mask::${CLOUDFLARE_WORKER_ADMIN_HOSTNAME:0:37}"
+          [[ -n "$OAUTH_GITHUB_CLIENT_ID" ]] && echo "::add-mask::$OAUTH_GITHUB_CLIENT_ID"
+          [[ -n "$OAUTH_MICROSOFT_CLIENT_ID" ]] && echo "::add-mask::$OAUTH_MICROSOFT_CLIENT_ID"
+          # no --domain: the operator attaches the hostname as a
+          # Custom Domain
+          npx wrangler deploy \
+            --var "CLOUDFLARE_WORKER_ADMIN_HOSTNAME:$CLOUDFLARE_WORKER_ADMIN_HOSTNAME" \
+            --var "OAUTH_GITHUB_CLIENT_ID:$OAUTH_GITHUB_CLIENT_ID" \
+            --var "OAUTH_MICROSOFT_CLIENT_ID:$OAUTH_MICROSOFT_CLIENT_ID" \
+            --secrets-file "$RUNNER_TEMP/admin-secret-values.json"
+
+      # always(), on purpose and not the gate condition: it runs even
+      # when the deploy failed or the gate skipped, and rm -f is
+      # harmless when the file was never written
+      - name: 🧹  Remove secrets file
+        if: always()
+        run: rm -f "$RUNNER_TEMP/admin-secret-values.json"
