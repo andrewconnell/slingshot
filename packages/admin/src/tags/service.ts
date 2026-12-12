@@ -44,11 +44,14 @@ export async function deleteTag(ctx: ServiceContext, name: string): Promise<void
   if (row === null) {
     throw new ApiFailure(404, 'not_found', 'No such tag.');
   }
-  if (row.link_count > 0) {
+  const n = row.link_count;
+  if (n > 0) {
     throw new ApiFailure(
       409,
       'tag_in_use',
-      `Tag ${name} is on ${row.link_count} links. Remove it from them first.`,
+      n === 1
+        ? `Tag ${name} is on 1 link. Remove it from it first.`
+        : `Tag ${name} is on ${n} links. Remove it from them first.`,
     );
   }
   // the NOT EXISTS keeps a link tagged since the read from losing its tag

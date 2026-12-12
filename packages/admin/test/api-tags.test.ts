@@ -59,8 +59,17 @@ describe('DELETE /tags/{name}', () => {
     expect(res.status).toBe(409);
     expect(res.headers.get('Cache-Control')).toBe('no-store');
     expect(res.body.error.code).toBe('tag_in_use');
-    expect(res.body.error.message).toContain('2 links');
+    expect(res.body.error.message).toBe('Tag social is on 2 links. Remove it from them first.');
     expect((await callApi(token, 'GET', '/tags')).body.tags).toHaveLength(1);
+  });
+
+  it('says 1 link, not 1 links', async () => {
+    const { token } = await newAccount();
+    const host = await createDomainViaApi(token);
+    await link(token, host, 'a', ['solo']);
+    const res = await callApi(token, 'DELETE', '/tags/solo');
+    expect(res.status).toBe(409);
+    expect(res.body.error.message).toBe('Tag solo is on 1 link. Remove it from it first.');
   });
 
   it('round-trips a name with a space and a slash', async () => {
