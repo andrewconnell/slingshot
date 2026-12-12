@@ -58,7 +58,7 @@ When a link is created, or its destination changes, the admin Worker fetches the
 | Item | Description |
 | --- | --- |
 | Chosen Solution | Option 1 |
-| Rationale | Host rules in code catch every spelling a URL can carry, and the platform flag covers what a Worker cannot check before `fetch` |
+| Rationale | Host rules in code catch every IP-literal spelling a URL can carry and the common wildcard-DNS spellings, and the platform flag covers what a Worker cannot check before `fetch` |
 | Rejected Alternatives | Option 2 (time of check differs from time of use, so DNS rebinding defeats it); Option 3 (one control, no defense in depth) |
 | Key Assumptions | `global_fetch_strictly_public` keeps a Worker's `fetch` on the public internet. Workers cannot fetch IP addresses directly |
 | Implementation Outline | `packages/admin/src/og/fetch.ts` (`isFetchableUrl`, `fetchOpenGraph`); called from `packages/admin/src/links/write.ts` |
@@ -79,13 +79,13 @@ The rules:
 - **Request shape.** No cookies or credentials, a fixed `User-Agent` (`SlingshotBot/1.0`).
 - **Output.** At most the title (300 characters), description (1,000), image URL (an `http` or `https` `href`, at most 2048 characters) and site name (200). Precedence: `og:*`, then `twitter:*`, then `<title>` and `<meta name="description">`. Per-link overrides are stored apart and win in the KV record.
 - **Failure.** The fetcher never throws. A failure returns empty values and a reason, and logs only the reason (never the URL or the error, whose message can carry the URL). The link is written anyway: a new destination stores empty values, and a failed `refresh` of an unchanged destination keeps the stored ones.
-- **Accepted residual (ruling F16).** Any other DNS name that resolves to a private address is left to `global_fetch_strictly_public`. The Worker does no DNS pre-resolution.
+- **Accepted residual (ruling F16).** Any other DNS name that resolves to a private address is left to `global_fetch_strictly_public`. That includes wildcard-DNS spellings the name checks do not decode, such as sslip.io's dash-encoded IPv6 names (`--1.sslip.io`) and hex-encoded names. The Worker does no DNS pre-resolution.
 
 ## Consequences
 
 Positive Impacts:
 
-- No URL spelling of a private or special-use host, direct or through a redirect, is fetched by the code's own checks.
+- No IP literal, special-use name or dotted or dashed embedded-IPv4 name, direct or through a redirect, is fetched. Other wildcard-DNS spellings of a private host pass the name checks and rely on `global_fetch_strictly_public` (the accepted residual, ruling F16).
 - One fetch costs at most 5 s and 256 KiB of body.
 - A failed fetch never blocks a link.
 
