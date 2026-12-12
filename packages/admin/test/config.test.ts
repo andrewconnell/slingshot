@@ -104,4 +104,11 @@ describe('isAllowed', () => {
     expect(spy).toHaveBeenCalledTimes(1);
     expect(spy.mock.calls[0]).toEqual(['allow-list invalid']);
   });
+
+  it('reports misconfigured when the setting is unset', () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const unset = { CLOUDFLARE_WORKER_ADMIN_ALLOWED_IDENTITIES: undefined as unknown as string };
+    expect(isAllowed(unset, 'github:1001')).toBe('misconfigured');
+    expect(spy.mock.calls).toEqual([['allow-list invalid']]);
+  });
 });

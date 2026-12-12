@@ -60,7 +60,8 @@ export function isAllowed(
   try {
     list = parseAllowList(env.CLOUDFLARE_WORKER_ADMIN_ALLOWED_IDENTITIES);
   } catch {
-    // parseAllowList throws only ConfigError
+    // any error fails closed: a ConfigError for a bad entry, or a
+    // TypeError when the secret is unset
     console.error('allow-list invalid');
     return 'misconfigured';
   }

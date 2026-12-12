@@ -21,7 +21,13 @@ describe('fetch', () => {
     expect(await res.text()).toBe('Misdirected Request');
   });
 
-  it.each(['', 'Not A Hostname'])('answers 500 when the hostname is %j', async (hostname) => {
+  // undefined: the setting is unset, and the check throws a TypeError,
+  // not a ConfigError. It must fail closed the same way.
+  it.each([
+    '',
+    'Not A Hostname',
+    undefined as unknown as string,
+  ])('answers 500 when the hostname is %j', async (hostname) => {
     const logs = captureLogs();
     const res = await worker.fetch(
       new Request('https://example.test/'),

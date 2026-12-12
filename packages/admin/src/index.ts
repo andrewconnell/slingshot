@@ -13,7 +13,8 @@ export default {
     try {
       origin = adminOrigin(env);
     } catch {
-      // adminOrigin throws only ConfigError
+      // any error fails closed: a ConfigError for a bad hostname, or a
+      // TypeError when the setting is unset
       console.error('admin hostname not configured');
       return new Response(
         'The admin Worker is not configured. Set CLOUDFLARE_WORKER_ADMIN_HOSTNAME.',
