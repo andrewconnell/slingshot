@@ -374,3 +374,42 @@ async function insertLinkOn(db: D1Database, domainId: string): Promise<void> {
     .bind(crypto.randomUUID(), domainId, now, now)
     .run();
 }
+
+describe('loops', () => {
+  it.each([
+    ['a root destination', (h: string) => ({ rootDestination: `https://${h}/` })],
+    ['a fallback', (h: string) => ({ fallback: { kind: 'redirect', url: `http://${h}./x?y=1` } })],
+  ])('refuses %s on the domain itself at create', async (_label, body) => {
+    const { token } = await newAccount();
+    const host = freshHost();
+    const res = await callApi(token, 'POST', '/domains', { hostname: host, ...body(host) });
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('destination_loops');
+    expect(await domainRowOf(host)).toBeNull();
+  });
+
+  it.each([
+    ['a root destination', (h: string) => ({ rootDestination: `https://${h.toUpperCase()}/a` })],
+    ['a fallback', (h: string) => ({ fallback: { kind: 'redirect', url: `https://${h}/` } })],
+  ])('refuses %s on the domain itself at update', async (_label, body) => {
+    const { token } = await newAccount();
+    const host = await createDomainViaApi(token);
+    const res = await callApi(token, 'PATCH', `/domains/${host}`, body(host));
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('destination_loops');
+    expect(await domainRowOf(host)).toMatchObject({
+      root_destination: null,
+      fallback_kind: 'not-found',
+    });
+  });
+
+  it('accepts a subdomain of the domain', async () => {
+    const { token } = await newAccount();
+    const host = await createDomainViaApi(token);
+    const res = await callApi(token, 'PATCH', `/domains/${host}`, {
+      rootDestination: `https://www.${host}/`,
+      fallback: { kind: 'redirect', url: `https://www.${host}/missing` },
+    });
+    expect(res.status).toBe(200);
+  });
+});

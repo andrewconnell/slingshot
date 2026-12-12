@@ -126,7 +126,7 @@ Every error is `{ "error": { "code": "...", "message": "..." } }`.
 | `400` | `unknown_template` | The named template is not in the account (or, for `defaultTemplate`, not on that domain) |
 | `400` | `template_domain_mismatch` | The link names a domain and a template on another domain |
 | `400` | `missing_variable` | The template's slug pattern needs a variable the request does not send |
-| `400` | `destination_loops` | The destination or expired destination is the link's own short URL |
+| `400` | `destination_loops` | The destination or expired destination is the link's own short URL, or a domain's `rootDestination` or fallback `url` is on the domain itself |
 | `400` | `admin_hostname` | The domain is the admin Worker's own hostname |
 | `404` | `not_found` | No such domain, template, tag or link in the account, or no such API route |
 | `409` | `slug_taken` | The slug is already a link on that domain |

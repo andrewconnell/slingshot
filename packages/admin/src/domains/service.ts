@@ -1,4 +1,4 @@
-import type { DomainRow } from '@andrewconnell/slingshot-core';
+import { normalizeHostname, type DomainRow } from '@andrewconnell/slingshot-core';
 import type { ServiceContext } from '../service/context';
 import { rethrowAs, toD1Time } from '../service/d1-errors';
 import { ApiFailure } from '../service/errors';
@@ -55,6 +55,22 @@ function fallbackColumns(fallback: Fallback): Pick<DomainRow, 'fallback_kind' | 
   return fallback.kind === 'redirect'
     ? { fallback_kind: 'redirect', fallback_url: fallback.url }
     : { fallback_kind: 'not-found', fallback_url: null };
+}
+
+// A root destination or fallback URL on the domain itself sends the
+// redirect Worker back to the domain: a fallback there loops on every
+// unknown slug, and a root destination there loops on `/` or chains
+// into the domain's own links. The host is read the way the redirect
+// Worker reads a request (core's normalizeHostname), as links'
+// checkNoLoop does, and a loop answers the same destination_loops.
+function checkNotOwnDomain(
+  target: string | null,
+  hostname: string,
+  field: 'rootDestination' | 'fallback url',
+): void {
+  if (target !== null && normalizeHostname(new URL(target).hostname) === hostname) {
+    throw new ApiFailure(400, 'destination_loops', `The ${field} is on this domain itself.`);
+  }
 }
 
 // The caller's domain by hostname (normalized here), or null when the
@@ -118,6 +134,8 @@ export async function createDomain(
     created_at: stamp,
     updated_at: stamp,
   };
+  checkNotOwnDomain(row.root_destination, hostname, 'rootDestination');
+  checkNotOwnDomain(row.fallback_url, hostname, 'fallback url');
   servableDomainRecord(row);
   try {
     await ctx.env.DB.batch([
@@ -168,11 +186,13 @@ export async function updateDomain(
   const values: Array<string | null> = [];
   if (input.rootDestination !== undefined) {
     next.root_destination = input.rootDestination;
+    checkNotOwnDomain(next.root_destination, current.hostname, 'rootDestination');
     sets.push('root_destination = ?');
     values.push(next.root_destination);
   }
   if (input.fallback !== undefined) {
     Object.assign(next, fallbackColumns(input.fallback));
+    checkNotOwnDomain(next.fallback_url, current.hostname, 'fallback url');
     sets.push('fallback_kind = ?', 'fallback_url = ?');
     values.push(next.fallback_kind, next.fallback_url);
   }
