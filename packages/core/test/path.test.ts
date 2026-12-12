@@ -19,6 +19,23 @@ describe('parsePath', () => {
     expect(parsePath('/abc+/')).toEqual({ kind: 'preview', slug: 'abc' });
   });
 
+  it('rejects a doubled plus', () => {
+    // `+` is not a slug character, so `abc+` is not a valid slug
+    expect(parsePath('/abc++')).toEqual({ kind: 'invalid' });
+  });
+
+  it('is case-sensitive about the +qr suffix', () => {
+    expect(parsePath('/abc+QR')).toEqual({ kind: 'invalid' });
+  });
+
+  it('ignores a trailing slash after +qr', () => {
+    expect(parsePath('/abc+qr/')).toEqual({ kind: 'qr', slug: 'abc' });
+  });
+
+  it('does not read an encoded plus as the qr suffix', () => {
+    expect(parsePath('/abc%2Bqr')).toEqual({ kind: 'invalid' });
+  });
+
   it('parses a QR code', () => {
     expect(parsePath('/abc+qr')).toEqual({ kind: 'qr', slug: 'abc' });
   });

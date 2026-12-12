@@ -18,6 +18,11 @@ export function isValidSlug(slug: string): boolean {
 const BYTE_LIMIT =
   Math.floor(256 / SLUG_ALPHABET.length) * SLUG_ALPHABET.length;
 
+// A byte is kept with probability 228/256, so a working source needs
+// about `length` draws at worst and a handful more by chance. This cap
+// is far above that and only stops a broken source from looping.
+const MAX_DRAWS = 1000;
+
 /**
  * Generate a random slug using rejection sampling (no modulo bias).
  * `rng` returns `n` random bytes; it is injectable for tests.
@@ -31,7 +36,13 @@ export function randomSlug(
     throw new RangeError('length must be an integer from 1 to 128');
   }
   let out = '';
+  let draws = 0;
   while (out.length < length) {
+    if (++draws > MAX_DRAWS) {
+      throw new Error(
+        `randomSlug: the random source gave no usable bytes in ${MAX_DRAWS} draws`,
+      );
+    }
     for (const byte of rng(length - out.length)) {
       if (byte >= BYTE_LIMIT) continue;
       out += SLUG_ALPHABET[byte % SLUG_ALPHABET.length];

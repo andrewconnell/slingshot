@@ -62,6 +62,15 @@ describe('parseLinkRecord', () => {
     ['numeric expiresAt', { expiresAt: 5 }],
     ['non-date expiresAt', { expiresAt: 'nope' }],
     ['impossible expiresAt', { expiresAt: '2026-13-45T00:00:00Z' }],
+    ['rollover startsAt', { startsAt: '2026-02-30T00:00:00Z' }],
+    ['rollover expiresAt', { expiresAt: '2026-04-31T10:00:00+01:00' }],
+    ['non-leap Feb 29', { expiresAt: '2027-02-29T00:00:00Z' }],
+    ['T24:00 startsAt', { startsAt: '2026-01-01T24:00:00Z' }],
+    ['T24:00 without seconds', { expiresAt: '2026-01-01T24:00Z' }],
+    ['minute 60', { expiresAt: '2026-01-01T10:60:00Z' }],
+    ['second 60', { expiresAt: '2026-01-01T10:00:60Z' }],
+    ['__proto__ utm key', { utm: JSON.parse('{"__proto__":"x"}') }],
+    ['__proto__ og key', { og: JSON.parse('{"__proto__":"x"}') }],
     ['numeric expiredDestination', { expiredDestination: 5 }],
     ['ftp expiredDestination', { expiredDestination: 'ftp://x.test/' }],
     ['null expiredDestination', { expiredDestination: null }],
@@ -77,6 +86,15 @@ describe('parseLinkRecord', () => {
   ])('returns null for %s', (_name, patch) => {
     expect(parseLinkRecord({ ...valid(), ...patch })).toBeNull();
   });
+
+  it.each(['2028-02-29T00:00:00Z', '2026-12-31T23:59:59.999-08:00'])(
+    'accepts the real date %s',
+    (expiresAt) => {
+      expect(parseLinkRecord({ ...valid(), expiresAt })?.expiresAt).toBe(
+        expiresAt,
+      );
+    },
+  );
 
   it.each([null, undefined, 'x', 5, true, [], [valid()]])(
     'returns null for non-object %j',

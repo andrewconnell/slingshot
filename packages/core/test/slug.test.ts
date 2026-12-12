@@ -27,9 +27,10 @@ describe('isValidSlug', () => {
     expect(isValidSlug('a.')).toBe(true);
   });
 
-  it('is case-sensitive', () => {
+  it('accepts both cases and never folds them', () => {
     expect(isValidSlug('ABC')).toBe(true);
     expect(isValidSlug('abc')).toBe(true);
+    expect(isValidSlug('aBc')).toBe(true);
   });
 });
 
@@ -90,6 +91,17 @@ describe('randomSlug', () => {
       return out;
     };
     expect(randomSlug(4, rng)).toBe('3333');
+  });
+
+  it('throws instead of looping when the rng never yields a slug', () => {
+    let calls = 0;
+    const rng = (n: number) => {
+      calls++;
+      return new Uint8Array(n).fill(255);
+    };
+    expect(() => randomSlug(7, rng)).toThrow(/random source/);
+    expect(calls).toBeGreaterThan(0);
+    expect(calls).toBeLessThanOrEqual(1000);
   });
 
   it('rejects an invalid length', () => {

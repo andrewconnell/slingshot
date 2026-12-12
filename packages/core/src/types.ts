@@ -42,7 +42,7 @@ const UTM_KEYS: readonly UtmKey[] = [
 const OG_KEYS = ['title', 'description', 'image', 'siteName'] as const;
 // ISO 8601 date-time with an explicit offset
 const ISO_DATE_TIME =
-  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/;
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/;
 
 function isRecord(x: unknown): x is Record<string, unknown> {
   return typeof x === 'object' && x !== null && !Array.isArray(x);
@@ -58,11 +58,33 @@ function isHttpUrl(x: unknown): x is string {
   }
 }
 
+/**
+ * True for an ISO 8601 date-time with an offset whose calendar and
+ * clock fields are real: `2026-02-30` (which Date.parse rolls over to
+ * March) and `T24:00` are rejected.
+ */
 function isIsoDate(x: unknown): x is string {
+  if (typeof x !== 'string' || Number.isNaN(Date.parse(x))) return false;
+  const m = ISO_DATE_TIME.exec(x);
+  if (!m) return false;
+  const [year, month, day, hour, minute, second] = m
+    .slice(1, 7)
+    .map((part) => Number(part ?? 0)) as [
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+  ];
+  if (hour > 23 || minute > 59 || second > 59) return false;
+  const date = new Date(Date.UTC(year, month - 1, day));
+  // Date.UTC maps years 0-99 to 1900-1999, so set the year explicitly.
+  date.setUTCFullYear(year);
   return (
-    typeof x === 'string' &&
-    ISO_DATE_TIME.test(x) &&
-    !Number.isNaN(Date.parse(x))
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day
   );
 }
 
