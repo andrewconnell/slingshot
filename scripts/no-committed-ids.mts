@@ -10,12 +10,13 @@
 // (wrangler.toml) and JSONC (wrangler.jsonc, wrangler.json) keys.
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { relative, resolve } from 'node:path';
 
 export type ViolationReason =
   | 'account_id'
   | 'routes'
   | 'zone_name'
+  | 'zone_id'
   | 'database_id'
   | 'kv_id';
 
@@ -63,14 +64,52 @@ function walkBrackets(
   return { end: text.length, depth };
 }
 
+/**
+ * Blanks out JSONC block comments so their text is never scanned.
+ * `open` carries whether a comment is still open from a previous
+ * line. Text inside a double-quoted string is left alone, so a route
+ * pattern such as "example.com/*" does not start a comment.
+ */
+function stripBlockComments(
+  raw: string,
+  open: boolean,
+): { text: string; open: boolean } {
+  let text = '';
+  let inString = false;
+  for (let i = 0; i < raw.length; i++) {
+    const c = raw[i] as string;
+    if (open) {
+      if (c === '*' && raw[i + 1] === '/') {
+        open = false;
+        i++;
+      }
+    } else if (inString) {
+      text += c;
+      if (c === '\\') text += raw[++i] ?? '';
+      else if (c === '"') inString = false;
+    } else if (c === '/' && raw[i + 1] === '*') {
+      open = true;
+      i++;
+    } else {
+      if (c === '"') inString = true;
+      text += c;
+    }
+  }
+  return { text, open };
+}
+
 export function scanText(file: string, text: string): Violation[] {
   const out: Violation[] = [];
   // TOML: dotted segments of the current [table] or [[table]] header.
   let segments: string[] = [];
   // Bracket depth inside a kv_namespaces array value, 0 outside.
   let kvDepth = 0;
-  text.split('\n').forEach((raw, i) => {
+  let inBlockComment = false;
+  text.split('\n').forEach((original, i) => {
     const line = i + 1;
+    const stripped = stripBlockComments(original, inBlockComment);
+    inBlockComment = stripped.open;
+    const raw = stripped.text;
     const trimmed = raw.trim();
     if (trimmed.startsWith('#') || trimmed.startsWith('//')) return;
     const add = (reason: ViolationReason) => out.push({ file, line, reason });
@@ -107,7 +146,8 @@ export function scanText(file: string, text: string): Violation[] {
       const inKv = inKvTable || (kvFrom >= 0 && at >= kvFrom && at < kvTo);
       if (key === 'account_id') add('account_id');
       else if (key === 'routes' || key === 'route') add('routes');
-      else if (key === 'zone_name' || key === 'zone_id') add('zone_name');
+      else if (key === 'zone_name') add('zone_name');
+      else if (key === 'zone_id') add('zone_id');
       else if (key === 'database_id' && !isPlaceholder(value)) {
         add('database_id');
       } else if (key === 'id' && inKv && !isPlaceholder(value)) add('kv_id');
@@ -136,6 +176,11 @@ export function trackedWranglerFiles(cwd: string = REPO_ROOT): string[] {
     .map((p) => resolve(cwd, p));
 }
 
+/** One report line, with the file path relative to the repo root. */
+export function formatViolation(v: Violation): string {
+  return `${relative(REPO_ROOT, v.file)}:${v.line}: ${v.reason} must not be committed`;
+}
+
 function main(): void {
   const violations = findCommittedIds(trackedWranglerFiles());
   if (violations.length === 0) {
@@ -143,10 +188,10 @@ function main(): void {
     return;
   }
   for (const v of violations) {
-    console.error(`${v.file}:${v.line}: ${v.reason} must not be committed`);
+    console.error(formatViolation(v));
   }
   console.error(
-    `Use ${PLACEHOLDER} for D1 and KV ids; drop account_id, routes and zone_name.`,
+    `Use ${PLACEHOLDER} for D1 and KV ids; drop account_id, routes, zone_name and zone_id.`,
   );
   process.exit(1);
 }

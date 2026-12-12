@@ -91,7 +91,7 @@ test('parseConventional extracts type, scope and breaking marker', () => {
 });
 
 test('parseConventional tolerates the (PR #N) suffix squash-merge appends', () => {
-  const parsed = parseConventional('fix(core): reveal toolbar (PR #293)');
+  const parsed = parseConventional('fix(core): handle empty slug (PR #42)');
   assert.equal(parsed!.type, 'fix');
   assert.equal(parsed!.scope, 'core');
 });

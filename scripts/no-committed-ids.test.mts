@@ -5,7 +5,12 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { findCommittedIds, trackedWranglerFiles } from './no-committed-ids.mts';
+import {
+  findCommittedIds,
+  formatViolation,
+  REPO_ROOT,
+  trackedWranglerFiles,
+} from './no-committed-ids.mts';
 
 function withFile(
   name: string,
@@ -222,7 +227,7 @@ test('minified and one-line JSON entries are scanned', () => {
 test('zone_id, singular route and inline routes are flagged', () => {
   assert.deepEqual(check('[[routes]]\nzone_id = "z"\n'), [
     v(1, 'routes'),
-    v(2, 'zone_name'),
+    v(2, 'zone_id'),
   ]);
   assert.deepEqual(check('route = "a.example.com/*"\n'), [v(1, 'routes')]);
   assert.deepEqual(check('routes = ["a.example.com/*"]\n'), [
@@ -237,4 +242,47 @@ test('observability tables, migrations_dir and comments stay clean', () => {
 
 test('tracked packages/*/wrangler.* files hold no instance ids', () => {
   assert.deepEqual(findCommittedIds(trackedWranglerFiles()), []);
+});
+
+test('a zone_id violation reports zone_id, not zone_name', () => {
+  assert.deepEqual(check('zone_id = "z"\n'), [v(1, 'zone_id')]);
+  assert.deepEqual(check('zone_name = "z"\n'), [v(1, 'zone_name')]);
+});
+
+test('JSONC block comments are skipped', () => {
+  const f = 'wrangler.jsonc';
+  assert.deepEqual(check('{\n  /* "account_id": "abc" */\n}\n', f), []);
+  assert.deepEqual(
+    check('{\n  /*\n  "account_id": "abc",\n  "zone_id": "z"\n  */\n}\n', f),
+    [],
+  );
+  assert.deepEqual(
+    check('{ /* note */ "account_id": "abc" /* tail */ }\n', f),
+    [v(1, 'account_id', f)],
+  );
+  // The scanner resumes after a multi-line comment closes.
+  assert.deepEqual(
+    check('{\n  /* a\n b */ "account_id": "abc"\n}\n', f),
+    [v(3, 'account_id', f)],
+  );
+});
+
+test('a /* inside a string does not open a comment', () => {
+  const f = 'wrangler.jsonc';
+  assert.deepEqual(
+    check('{\n  "pattern": "a.example.com/*",\n  "account_id": "abc"\n}\n', f),
+    [v(3, 'account_id', f)],
+  );
+  assert.deepEqual(
+    check('{ "x": "say \\"/*\\"", "account_id": "abc" }\n', f),
+    [v(1, 'account_id', f)],
+  );
+});
+
+test('formatViolation prints a repo-relative path', () => {
+  const file = join(REPO_ROOT, 'packages', 'redirect', 'wrangler.jsonc');
+  assert.equal(
+    formatViolation({ file, line: 4, reason: 'zone_id' }),
+    'packages/redirect/wrangler.jsonc:4: zone_id must not be committed',
+  );
 });
