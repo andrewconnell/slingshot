@@ -506,7 +506,7 @@ describe('import-history', () => {
     }
   });
 
-  it('refreshes entries done in breakdowns-only mode in a breakdowns-only refresh', async () => {
+  it('never sends empty daily history over a full entry in a breakdowns-only refresh', async () => {
     const { deps, calls } = setup();
     const entry = { days: 0, clicks: 0, breakdowns: 6, at: '2026-12-11T00:00:00.000Z' };
     writeArchive(deps, ['aconn.me', 'history-checkpoint.json'], {
@@ -520,8 +520,51 @@ describe('import-history', () => {
     expect(
       await importHistory(['--domain', 'aconn.me', '--breakdowns-only', '--refresh'], deps),
     ).toBe(0);
-    expect(puts(calls).map((p) => p.url)).toEqual(
-      [1, 2, 3].map((n) => `${API}/api/links/id-${n}/history`),
+    // lnk_1 holds a daily series; lnk_3 has no entry yet
+    expect(puts(calls).map((p) => p.url)).toEqual([
+      `${API}/api/links/id-2/history`,
+      `${API}/api/links/id-3/history`,
+    ]);
+    expect(statsCalls(calls).some((c) => c.url.includes('lnk_1'))).toBe(false);
+    expect(readArchive(deps, 'aconn.me', 'history-checkpoint.json').done.lnk_1).toMatchObject({
+      mode: 'full',
+      at: '2026-12-11T00:00:00.000Z',
+    });
+    expect(readArchive(deps, 'aconn.me', 'history-report.json')).toMatchObject({
+      done: 2,
+      skippedDone: 1,
+    });
+    expect(deps.stdout).toContain(
+      'Skipped 1 link imported with daily clicks; run without --breakdowns-only to refresh it.',
+    );
+  });
+
+  it('re-imports a breakdowns-only entry in a breakdowns-only refresh', async () => {
+    const { deps, calls } = setup();
+    const entry = { days: 0, clicks: 0, breakdowns: 6, at: '2026-12-11T00:00:00.000Z' };
+    writeArchive(deps, ['aconn.me', 'history-checkpoint.json'], {
+      version: 1,
+      domain: 'aconn.me',
+      done: {
+        lnk_1: { ...entry, linkId: 'id-1', mode: 'full' },
+        lnk_2: { ...entry, linkId: 'id-2', mode: 'breakdowns-only' },
+        // no mode: an older checkpoint's entry, which was full
+        lnk_3: { ...entry, linkId: 'id-3' },
+      },
+    });
+    expect(
+      await importHistory(['--domain', 'aconn.me', '--breakdowns-only', '--refresh'], deps),
+    ).toBe(0);
+    const sent = puts(calls);
+    expect(sent.map((p) => p.url)).toEqual([`${API}/api/links/id-2/history`]);
+    expect(sent[0]!.body.daily).toEqual([]);
+    expect(sent[0]!.body.breakdowns).toEqual(readBreakdowns(statsResponse()).rows);
+    expect(readArchive(deps, 'aconn.me', 'history-checkpoint.json').done.lnk_2).toMatchObject({
+      mode: 'breakdowns-only',
+      at: '2026-12-12T00:00:00.000Z',
+    });
+    expect(deps.stdout).toContain(
+      'Skipped 2 links imported with daily clicks; run without --breakdowns-only to refresh them.',
     );
   });
 

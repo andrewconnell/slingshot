@@ -307,6 +307,7 @@ export async function importHistory(
     daysDropped: [],
   };
   const reportParts = [host, 'history-report.json'];
+  let keptDaily = 0;
   const writeReport = (): Promise<string> => {
     Object.assign(report, listsFrom(checkpoint.done));
     return archive.writeJson(reportParts, report);
@@ -320,13 +321,17 @@ export async function importHistory(
     // a link imported again since has a new id and needs its history;
     // a full run redoes a breakdowns-only entry (the PUT replaces it),
     // and an entry without a mode, from an older checkpoint, was full
-    if (
-      !refresh &&
-      isObj(previous) &&
-      previous.linkId === link.id &&
-      (breakdownsOnly || previous.mode !== 'breakdowns-only')
-    ) {
+    const entry =
+      isObj(previous) && previous.linkId === link.id ? previous : null;
+    const full = entry !== null && entry.mode !== 'breakdowns-only';
+    // a breakdowns-only run, even a refresh, never sends empty daily
+    // history over a link whose daily series was imported
+    let skip: boolean;
+    if (breakdownsOnly) skip = refresh ? full : entry !== null;
+    else skip = !refresh && full;
+    if (skip) {
       report.skippedDone += 1;
+      if (breakdownsOnly && refresh) keptDaily += 1;
       continue;
     }
     const step = `[${index + 1}/${links.length}] ${slug}`;
@@ -407,6 +412,11 @@ export async function importHistory(
   if (cutDays > 0) {
     deps.out(
       `${cutDays} ${plural(cutDays, 'link had', 'links had')} more than ${MAX_DAYS} days; the earliest stay only in the archived stats.`,
+    );
+  }
+  if (keptDaily > 0) {
+    deps.out(
+      `Skipped ${keptDaily} ${plural(keptDaily, 'link', 'links')} imported with daily clicks; run without --breakdowns-only to refresh ${plural(keptDaily, 'it', 'them')}.`,
     );
   }
   deps.out(`Report written to ${file}.`);
