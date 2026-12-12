@@ -145,6 +145,31 @@ describe('CloudflareClient record restore', () => {
     expect(busy.calls).toHaveLength(1);
   });
 
+  it('lists patiently: six attempts through 429, 5xx and network failures', async () => {
+    const list = `GET ${CLOUDFLARE_API}/zones/z1/dns_records?name=h.test&per_page=100`;
+    const busy = jsonReply(503, { success: false, errors: [] });
+    const dropped = () => {
+      throw new TypeError('fetch failed');
+    };
+    const limited = jsonReply(429, { success: false, errors: [] });
+    const recovers = client({ [list]: [busy, dropped, limited, busy, busy, ok([])] });
+    expect(await recovers.cf.listDnsRecords('z1', 'h.test', true)).toEqual([]);
+    expect(recovers.calls).toHaveLength(6);
+
+    const down = client({ [list]: busy });
+    await expect(down.cf.listDnsRecords('z1', 'h.test', true)).rejects.toThrow(
+      'Cloudflare answered 503.',
+    );
+    expect(down.calls).toHaveLength(6);
+
+    // the plain listing keeps three attempts
+    const plain = client({ [list]: busy });
+    await expect(plain.cf.listDnsRecords('z1', 'h.test')).rejects.toThrow(
+      'Cloudflare answered 503.',
+    );
+    expect(plain.calls).toHaveLength(3);
+  });
+
   it('sends comment, tags and settings when given', async () => {
     const { cf, calls } = client({ [route]: ok({ id: 'r' }) });
     await cf.createDnsRecord('z1', {

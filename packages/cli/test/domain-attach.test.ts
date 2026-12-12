@@ -406,6 +406,22 @@ describe('domain attach and a restore', () => {
     ]);
   });
 
+  it('retries the listing for the restore through a 503 and a network failure', async () => {
+    const busy = jsonReply(503, { success: false, errors: [] });
+    const dropped = () => {
+      throw new TypeError('fetch failed');
+    };
+    const { deps, calls } = setup({
+      [recordsRoute]: [ok([cname]), busy, dropped, busy, none],
+      [putRoute]: failure(1, 'denied'),
+    });
+    expect(await domainAttach(['aconn.me', '--replace-records'], deps)).toBe(1);
+    expect(count(calls, 'POST')).toBe(1);
+    expect(deps.stderr).toEqual([
+      `Attach failed: Cloudflare: denied. Restored 1 DNS record from ${recordsFile(deps)}.`,
+    ]);
+  });
+
   it('tries every record and counts what it restored when one fails', async () => {
     const second = { ...cname, id: 'r3', type: 'A', content: '192.0.2.1' };
     const { deps, calls } = setup({

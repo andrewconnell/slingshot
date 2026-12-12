@@ -15,6 +15,10 @@ const RESTORE: RetryPolicy = {
   retryOn403: false,
   retryServer: false,
 };
+// The listing before a restore is a GET, safe to repeat, so it also
+// rides out a 5xx or a dropped connection: giving up sends the
+// operator to a manual restore mid-cutover.
+const RESTORE_LIST: RetryPolicy = { maxAttempts: 6, retryOn403: false };
 
 const UNEXPECTED_ANSWER = 'Cloudflare sent an answer in an unexpected shape.';
 
@@ -186,7 +190,10 @@ export class CloudflareClient {
     return domains.filter((d) => d.hostname === hostname);
   }
 
-  /** `patient` waits out a rate limit as long as a restore does. */
+  /**
+   * `patient` retries as long as a restore does, through a rate limit,
+   * a 5xx or a network failure.
+   */
   async listDnsRecords(
     zoneId: string,
     name: string,
@@ -194,7 +201,7 @@ export class CloudflareClient {
   ): Promise<DnsRecord[]> {
     const entries = await this.list(
       `/zones/${encodeURIComponent(zoneId)}/dns_records?name=${encodeURIComponent(name)}&per_page=100`,
-      patient ? RESTORE : RETRY,
+      patient ? RESTORE_LIST : RETRY,
     );
     const records = entries.map((entry) => {
       if (
