@@ -6,6 +6,7 @@ import { adminOrigin } from '../config';
 import { apiError, unauthorized } from '../http';
 import { ApiFailure } from '../service/errors';
 import { registerDomainRoutes } from './domains';
+import { registerLinkRoutes } from './links';
 import { registerMeRoutes } from './me';
 import { registerTemplateRoutes } from './templates';
 import { registerTokenRoutes } from './tokens';
@@ -59,5 +60,6 @@ export function createApiApp(): OpenAPIHono<ApiEnv> {
   registerTokenRoutes(app);
   registerDomainRoutes(app);
   registerTemplateRoutes(app);
+  registerLinkRoutes(app);
   return app;
 }

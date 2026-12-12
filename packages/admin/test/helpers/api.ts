@@ -87,3 +87,16 @@ export async function createDomainViaApi(
   }
   return res.body.hostname;
 }
+
+// Creates a link through the API and returns the created Link.
+export async function createLinkViaApi(
+  token: string,
+  body: Record<string, unknown>,
+  // reason: tests read arbitrary JSON
+): Promise<any> {
+  const res = await callApi(token, 'POST', '/links', body);
+  if (res.status !== 201) {
+    throw new Error(`createLinkViaApi failed with ${res.status}: ${JSON.stringify(res.body)}`);
+  }
+  return res.body;
+}
