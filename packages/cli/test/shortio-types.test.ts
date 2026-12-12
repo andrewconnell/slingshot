@@ -12,6 +12,10 @@ describe('unparsable-date', () => {
     [{ expiresAt: '2027-01-01T00:00:00Z' }, []],
     [{ expiresAt: null }, []],
     [{ expiresAt: undefined, createdAt: null }, []],
+    [{ redirectType: 303 }, ['redirect-type-unsupported']],
+    [{ redirectType: 'x' }, ['redirect-type-unsupported']],
+    [{ redirectType: '301' }, []],
+    [{ redirectType: null }, []],
   ])('features from %j are %j', (over, features) => {
     expect(parseShortioLink(shortioLink(over))?.features).toEqual(features);
   });

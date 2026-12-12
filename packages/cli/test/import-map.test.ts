@@ -35,6 +35,8 @@ function ok(link: ShortioLink, og: 'fetch' | 'skip' = 'fetch') {
 
 /** The ApiLink #4 would hold after creating from a link's body. */
 function stored(link: ShortioLink, over: Partial<ApiLink> = {}): ApiLink {
+  // reason: JSON test fixture with no schema
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const body = ok(link).body as Record<string, any>;
   return {
     id: 'id-1',

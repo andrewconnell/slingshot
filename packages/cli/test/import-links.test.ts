@@ -33,6 +33,8 @@ const second = shortioLink({
 const plus = shortioLink({ idString: 'lnk_3', path: 'abc+' });
 
 /** The `Link` JSON the API returns for a create body. */
+// reason: JSON test fixtures with no schema
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 function served(body: Record<string, any>, id: string): Record<string, unknown> {
   return {
     id,
@@ -104,6 +106,8 @@ function setup(over: Setup = {}) {
   };
 }
 
+// reason: JSON read back from the archive
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 function readArchive(deps: TestDeps, ...parts: string[]): any {
   return JSON.parse(
     readFileSync(join(deps.cwd, 'slingshot-archive', ...parts), 'utf8'),
@@ -113,10 +117,14 @@ function readArchive(deps: TestDeps, ...parts: string[]): any {
 function bodies(calls: RecordedCall[], method: string) {
   return calls
     .filter((c) => c.method === method)
+    // reason: JSON request bodies
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     .map((c) => JSON.parse(c.body ?? 'null') as Record<string, any>);
 }
 
 /** What the API holds after the first run created `shortio` links. */
+// reason: JSON request bodies
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 function existingFor(bodiesSent: Record<string, any>[]): unknown[] {
   return bodiesSent.map((body, i) => served(body, `id-${i + 1}`));
 }
@@ -256,7 +264,10 @@ describe('import-links', () => {
     expect(await importLinks(['--domain', 'aconn.me'], run2.deps)).toBe(1);
     expect(run2.deps.stdout[0]).toBe('failed aaa (lnk_1): invalid_request: bad');
     const report = readArchive(run2.deps, 'aconn.me', 'import-report.json');
-    expect(report.links[0]).not.toHaveProperty('linkId');
+    expect(report.links[0]).toMatchObject({
+      outcome: 'failed',
+      linkId: 'id-1',
+    });
   });
 
   it('never creates or patches a link with an unparsable date', async () => {
@@ -345,7 +356,7 @@ describe('import-links', () => {
     expect(await importLinks(['--domain', 'aconn.me'], run2.deps)).toBe(0);
     expect(run2.calls.some((c) => c.method === 'DELETE')).toBe(false);
     expect(run2.deps.stdout.at(-1)).toBe(
-      '1 Slingshot links have a short.io id that short.io no longer lists.',
+      '1 Slingshot link has a short.io id that short.io no longer lists.',
     );
     expect(readArchive(run2.deps, 'aconn.me', 'import-report.json').orphans).toEqual([
       { linkId: 'id-2', shortioId: 'lnk_2', slug: 'bbb' },
@@ -384,7 +395,7 @@ describe('import-links', () => {
   it('flags links it could not parse', async () => {
     const { deps } = setup({ shortio: [first, { junk: 1 }] });
     expect(await importLinks(['--domain', 'aconn.me'], deps)).toBe(1);
-    expect(deps.stdout).toContain('1 short.io links could not be parsed.');
+    expect(deps.stdout).toContain('1 short.io link could not be parsed.');
   });
 
   it('prints (no slug) for a link without one', async () => {
@@ -459,5 +470,140 @@ describe('import-links', () => {
     const all = [...deps.stdout, ...deps.stderr].join('\n');
     expect(all).not.toContain('slt_secret_value');
     expect(all).not.toContain('k_secret');
+  });
+
+  it('says how many short.io links were read, singular for one', async () => {
+    const { deps } = setup({ shortio: [first] });
+    await importLinks(['--domain', 'aconn.me'], deps);
+    expect(deps.stdout.at(-1)).toBe(
+      'aconn.me: 1 short.io link: 1 created, 0 updated, 0 unchanged, 0 skipped, 0 failed.',
+    );
+  });
+
+  it('says "links" for several orphans and unparsed items', async () => {
+    const run1 = setup({ shortio: [first, second] });
+    await importLinks(['--domain', 'aconn.me'], run1.deps);
+    const existing = existingFor(bodies(run1.calls, 'POST'));
+    const run2 = setup({ shortio: [{ junk: 1 }, { junk: 2 }], slingshot: existing });
+    await importLinks(['--domain', 'aconn.me'], run2.deps);
+    expect(run2.deps.stdout).toContain('2 short.io links could not be parsed.');
+    expect(run2.deps.stdout).toContain(
+      '2 Slingshot links have a short.io id that short.io no longer lists.',
+    );
+  });
+
+  it('summarizes links imported with warnings, with the report path', async () => {
+    const many = setup({
+      shortio: [
+        { ...first, cloaking: true },
+        { ...second, title: 'x'.repeat(501) },
+        plus,
+      ],
+    });
+    expect(await importLinks(['--domain', 'aconn.me'], many.deps)).toBe(1);
+    const report = join(many.deps.cwd, 'slingshot-archive', 'aconn.me', 'import-report.json');
+    expect(many.deps.stdout.at(-1)).toBe(
+      `2 links imported with warnings (cut titles, dropped tags or short.io features Slingshot does not keep). See ${report}.`,
+    );
+    const one = setup({ shortio: [{ ...first, cloaking: true }] });
+    expect(await importLinks(['--domain', 'aconn.me'], one.deps)).toBe(0);
+    expect(one.deps.stdout.at(-1)).toContain(
+      '1 link imported with warnings (cut titles',
+    );
+  });
+
+  it('does not count a failed link or a skipped one as imported with warnings', async () => {
+    const { deps } = setup({
+      shortio: [{ ...first, cloaking: true }, plus],
+      post: new Response('busy', { status: 503 }),
+    });
+    await importLinks(['--domain', 'aconn.me'], deps);
+    expect(deps.stdout.join('\n')).not.toContain('imported with warnings');
+  });
+
+  it('mentions no report in the warnings line of a dry run', async () => {
+    const { deps } = setup({ shortio: [{ ...first, cloaking: true }] });
+    await importLinks(['--domain', 'aconn.me', '--dry-run'], deps);
+    expect(deps.stdout.at(-2)).toBe(
+      '1 link imported with warnings (cut titles, dropped tags or short.io features Slingshot does not keep).',
+    );
+  });
+
+  it('fails a link on a network error and carries on', async () => {
+    const down = () => {
+      throw new Error('socket hang up');
+    };
+    const created = setup({
+      shortio: [first, second],
+      post: [down, () => jsonReply(201, served({ domain: 'aconn.me', slug: 'bbb', destination: 'https://x.test/', shortioId: 'lnk_2', createdAt: 'c' }, 'id-2'))],
+    });
+    expect(await importLinks(['--domain', 'aconn.me'], created.deps)).toBe(1);
+    expect(created.deps.stdout[0]).toBe('failed aaa (lnk_1): could not reach links.example.com');
+    expect(created.deps.stdout[1]).toBe('created bbb (lnk_2)');
+
+    const run1 = setup({ shortio: [first, second] });
+    await importLinks(['--domain', 'aconn.me'], run1.deps);
+    const existing = existingFor(bodies(run1.calls, 'POST'));
+    const patched = setup({
+      shortio: [{ ...first, title: 'A' }, { ...second, title: 'B' }],
+      slingshot: existing,
+      patches: { 'id-1': down, 'id-2': jsonReply(200, existing[1]) },
+    });
+    expect(await importLinks(['--domain', 'aconn.me'], patched.deps)).toBe(1);
+    expect(patched.deps.stdout[0]).toBe('failed aaa (lnk_1): could not reach links.example.com');
+    expect(patched.deps.stdout[1]).toBe('updated bbb (lnk_2)');
+  });
+
+  it('never lists a skipped link as an orphan, and says Slingshot still serves it', async () => {
+    const run1 = setup({ shortio: [first] });
+    await importLinks(['--domain', 'aconn.me'], run1.deps);
+    const existing = existingFor(bodies(run1.calls, 'POST'));
+    const run2 = setup({
+      shortio: [{ ...first, hasPassword: true }],
+      slingshot: existing,
+    });
+    expect(await importLinks(['--domain', 'aconn.me'], run2.deps)).toBe(1);
+    expect(run2.deps.stdout).toContain(
+      'aaa: skipped (password), but Slingshot still serves the earlier import (link id-1).',
+    );
+    expect(run2.deps.stdout.join('\n')).not.toContain('no longer lists');
+    const report = readArchive(run2.deps, 'aconn.me', 'import-report.json');
+    expect(report.orphans).toEqual([]);
+    expect(report.links[0]).toMatchObject({
+      outcome: 'skipped',
+      reason: 'password',
+      linkId: 'id-1',
+    });
+  });
+
+  it('prints no "still serves" line for a skipped link Slingshot lacks', async () => {
+    const { deps } = setup({ shortio: [plus] });
+    await importLinks(['--domain', 'aconn.me'], deps);
+    expect(deps.stdout.join('\n')).not.toContain('still serves');
+    expect(
+      readArchive(deps, 'aconn.me', 'import-report.json').links[0],
+    ).not.toHaveProperty('linkId');
+  });
+
+  it('imports an unsupported redirect type as 302 with a warning', async () => {
+    const { deps, calls } = setup({
+      shortio: [{ ...first, redirectType: 303 }],
+    });
+    expect(await importLinks(['--domain', 'aconn.me'], deps)).toBe(0);
+    expect(bodies(calls, 'POST')[0]).not.toHaveProperty('status');
+    expect(readArchive(deps, 'aconn.me', 'import-report.json').links[0].warnings).toEqual([
+      'redirect-type-unsupported',
+    ]);
+  });
+
+  it('names an existing link whose short.io slug is gone', async () => {
+    const run1 = setup({ shortio: [first] });
+    await importLinks(['--domain', 'aconn.me'], run1.deps);
+    const existing = existingFor(bodies(run1.calls, 'POST'));
+    const run2 = setup({ shortio: [{ ...first, path: null }], slingshot: existing });
+    await importLinks(['--domain', 'aconn.me'], run2.deps);
+    expect(run2.deps.stdout).toContain(
+      '(no slug): skipped (no-slug), but Slingshot still serves the earlier import (link id-1).',
+    );
   });
 });

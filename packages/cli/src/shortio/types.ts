@@ -17,7 +17,8 @@ export type LinkFeature =
   | 'archived'
   | 'destination-not-http'
   | 'expired-url-without-expiry'
-  | 'unparsable-date';
+  | 'unparsable-date'
+  | 'redirect-type-unsupported';
 
 export type DomainFeature =
   | 'case-insensitive'
@@ -156,6 +157,7 @@ function linkFeatures(
   expiresAt: string | null,
   expiredURL: string | null,
   unparsableDate: boolean,
+  redirectTypeUnsupported: boolean,
 ): LinkFeature[] {
   const present = (key: string): boolean => x[key] != null;
   const checks: [LinkFeature, boolean][] = [
@@ -185,6 +187,7 @@ function linkFeatures(
     ['destination-not-http', destinationIsNotHttp(originalURL)],
     ['expired-url-without-expiry', expiredURL !== null && expiresAt === null],
     ['unparsable-date', unparsableDate],
+    ['redirect-type-unsupported', redirectTypeUnsupported],
   ];
   return checks.filter(([, on]) => on).map(([feature]) => feature);
 }
@@ -206,6 +209,9 @@ export function parseShortioLink(x: unknown): ShortioLink | null {
   const unparsableDate =
     (x.expiresAt != null && expiresAt === null) ||
     (x.createdAt != null && createdAt === null);
+  const redirectType = redirectTypeOf(x.redirectType);
+  // a present type #4 lacks would silently become 302
+  const redirectTypeUnsupported = x.redirectType != null && redirectType === null;
   const expiredURL = nonEmpty(x.expiredURL) ? x.expiredURL : null;
   return {
     idString: x.idString,
@@ -216,7 +222,7 @@ export function parseShortioLink(x: unknown): ShortioLink | null {
       ? x.tags.filter((tag): tag is string => typeof tag === 'string')
       : [],
     utm,
-    redirectType: redirectTypeOf(x.redirectType),
+    redirectType,
     expiresAt,
     expiredURL,
     createdAt,
@@ -226,6 +232,7 @@ export function parseShortioLink(x: unknown): ShortioLink | null {
       expiresAt,
       expiredURL,
       unparsableDate,
+      redirectTypeUnsupported,
     ),
   };
 }

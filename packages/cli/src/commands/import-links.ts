@@ -35,6 +35,10 @@ function readOg(value: string | undefined): 'fetch' | 'skip' {
 }
 
 /** `<code>: <message>` for an API answer, the message alone otherwise. */
+function plural(n: number, one: string, many: string): string {
+  return n === 1 ? one : many;
+}
+
 function describeFailure(error: HttpError): string {
   return error.code === null ? error.message : `${error.code}: ${error.message}`;
 }
@@ -98,13 +102,14 @@ export async function importLinks(
       outcome: 'unchanged',
     };
     const made = toCreateBody(link, host, og);
+    const found = existing.get(link.idString);
+    if (found !== undefined) entry.linkId = found.id;
     if (!made.ok) {
       entry.outcome = 'skipped';
       entry.reason = made.reason;
     } else {
       const warnings: ImportWarning[] = made.warnings;
       if (warnings.length > 0) entry.warnings = warnings;
-      const found = existing.get(link.idString);
       const patch = found === undefined ? null : toUpdateBody(link, found, og);
       try {
         if (found === undefined) {
@@ -112,16 +117,12 @@ export async function importLinks(
           if (!dryRun) entry.linkId = (await slingshot.createLink(made.body)).id;
         } else if (patch !== null) {
           entry.outcome = 'updated';
-          entry.linkId = found.id;
           if (!dryRun) await slingshot.updateLink(found.id, patch);
-        } else {
-          entry.linkId = found.id;
         }
       } catch (error) {
         // a lost response to a create is picked up by the next run
         if (!(error instanceof HttpError)) throw error;
         entry.outcome = 'failed';
-        delete entry.linkId;
         entry.reason =
           describeFailure(error) +
           (error.code === 'shortio_id_taken'
@@ -135,6 +136,11 @@ export async function importLinks(
       const reason = entry.reason === undefined ? '' : `: ${entry.reason}`;
       deps.out(
         `${entry.outcome} ${entry.slug ?? '(no slug)'} (${entry.idString})${reason}`,
+      );
+    }
+    if (entry.outcome === 'skipped' && found !== undefined) {
+      deps.out(
+        `${entry.slug ?? '(no slug)'}: skipped (${entry.reason}), but Slingshot still serves the earlier import (link ${found.id}).`,
       );
     }
   }
@@ -159,13 +165,27 @@ export async function importLinks(
     await archive.writeJson([host, 'import-report.json'], report);
   }
 
-  if (unparsed > 0) deps.out(`${unparsed} short.io links could not be parsed.`);
+  const kept = (n: number) => plural(n, 'link', 'links');
+  if (unparsed > 0) {
+    deps.out(`${unparsed} short.io ${kept(unparsed)} could not be parsed.`);
+  }
   deps.out(
-    `${host}: ${links.length} short.io links: ${counts.created} created, ${counts.updated} updated, ${counts.unchanged} unchanged, ${counts.skipped} skipped, ${counts.failed} failed.`,
+    `${host}: ${links.length} short.io ${kept(links.length)}: ${counts.created} created, ${counts.updated} updated, ${counts.unchanged} unchanged, ${counts.skipped} skipped, ${counts.failed} failed.`,
   );
   if (orphans.length > 0) {
     deps.out(
-      `${orphans.length} Slingshot links have a short.io id that short.io no longer lists.`,
+      `${orphans.length} Slingshot ${plural(orphans.length, 'link has', 'links have')} a short.io id that short.io no longer lists.`,
+    );
+  }
+  const warned = entries.filter(
+    (entry) => entry.outcome !== 'failed' && entry.warnings !== undefined,
+  ).length;
+  if (warned > 0) {
+    deps.out(
+      `${warned} ${kept(warned)} imported with warnings (cut titles, dropped tags or short.io features Slingshot does not keep).` +
+        (dryRun
+          ? ''
+          : ` See ${archive.path(host, 'import-report.json')}.`),
     );
   }
   if (dryRun) deps.out('Dry run: nothing was written to Slingshot.');
