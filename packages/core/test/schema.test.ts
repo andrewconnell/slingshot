@@ -123,6 +123,14 @@ describe('D1 schema', () => {
     expect(names).toEqual([...TABLES].sort());
   });
 
+  it('indexes links by creation time and id', async () => {
+    const { results } = await env.DB.prepare(
+      "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'link_created_at_id_idx'",
+    ).all<{ sql: string }>();
+    expect(results).toHaveLength(1);
+    expect(results[0]!.sql).toContain('ON link (created_at, id)');
+  });
+
   describe('link', () => {
     it('treats slugs that differ only by case as different', async () => {
       const domainId = await seedDomain();

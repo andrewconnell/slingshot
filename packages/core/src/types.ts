@@ -62,7 +62,7 @@ function isRecord(x: unknown): x is Record<string, unknown> {
 // a Location header, and the URL parser silently drops tab, CR and LF.
 const PRINTABLE_ASCII = /^[\x21-\x7E]+$/;
 
-function isHttpUrl(x: unknown): x is string {
+export function isHttpUrl(x: unknown): x is string {
   if (typeof x !== 'string' || !PRINTABLE_ASCII.test(x)) return false;
   try {
     const { protocol } = new URL(x);
@@ -77,7 +77,7 @@ function isHttpUrl(x: unknown): x is string {
  * clock fields are real: `2026-02-30` (which Date.parse rolls over to
  * March) and `T24:00` are rejected.
  */
-function isIsoDate(x: unknown): x is string {
+export function isIsoDate(x: unknown): x is string {
   if (typeof x !== 'string' || Number.isNaN(Date.parse(x))) return false;
   const m = ISO_DATE_TIME.exec(x);
   if (!m) return false;
