@@ -32,16 +32,19 @@ A superpowers workflow leaves an implementation plan in `docs/superpowers/plans/
 ### Options Considered
 
 **Option 1: keep plans on `main`, marked historical.**
-Pros: no tooling change.
-Cons: they still pollute searches, and links keep pointing at drifted text.
+
+- Pros: no tooling change.
+- Cons: they still pollute searches, and links keep pointing at drifted text.
 
 **Option 2: delete the plan in the PR before merging, and link the PR (chosen).**
-Pros: plans never reach `main`; the PR becomes the reference; plans stay recoverable from the PR's commits.
-Cons: reading an old plan takes a trip to the PR; a PR merged outside `/squash-merge` can still land its plan.
+
+- Pros: plans never reach `main`; the PR becomes the reference; plans stay recoverable from the PR's commits.
+- Cons: reading an old plan takes a trip to the PR; a PR merged outside `/squash-merge` can still land its plan.
 
 **Option 3: never commit plans.**
-Pros: nothing to clean up.
-Cons: the plan is lost with the worktree, and execution and reviewers cannot see it on the PR.
+
+- Pros: nothing to clean up.
+- Cons: the plan is lost with the worktree, and execution and reviewers cannot see it on the PR.
 
 ## Decision
 

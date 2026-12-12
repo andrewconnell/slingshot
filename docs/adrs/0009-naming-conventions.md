@@ -32,13 +32,15 @@ A product made of several packages and two Workers needs one naming scheme, so a
 ### Options Considered
 
 **Option 1: one scheme derived from the folder name (chosen).**
-Summary: folder `packages/<name>`, npm `@andrewconnell/slingshot-<name>`, Worker `slingshot-<name>`, deploy workflow `deploy-slingshot-<name>.yml`.
-Pros: any one name derives the others.
-Cons: the `slingshot-` prefix is repeated.
+
+- Summary: folder `packages/<name>`, npm `@andrewconnell/slingshot-<name>`, Worker `slingshot-<name>`, deploy workflow `deploy-slingshot-<name>.yml`.
+- Pros: any one name derives the others.
+- Cons: the `slingshot-` prefix is repeated.
 
 **Option 2: independent names per artifact.**
-Pros: each name can be shortest for its context.
-Cons: a lookup table instead of a rule.
+
+- Pros: each name can be shortest for its context.
+- Cons: a lookup table instead of a rule.
 
 ## Decision
 

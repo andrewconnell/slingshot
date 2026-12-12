@@ -35,7 +35,7 @@ npm run lint:workflows:security  # zizmor
 | Guard | Fails when |
 | --- | --- |
 | `actions-pinned.test.mts` | a third-party `uses:` is not pinned to a 40-character commit SHA with a version comment |
-| `composite-action-metadata.test.mts` | a composite action's metadata is invalid or a `run` step lacks `shell: bash` |
+| `composite-action-metadata.test.mts` | a composite action in `.github/actions/` has no top-level `description`, or its description or an input or output description contains `${{` |
 | `actions-lock-local-deps.test.mts` | a workflow's `lock-local-deps` job is missing or out of step with its composite actions |
 | `zizmor-version.test.mts` | the zizmor version differs between `package.json` and the workflow |
 | `typescript-only.mts` | a tracked `.js`, `.mjs`, `.cjs` or `.jsx` file is not on the allowlist |

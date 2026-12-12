@@ -20,7 +20,7 @@ Also update an **existing** ADR (rather than adding a new one) when a later deci
 ## Conventions
 
 - **Location:** `docs/adrs/`. Keep the index at `docs/adrs/README.md` current.
-- **Filenames:** `####-description.md` — zero-padded number, all lowercase, dashes between words (e.g. `0006-rss-feed-generation-strategy.md`). Next number = highest existing + 1.
+- **Filenames:** `####-description.md` — zero-padded number, all lowercase, dashes between words (e.g. `0006-tests-gate-prs-not-deploys.md`). Next number = highest existing + 1.
 - Start from `0000-adr-template.md`. Status is one of Proposed / Accepted / Deprecated / Superseded.
 - Keep records concise and factual; prefer bullets over prose.
 

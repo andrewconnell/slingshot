@@ -32,16 +32,19 @@ actionlint checks workflow syntax and types only. Nothing else audits GitHub Act
 ### Options Considered
 
 **Option 1: zizmor in CI, fix every medium-or-higher finding, suppress the rest inline with reasons (chosen).**
-Pros: catches regressions on every PR; one tool covers workflows, composite actions and `dependabot.yml`; online audits flag impostor commits and known-vulnerable actions.
-Cons: another pinned tool Dependabot does not bump; suppressions to maintain.
+
+- Pros: catches regressions on every PR; one tool covers workflows, composite actions and `dependabot.yml`; online audits flag impostor commits and known-vulnerable actions.
+- Cons: another pinned tool Dependabot does not bump; suppressions to maintain.
 
 **Option 2: fix findings once, no CI gate.**
-Pros: no new job.
-Cons: the next workflow edit can reintroduce any of them unseen.
+
+- Pros: no new job.
+- Cons: the next workflow edit can reintroduce any of them unseen.
 
 **Option 3: code scanning with zizmor SARIF output only.**
-Pros: findings tracked in the Security tab.
-Cons: findings do not block the PR that introduces them.
+
+- Pros: findings tracked in the Security tab.
+- Cons: findings do not block the PR that introduces them.
 
 ## Decision
 

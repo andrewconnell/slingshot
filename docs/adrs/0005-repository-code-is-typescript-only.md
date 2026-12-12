@@ -33,17 +33,20 @@ A repo that mixes TypeScript and JavaScript holds two standards, and untyped Jav
 ### Options Considered
 
 **Option 1: `.mts` through Node type stripping.**
-Summary: tooling is `.mts`, run as `node scripts/foo.mts`, type-checked with a `noEmit` config.
-Pros: no build step; each file's module system is explicit.
-Cons: erasable syntax only; import specifiers carry `.mts`.
+
+- Summary: tooling is `.mts`, run as `node scripts/foo.mts`, type-checked with a `noEmit` config.
+- Pros: no build step; each file's module system is explicit.
+- Cons: erasable syntax only; import specifiers carry `.mts`.
 
 **Option 2: `.ts` through Node type stripping.**
-Pros: conventional extension.
-Cons: with no root `"type"` field, Node guesses the module system per file.
+
+- Pros: conventional extension.
+- Cons: with no root `"type"` field, Node guesses the module system per file.
 
 **Option 3: compile tooling to JavaScript.**
-Pros: any syntax.
-Cons: adds a build step in front of every script and hook.
+
+- Pros: any syntax.
+- Cons: adds a build step in front of every script and hook.
 
 **Enforcement options:** a rule file only (convention, nothing stops a file); a Claude Code hook (catches only Claude Code sessions); a CI guard (catches every route).
 

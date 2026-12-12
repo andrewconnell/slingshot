@@ -13,9 +13,9 @@ Two Workers split the work. The redirect Worker serves the shortlink domains fro
 ```bash
 npm install                      # install every workspace's dependencies
 npm run typecheck                # type-check every workspace package (tsc --noEmit)
-npm test                         # run every workspace package's tests (Vitest, Workers pool)
+npm test                         # run every workspace package's tests (Vitest; Workers pool, plain Node for cli)
 npm run typecheck:scripts        # type-check scripts/**/*.mts (tsconfig.scripts.json, noEmit)
-npm run test:scripts             # node --test scripts/*.test.mts (repo guards and tooling tests)
+npm run test:scripts             # node --test scripts/*.test.mts scripts/settings-names/*.test.mts (repo guards and tooling tests)
 npm run lint:workflows           # actionlint over .github/workflows
 npm run lint:workflows:security  # zizmor over .github/ at medium severity and above
 npm run actions:lock             # regenerate .github/workflows/actions.lock (gh actions-lock)
@@ -50,7 +50,7 @@ Topic-specific rules live in `.claude/rules/`: `ADR.md`, `COMMITS.md`, `MARKDOWN
 
 ## Commit Conventions
 
-Conventional Commits. Link work items in the footer: `related #123` for most commits, `closes #123` or `fixes #123` only when the commit alone resolves the issue. See `.claude/rules/COMMITS.md`. Skip CI: `[skip ci]`.
+Conventional Commits. Link work items in the footer: `related #123` for most commits, `closes #123` or `fixes #123` only when the commit alone resolves the issue. See `.claude/rules/COMMITS.md`. Skip CI: `[skip ci]`, on hand-written commits only (never on a release PR or commit). It is the only skip marker this repo uses; see [`docs/build-code-release.md`](docs/build-code-release.md) section 5.
 
 ## Versioning & Releases
 
@@ -62,7 +62,7 @@ The whole product is one release unit: component `slingshot`, root `.`, tags `sl
 
 **Deploys are release-gated** (ADR [0003](docs/adrs/0003-release-gated-deploys.md)). A deploy runs only when the product is not sitting on unreleased commits that would bump its version; the release commit itself always deploys. A pending bump therefore holds every deploy until the standing release PR merges. Cadence: merge the standing release PR promptly, because merging it is a prerequisite for deploying, not bookkeeping. `[skip ci]` is unusable on a release PR or commit — it would skip release-please's own release job.
 
-**A `pull-request-title-pattern` may contain AT MOST ONE bracket group.** release-please re-parses its own generated title when the release PR merges, and that is how it recovers the version to tag. The parser shipped in every published `release-please-action` (v4 through v5) escapes only the **first** `[` and the **first** `]`. A second group compiles as a regex character class, the anchored pattern can never match, and the release train stalls **silently**: no tag, no GitHub release, the PR stuck on `autorelease: pending`, and every later run re-finds and re-fails on that same PR while still reporting `success`. This repo's pattern carries no bracket group at all: `chore: release${component} ${version}`. A guard test round-trips the configured pattern through the shipped parser and fails the build if it regresses. Upstream fixed this on release-please `main`, but it is unreleased, so do not assume an action bump lifts the constraint.
+**A `pull-request-title-pattern` carries NO bracket group.** release-please re-parses its own generated title when the release PR merges, and that is how it recovers the version to tag. The parser shipped in every published `release-please-action` (v4 through v5) escapes only the **first** `[` and the **first** `]`. A second group compiles as a regex character class, the anchored pattern can never match, and the release train stalls **silently**: no tag, no GitHub release, the PR stuck on `autorelease: pending`, and every later run re-finds and re-fails on that same PR while still reporting `success`. This repo's pattern carries no bracket group at all: `chore: release${component} ${version}`. A guard test round-trips the configured pattern through the shipped parser and fails the build if it regresses. Upstream fixed this on release-please `main`, but it is unreleased, so do not assume an action bump lifts the constraint.
 
 **Never retitle a release PR.** The title is how release-please recovers the version after the merge. Editing it (even a typo fix) can break the parse and stall the release train the same way.
 
@@ -87,6 +87,12 @@ Every `uses:` in `.github/workflows/` and `.github/actions/` pins a third-party 
 - **Regenerate after any `uses:` change** in a workflow or a composite action, and after adding a workflow: `npm run actions:lock`. Commit the lockfile with the change. Always go through the script: it passes `--no-narrow`, without which the tool rewrites a SHA pin to its tag and breaks the pin rule above, and `--ignore-local-actions`, without which it fails on `./` actions.
 - **CI:** the `actions-lock` job in `test-scripts.yml` runs the same flags with `--verify` on every PR and every push to `main`, and fails when the lockfile is stale or a locked commit no longer verifies upstream. Run it locally with `npm run actions:lock:verify`. The job pins the extension to a release; bump it deliberately.
 - **Composite actions stay `./`, and their dependencies go in a `lock-local-deps` job.** The tool never follows a `./` action, and a job fails at a `./` step whose remote actions have no entry in its workflow's lockfile. So each workflow that calls a composite action using remote actions ends with a never-run `lock-local-deps` job (`if: false`) whose steps `uses:` the same refs. When you change a remote `uses:` inside `.github/actions/`, or call one of those actions from another workflow, update that job in the same commit; `scripts/actions-lock-local-deps.test.mts` fails until they match. `npm run lint:workflows` ignores actionlint's constant-`if` message for it.
+- **Check local action paths.** actionlint reads a local action's `action.yml` only to type-check the calling step's input names, and silently skips one it cannot read, so a typo'd `uses: ./.github/actions/...` path lints clean and fails only in CI. This prints `OK` for each local action a workflow calls, and `MISSING` for a bad path:
+  ```bash
+  for p in $(grep -rhoE 'uses: \./\.github/actions/[a-z-]+' .github/workflows/ | sed 's|uses: \./||' | sort -u); do
+    [ -f "$p/action.yml" ] && echo "OK   $p" || echo "MISSING $p/action.yml"
+  done
+  ```
 - **Never switch to `$/`.** `$/.github/actions/...` would let the tool follow the action, but the runner downloads the whole repository archive at the workflow commit to run it, and a large tree can exceed the runner's 2 GiB buffer, failing every such job in "Set up job". Keep local actions as `./`.
 - **Dependabot** is documented to regenerate the lockfile in the same `ci:` PR as a version bump, and it bumps the `lock-local-deps` refs with the composite actions' because both live under its configured directories. If a `ci:` PR fails the `actions-lock` job or the guard test, check out its branch, fix it, run `npm run actions:lock`, and push.
 - **Container images** (`services:`, `container:`) are not locked; the tool reports them as warnings.
@@ -106,7 +112,6 @@ Every `uses:` in `.github/workflows/` and `.github/actions/` pins a third-party 
 Every deploy workflow runs the `.github/actions/check-pending-release` composite action after checkout. Its rule, in order: (1) did the `version` **field** in the root `package.json` change in this push? → deploy (this is the release commit; checked first because `release-please.yml` runs concurrently on that same push, so the new tag may not exist yet); (2) else does `which-units.mts --pending --unit .` find bumping commits since the last release tag? → skip, and say so in the job summary; (3) else → deploy. A **missing tag fails the job** on purpose — neither deploying nor silently blocking. Gated checkouts therefore use `fetch-depth: 0` with `filter: blob:none`.
 
 - **Override the gate manually:** dispatch the workflow with its `force` input set to `true` (`gh workflow run <workflow>.yml -f force=true`). Dispatch respects the gate by default; `force` is unavailable to automatic triggers.
-- **Skip a deploy when paths changed but you know it's safe:** include `[skip infra]` in the commit message. It is a **hand-written-commit marker only** — release PR titles never carry it. **Only safe on a non-bumping commit type** (`chore`, `docs`, `style`, `refactor`, `test`, `ci`, `build`). The workflow's `if:` guard matches the **whole** commit message, not just the subject line, so a marker on a bumping commit (`feat`/`fix`/`perf`/`revert`) lands verbatim in the CHANGELOG and release PR body; merging that release PR via the GitHub UI's `PR_BODY` squash setting then carries `[skip infra]` into the release commit's message too — the one commit the gate requires to deploy — and it gets silently skipped.
 
 ## Notes
 

@@ -32,17 +32,20 @@ Tests and coverage thresholds need a place to be enforced. A threshold inside a 
 ### Options Considered
 
 **Option 1: separate PR workflows for tests (chosen).**
-Summary: `test-scripts.yml` and `test-packages.yml` run on every PR and on pushes to `main`. Deploys run no coverage gate.
-Pros: failures land on the PR; deploys are never held by coverage; one roll-up check can be required.
-Cons: the PR and deploy paths can drift in what they run.
+
+- Summary: `test-scripts.yml` and `test-packages.yml` run on every PR and on pushes to `main`. Deploys run no coverage gate.
+- Pros: failures land on the PR; deploys are never held by coverage; one roll-up check can be required.
+- Cons: the PR and deploy paths can drift in what they run.
 
 **Option 2: gate tests inside each deploy.**
-Pros: no new workflow.
-Cons: runs only after merge; a coverage dip can strand the release commit; nothing tests PRs.
+
+- Pros: no new workflow.
+- Cons: runs only after merge; a coverage dip can strand the release commit; nothing tests PRs.
 
 **Option 3: both.**
-Pros: belt and braces.
-Cons: inherits Option 2's release-commit hazard for no gain.
+
+- Pros: belt and braces.
+- Cons: inherits Option 2's release-commit hazard for no gain.
 
 ## Decision
 

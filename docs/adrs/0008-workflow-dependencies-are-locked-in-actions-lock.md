@@ -35,21 +35,25 @@ Every `uses:` pins a full commit SHA, but that pins only the actions our workflo
 ### Options Considered
 
 **Option 1: lockfile, keep SHA pins and `./`, list composite dependencies in a never-run job (chosen).**
-Summary: GitHub's documented workaround for `./` actions, done as one `if: false` job per workflow that needs it, so no runner starts.
-Pros: every remote action is locked; composite actions stay shared; SHA pins, their guard and the Dependabot flow are unchanged.
-Cons: the composite actions' refs are written twice, so a guard test keeps them in step; an extra skipped job in affected workflows.
+
+- Summary: GitHub's documented workaround for `./` actions, done as one `if: false` job per workflow that needs it, so no runner starts.
+- Pros: every remote action is locked; composite actions stay shared; SHA pins, their guard and the Dependabot flow are unchanged.
+- Cons: the composite actions' refs are written twice, so a guard test keeps them in step; an extra skipped job in affected workflows.
 
 **Option 2: lockfile, migrate local actions to `$/`.**
-Pros: the tool follows composite actions itself; no duplicated refs.
-Cons: actionlint rejects `$/`, and every `$/` job downloads a repository archive at set-up.
+
+- Pros: the tool follows composite actions itself; no duplicated refs.
+- Cons: actionlint rejects `$/`, and every `$/` job downloads a repository archive at set-up.
 
 **Option 3: inline the composite actions' remote steps into the workflows.**
-Pros: no duplicated refs, no extra job.
-Cons: undoes the shared composite actions.
+
+- Pros: no duplicated refs, no extra job.
+- Cons: undoes the shared composite actions.
 
 **Option 4: lockfile, replace SHA pins with tags.**
-Pros: readable `uses:` lines.
-Cons: drops a control before the lockfile has proven itself, and changes the pin guard and the rule at the same time.
+
+- Pros: readable `uses:` lines.
+- Cons: drops a control before the lockfile has proven itself, and changes the pin guard and the rule at the same time.
 
 ## Decision
 

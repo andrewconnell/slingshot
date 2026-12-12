@@ -34,14 +34,16 @@ The repo holds four packages (`core`, `redirect`, `admin`, `cli`). Releases need
 ### Options Considered
 
 **Option 1: one release unit for the product (chosen).**
-Summary: component `slingshot`, root path `.`, tags `slingshot@x.y.z`, one version for all packages.
-Pros: no dependency-aware logic; one standing release PR; one gate; tags and changelog describe the product.
-Cons: a change to one package bumps the shared version; packages cannot be released independently.
+
+- Summary: component `slingshot`, root path `.`, tags `slingshot@x.y.z`, one version for all packages.
+- Pros: no dependency-aware logic; one standing release PR; one gate; tags and changelog describe the product.
+- Cons: a change to one package bumps the shared version; packages cannot be released independently.
 
 **Option 2: one release unit per package.**
-Summary: each `packages/<name>` is its own unit with its own tag.
-Pros: independent versions.
-Cons: `core` changes need dependency-aware release logic that release-please's path matching lacks; scoped npm names don't fit the tag-prefix rule; more standing release PRs and more gate runs.
+
+- Summary: each `packages/<name>` is its own unit with its own tag.
+- Pros: independent versions.
+- Cons: `core` changes need dependency-aware release logic that release-please's path matching lacks; scoped npm names don't fit the tag-prefix rule; more standing release PRs and more gate runs.
 
 ## Decision
 

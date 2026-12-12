@@ -14,10 +14,10 @@ One trailer per issue if a commit legitimately spans more than one.
 Place the trailer(s) in the footer, below the Conventional-Commit body but before the `Co-Authored-By` line:
 
 ```
-feat(theme): restyle alert to semantic tokens
+feat(redirect): serve the root destination
 
-- rebuild alert on ac-components
-- deprecate legacy types
+- redirect `/` to the domain's root destination
+- fall back to the plain 404 page when none is set
 
 related #22
 ```

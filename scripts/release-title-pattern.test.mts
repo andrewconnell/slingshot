@@ -120,10 +120,11 @@ test('release PR titles round-trip through the shipped release-please parser', (
 });
 
 // Direct statement of the constraint, so a future edit gets a precise failure
-// message rather than only the round-trip's symptom. This repo has no skip
-// markers: the release commit is the one commit that must deploy, and a
-// marker in the title can be stripped by a hand edit, which makes the title
-// unparseable and stalls the release train.
+// message rather than only the round-trip's symptom. A release title
+// never carries a skip marker such as `[skip ci]`: the release commit is
+// the one commit that must deploy, and a marker in the title can be
+// stripped by a hand edit, which makes the title unparseable and stalls
+// the release train.
 test('no title pattern contains a bracket', () => {
   for (const unit of units) {
     assert.ok(

@@ -34,21 +34,25 @@ If a deploy fires on the merge of a feature PR, the product runs at the previous
 ### Options Considered
 
 **Option 1: accept the window and deploy on both commits.**
-Pros: tiny change; `main` stays continuously deployed.
-Cons: between the two merges production runs the previous version's number.
+
+- Pros: tiny change; `main` stays continuously deployed.
+- Cons: between the two merges production runs the previous version's number.
 
 **Option 2: make releases the only deploy trigger (reusable workflows called from the release workflow).**
-Pros: reaches the same invariant from the other end.
-Cons: non-bumping commits never auto-deploy, so source can sit on `main` indefinitely; more caller plumbing and per-unit concurrency overhead.
+
+- Pros: reaches the same invariant from the other end.
+- Cons: non-bumping commits never auto-deploy, so source can sit on `main` indefinitely; more caller plumbing and per-unit concurrency overhead.
 
 **Option 3: ask GitHub whether a release PR is open.**
-Pros: reflects release-please's own state.
-Cons: races on every feature merge, because the deploy workflow starts before the release PR exists and waves the commit through.
+
+- Pros: reflects release-please's own state.
+- Cons: races on every feature merge, because the deploy workflow starts before the release PR exists and waves the commit through.
 
 **Option 4: a pending-bump gate over git history (chosen).**
-Summary: the product deploys only when it is not sitting on unreleased commits that would bump it. The release commit always deploys.
-Pros: an absolute invariant; non-bumping changes still deploy; depends on nothing running concurrently.
-Cons: the list of bumping types must agree with release-please's defaults; gated checkouts need full history; a pending bump holds deploys until the release PR merges.
+
+- Summary: the product deploys only when it is not sitting on unreleased commits that would bump it. The release commit always deploys.
+- Pros: an absolute invariant; non-bumping changes still deploy; depends on nothing running concurrently.
+- Cons: the list of bumping types must agree with release-please's defaults; gated checkouts need full history; a pending bump holds deploys until the release PR merges.
 
 ## Decision
 

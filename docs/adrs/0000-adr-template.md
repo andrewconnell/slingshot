@@ -30,23 +30,23 @@ approval_date:
 
 ### Options Considered
 
-**Option 1:**
-Summary: <1-2 lines>
-Pros:
+**Option 1: <title>**
 
-- Cons:
+- Summary: <1-2 lines>
+- Pros: <benefits>
+- Cons: <costs>
 
-**Option 2:**
-Summary: <1-2 lines>
-Pros:
+**Option 2: <title>**
 
-- Cons:
+- Summary: <1-2 lines>
+- Pros: <benefits>
+- Cons: <costs>
 
-**Option 3:**
-Summary: <1-2 lines>
-Pros:
+**Option 3: <title>**
 
-- Cons:
+- Summary: <1-2 lines>
+- Pros: <benefits>
+- Cons: <costs>
 
 ## Decision
 

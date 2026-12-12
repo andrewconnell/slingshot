@@ -34,34 +34,40 @@ Slingshot replaces a hosted shortlink service with one the owner operates. Redir
 ### Options Considered
 
 **Option 1: two Workers, D1 as source of truth, KV as a read-through cache.**
-Summary: a redirect Worker serves the shortlink domains; an admin Worker serves the admin host.
-Pros: redirects are as fast as KV allows and isolated from admin deploys; the redirect bundle carries no auth code.
-Cons: two deploys.
+
+- Summary: a redirect Worker serves the shortlink domains; an admin Worker serves the admin host.
+- Pros: redirects are as fast as KV allows and isolated from admin deploys; the redirect bundle carries no auth code.
+- Cons: two deploys.
 
 **Option 2: one Worker for both sides.**
-Summary: one resource serving redirects and admin.
-Pros: one fewer resource.
-Cons: the redirect path carries the whole admin bundle (OAuth, MCP, OpenAPI), starts slower, and is redeployed by every admin change.
+
+- Summary: one resource serving redirects and admin.
+- Pros: one fewer resource.
+- Cons: the redirect path carries the whole admin bundle (OAuth, MCP, OpenAPI), starts slower, and is redeployed by every admin change.
 
 **Option 3: two Workers, D1 only with read replicas, no KV.**
-Summary: simpler storage.
-Pros: one datastore.
-Cons: slower than KV, which is built for hot key lookups, and it leans on newer D1 read replication.
+
+- Summary: simpler storage.
+- Pros: one datastore.
+- Cons: slower than KV, which is built for hot key lookups, and it leans on newer D1 read replication.
 
 **Option 4: Durable Objects as the link store.**
-Summary: strongly consistent link records.
-Pros: consistency.
-Cons: every redirect travels to the one location its object lives in.
+
+- Summary: strongly consistent link records.
+- Pros: consistency.
+- Cons: every redirect travels to the one location its object lives in.
 
 **Option 5: Cloudflare Containers for the admin side.**
-Summary: a container runtime for the admin service.
-Pros: familiar, and cheap.
-Cons: containers cannot bind D1, KV or Analytics Engine directly, cold starts are 1 to 3 seconds, they add an image registry and a Dockerfile, and they force self-hosters onto the paid plan. Nothing in scope needs a full runtime.
+
+- Summary: a container runtime for the admin service.
+- Pros: familiar, and cheap.
+- Cons: containers cannot bind D1, KV or Analytics Engine directly, cold starts are 1 to 3 seconds, they add an image registry and a Dockerfile, and they force self-hosters onto the paid plan. Nothing in scope needs a full runtime.
 
 **Option 6: Azure for telemetry and storage.**
-Summary: use Azure for analytics and data.
-Pros: familiar to the author.
-Cons: requiring Cloudflare plus Azure is a much heavier setup for anyone else, and edge-native analytics is cheaper. Azure remains an OpenTelemetry export destination only.
+
+- Summary: use Azure for analytics and data.
+- Pros: familiar to the author.
+- Cons: requiring Cloudflare plus Azure is a much heavier setup for anyone else, and edge-native analytics is cheaper. Azure remains an OpenTelemetry export destination only.
 
 ## Decision
 

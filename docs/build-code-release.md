@@ -107,6 +107,8 @@ Deploy workflows are path-gated to their package and `core`, with a `!**/*.md` n
 | --- | --- | --- |
 | `[skip ci]` | everything | Hand-written commits. **Never** on a release PR or commit: it would skip release-please's own release job, so no tag and no GitHub Release. |
 
+`[skip ci]` is the only skip marker. There is no marker that skips deploys alone: deploy workflows are path-gated, and the release gate decides the rest.
+
 **A release PR title carries no bracket group:** `chore: release${component} ${version}`. release-please re-parses its own generated title on merge to recover the version to tag, and the parser shipped in every published action (v4 to v5) escapes only the *first* `[` and `]`. A second group compiles as a regex character class and the anchored pattern can never match. `scripts/release-title-pattern.test.mts` round-trips the configured pattern through the shipped parser as a regression guard.
 
 ## 6. Runbook

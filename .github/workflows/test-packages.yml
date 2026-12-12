@@ -2,8 +2,7 @@ name: Test packages
 
 # Coverage-gated tests for every package under packages/ (ADR 0006).
 # Runs on PRs so a coverage drop fails before merge, and on pushes to
-# main. It only tests: no release gate, no credentials, and it
-# deliberately ignores `[skip infra]`, which exists to skip deploys.
+# main. It only tests: no release gate and no credentials.
 
 defaults:
   run:
