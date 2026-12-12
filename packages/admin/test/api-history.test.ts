@@ -127,6 +127,34 @@ describe('PUT /api/links/{id}/history', () => {
     expect(await totalRows(link.id)).toBe(0);
   });
 
+  it('keeps the daily rows and replaces the breakdowns when daily is absent', async () => {
+    const { token, link } = await setup();
+    await callApi(token, 'PUT', `/links/${link.id}/history`, BODY);
+    const res = await callApi(token, 'PUT', `/links/${link.id}/history`, {
+      source: 'shortio',
+      breakdowns: [{ dimension: 'os', value: 'Linux', clicks: 2 }],
+    });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ linkId: link.id, days: 0, clicks: 0, breakdowns: 1 });
+    expect(await dailyRows(link.id, 'shortio')).toEqual([
+      { date: '2024-01-02', clicks: 3 },
+      { date: '2024-01-03', clicks: 5 },
+    ]);
+    expect(await breakdownRows(link.id, 'shortio')).toEqual([
+      { period: 'all', dimension: 'os', value: 'Linux', clicks: 2 },
+    ]);
+  });
+
+  it('documents daily as optional in the OpenAPI document', async () => {
+    const res = await exports.default.fetch(`${ORIGIN}/openapi.json`);
+    // reason: tests read arbitrary JSON
+    const doc: any = await res.json();
+    const schema =
+      doc.paths['/api/links/{id}/history'].put.requestBody.content['application/json'].schema;
+    expect(schema.required).toEqual(['source', 'breakdowns']);
+    expect(schema.properties.daily.description).toContain('Leave it out to keep them');
+  });
+
   it('writes no change_log row, touches no KV record and logs no values', async () => {
     const { token, host, link } = await setup();
     const key = kvLinkKey(host, link.slug);

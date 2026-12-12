@@ -34,7 +34,15 @@ const Count = z.number().int().min(0).max(2147483647);
 export const HistoryBody = z
   .strictObject({
     source: z.literal('shortio'),
-    daily: z.array(z.strictObject({ date: Day, clicks: Count })).max(10000),
+    // absent leaves the stored daily rows alone; [] clears them
+    daily: z
+      .array(z.strictObject({ date: Day, clicks: Count }))
+      .max(10000)
+      .optional()
+      .openapi({
+        description:
+          "Replaces the link's short.io daily counts. Leave it out to keep them; an empty array removes them.",
+      }),
     breakdowns: z
       .array(
         z.strictObject({
@@ -59,7 +67,8 @@ export const HistoryBody = z
       .max(2000),
   })
   .superRefine((body, refinement) => {
-    if (new Set(body.daily.map((d) => d.date)).size !== body.daily.length) {
+    const daily = body.daily ?? [];
+    if (new Set(daily.map((d) => d.date)).size !== daily.length) {
       refinement.addIssue({ code: 'custom', message: 'Each date may appear once.' });
     }
     const pairs = body.breakdowns.map((b) => `${b.dimension}\u0000${b.value}`);
@@ -76,8 +85,14 @@ export type HistoryInput = z.infer<typeof HistoryBody>;
 export const HistoryResultSchema = z
   .object({
     linkId: z.string(),
-    days: z.number().int(),
-    clicks: z.number().int(),
+    days: z
+      .number()
+      .int()
+      .openapi({ description: 'Daily rows written; 0 when daily was left out.' }),
+    clicks: z
+      .number()
+      .int()
+      .openapi({ description: 'Clicks in the daily rows written; 0 when daily was left out.' }),
     breakdowns: z.number().int(),
   })
   .openapi('HistoryImport');
@@ -85,9 +100,10 @@ export const HistoryResultSchema = z
 export type HistoryResult = z.infer<typeof HistoryResultSchema>;
 
 // Replaces a link's short.io click history: the daily counts and the
-// whole-period breakdowns, in one batch. Edge rows are never touched.
-// This module is the only writer of source = 'shortio' rows in
-// click_daily and click_breakdown.
+// whole-period breakdowns, in one batch. Without a daily key the daily
+// rows stay as they are, so a breakdowns-only import can never wipe
+// them. Edge rows are never touched. This module is the only writer of
+// source = 'shortio' rows in click_daily and click_breakdown.
 export async function importLinkHistory(
   ctx: ServiceContext,
   linkId: string,
@@ -105,21 +121,27 @@ export async function importLinkHistory(
     );
   }
   const db = ctx.env.DB;
-  const daily = JSON.stringify(input.daily);
+  const daily = input.daily ?? [];
   const breakdowns = JSON.stringify(input.breakdowns);
+  const dailyStatements =
+    input.daily === undefined
+      ? []
+      : [
+          db
+            .prepare("DELETE FROM click_daily WHERE link_id = ?1 AND source = 'shortio'")
+            .bind(linkId),
+          db
+            .prepare(
+              `INSERT INTO click_daily (link_id, date, source, clicks)
+               SELECT ?1, json_extract(value, '$.date'), 'shortio',
+                      json_extract(value, '$.clicks')
+               FROM json_each(?2)`,
+            )
+            .bind(linkId, JSON.stringify(daily)),
+        ];
   try {
     await db.batch([
-      db
-        .prepare("DELETE FROM click_daily WHERE link_id = ?1 AND source = 'shortio'")
-        .bind(linkId),
-      db
-        .prepare(
-          `INSERT INTO click_daily (link_id, date, source, clicks)
-           SELECT ?1, json_extract(value, '$.date'), 'shortio',
-                  json_extract(value, '$.clicks')
-           FROM json_each(?2)`,
-        )
-        .bind(linkId, daily),
+      ...dailyStatements,
       db
         .prepare(
           `DELETE FROM click_breakdown
@@ -143,8 +165,8 @@ export async function importLinkHistory(
   }
   return {
     linkId,
-    days: input.daily.length,
-    clicks: input.daily.reduce((sum, d) => sum + d.clicks, 0),
+    days: daily.length,
+    clicks: daily.reduce((sum, d) => sum + d.clicks, 0),
     breakdowns: input.breakdowns.length,
   };
 }
