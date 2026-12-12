@@ -65,7 +65,9 @@ function walkBrackets(
 }
 
 /**
- * Blanks out JSONC block comments so their text is never scanned.
+ * Blanks out JSONC block comments and `//` line comments so their
+ * text is never scanned. Only for .json and .jsonc files: TOML has
+ * `#` comments and single-quoted strings, where `/*` means nothing.
  * `open` carries whether a comment is still open from a previous
  * line. Text inside a double-quoted string is left alone, so a route
  * pattern such as "example.com/*" does not start a comment.
@@ -90,6 +92,8 @@ function stripBlockComments(
     } else if (c === '/' && raw[i + 1] === '*') {
       open = true;
       i++;
+    } else if (c === '/' && raw[i + 1] === '/') {
+      break;
     } else {
       if (c === '"') inString = true;
       text += c;
@@ -105,11 +109,15 @@ export function scanText(file: string, text: string): Violation[] {
   // Bracket depth inside a kv_namespaces array value, 0 outside.
   let kvDepth = 0;
   let inBlockComment = false;
+  const isJson = /\.jsonc?$/.test(file);
   text.split('\n').forEach((original, i) => {
     const line = i + 1;
-    const stripped = stripBlockComments(original, inBlockComment);
-    inBlockComment = stripped.open;
-    const raw = stripped.text;
+    let raw = original;
+    if (isJson) {
+      const stripped = stripBlockComments(original, inBlockComment);
+      inBlockComment = stripped.open;
+      raw = stripped.text;
+    }
     const trimmed = raw.trim();
     if (trimmed.startsWith('#') || trimmed.startsWith('//')) return;
     const add = (reason: ViolationReason) => out.push({ file, line, reason });

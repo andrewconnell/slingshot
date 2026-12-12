@@ -286,3 +286,27 @@ test('formatViolation prints a repo-relative path', () => {
     'packages/redirect/wrangler.jsonc:4: zone_id must not be committed',
   );
 });
+
+test('a /* in a TOML comment or single-quoted string hides nothing', () => {
+  assert.deepEqual(
+    check('# matches /* everything\naccount_id = "abc"\n'),
+    [v(2, 'account_id')],
+  );
+  assert.deepEqual(
+    check("pattern = 'a.com/*'\naccount_id = \"abc\"\n"),
+    [v(2, 'account_id')],
+  );
+});
+
+test('a /* in a JSONC // comment hides nothing', () => {
+  const f = 'wrangler.jsonc';
+  assert.deepEqual(
+    check('{\n  // see /* here\n  "account_id": "abc"\n}\n', f),
+    [v(3, 'account_id', f)],
+  );
+  assert.deepEqual(check('{\n  // "account_id": "abc"\n}\n', f), []);
+  assert.deepEqual(
+    check('{ "url": "a//b", "account_id": "abc" }\n', f),
+    [v(1, 'account_id', f)],
+  );
+});
