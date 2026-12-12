@@ -1,10 +1,33 @@
-import { exports } from 'cloudflare:workers';
+import { createExecutionContext } from 'cloudflare:test';
+import { env, exports } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
+import worker from '../src/index';
+import { captureLogs } from './helpers/fetch-mock';
 
 describe('fetch', () => {
-  it('answers 501 Not Implemented', async () => {
-    const res = await exports.default.fetch('https://example.test/');
-    expect(res.status).toBe(501);
-    expect(await res.text()).toBe('Not Implemented');
+  it('answers 421 for another host', async () => {
+    const res = await exports.default.fetch('https://other.test/');
+    expect(res.status).toBe(421);
+    expect(await res.text()).toBe('Misdirected Request');
+  });
+
+  it.each(['', 'Not A Hostname'])('answers 500 when the hostname is %j', async (hostname) => {
+    const logs = captureLogs();
+    const res = await worker.fetch(
+      new Request('https://example.test/'),
+      { ...env, CLOUDFLARE_WORKER_ADMIN_HOSTNAME: hostname },
+      createExecutionContext(),
+    );
+    expect(res.status).toBe(500);
+    expect(await res.text()).toBe(
+      'The admin Worker is not configured. Set CLOUDFLARE_WORKER_ADMIN_HOSTNAME.',
+    );
+    expect(logs.text()).toBe('admin hostname not configured');
+  });
+
+  it('answers 404 not_found for an unknown page', async () => {
+    const res = await exports.default.fetch('https://example.test/nope');
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: { code: 'not_found', message: 'Not found.' } });
   });
 });

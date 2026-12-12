@@ -1,7 +1,33 @@
-// Placeholder fetch handler: every request answers 501 until the
-// Worker's routes land.
+import type { OAuthProvider } from '@cloudflare/workers-oauth-provider';
+import { adminOrigin } from './config';
+import { buildProvider } from './provider';
+
+// One provider per origin, built on first use in this isolate.
+const providers = new Map<string, OAuthProvider<Env>>();
+
+// The admin hostname comes from configuration, never from the request,
+// so a Host header cannot pick the issuer or the token audience.
 export default {
-  fetch(): Response {
-    return new Response('Not Implemented', { status: 501 });
+  fetch(request, env, ctx): Promise<Response> | Response {
+    let origin: string;
+    try {
+      origin = adminOrigin(env);
+    } catch {
+      // adminOrigin throws only ConfigError
+      console.error('admin hostname not configured');
+      return new Response(
+        'The admin Worker is not configured. Set CLOUDFLARE_WORKER_ADMIN_HOSTNAME.',
+        { status: 500 },
+      );
+    }
+    if (new URL(request.url).host !== env.CLOUDFLARE_WORKER_ADMIN_HOSTNAME) {
+      return new Response('Misdirected Request', { status: 421 });
+    }
+    let provider = providers.get(origin);
+    if (provider === undefined) {
+      provider = buildProvider(origin);
+      providers.set(origin, provider);
+    }
+    return provider.fetch(request, env, ctx);
   },
 } satisfies ExportedHandler<Env>;
