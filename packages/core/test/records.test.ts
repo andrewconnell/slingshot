@@ -87,6 +87,17 @@ describe('parseLinkRecord', () => {
     expect(parseLinkRecord({ ...valid(), ...patch })).toBeNull();
   });
 
+  it('treats year 0000 as a leap year', () => {
+    // Date.parse accepts it, and 0000 is leap in the proleptic calendar
+    expect(
+      parseLinkRecord({ ...valid(), expiresAt: '0000-02-29T00:00:00Z' })
+        ?.expiresAt,
+    ).toBe('0000-02-29T00:00:00Z');
+    expect(
+      parseLinkRecord({ ...valid(), expiresAt: '0000-02-30T00:00:00Z' }),
+    ).toBeNull();
+  });
+
   it.each(['2028-02-29T00:00:00Z', '2026-12-31T23:59:59.999-08:00'])(
     'accepts the real date %s',
     (expiresAt) => {

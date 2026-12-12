@@ -18,9 +18,10 @@ export function isValidSlug(slug: string): boolean {
 const BYTE_LIMIT =
   Math.floor(256 / SLUG_ALPHABET.length) * SLUG_ALPHABET.length;
 
-// A byte is kept with probability 228/256, so a working source needs
-// about `length` draws at worst and a handful more by chance. This cap
-// is far above that and only stops a broken source from looping.
+// Caps the number of rng() calls. A byte is kept with probability
+// 228/256, so a working source needs about `length` calls at worst and
+// a handful more by chance. This cap is far above that and only
+// stops a broken source from looping.
 const MAX_DRAWS = 1000;
 
 /**
