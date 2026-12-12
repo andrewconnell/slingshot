@@ -1,10 +1,11 @@
 import { createRoute, z, type OpenAPIHono } from '@hono/zod-openapi';
+import { TagName } from '../service/schemas';
 import { deleteTag, listTags, TagSchema } from '../tags/service';
 import type { ApiEnv } from './app';
 import { serviceContext } from './context';
 import { errorResponse } from './errors';
 
-const NameParams = z.object({ name: z.string().min(1) });
+const NameParams = z.object({ name: TagName });
 const tags = ['tags'];
 
 const listTagsRoute = createRoute({

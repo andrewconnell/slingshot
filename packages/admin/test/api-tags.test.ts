@@ -89,6 +89,14 @@ describe('DELETE /tags/{name}', () => {
     expect((await callApi(theirs.token, 'GET', '/tags')).body.tags).toHaveLength(1);
   });
 
+  it('refuses a name longer than a tag can be with 400', async () => {
+    const { token } = await newAccount();
+    const res = await callApi(token, 'DELETE', `/tags/${'a'.repeat(65)}`);
+    expect(res.status).toBe(400);
+    expect(res.headers.get('Cache-Control')).toBe('no-store');
+    expect(res.body.error.code).toBe('invalid_request');
+  });
+
   it('answers 409 when a link is tagged between the read and the delete', async () => {
     const { token, accountId } = await newAccount();
     const host = await createDomainViaApi(token);
