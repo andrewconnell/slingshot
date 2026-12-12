@@ -1,0 +1,110 @@
+name: Check pending release
+description: >-
+  Decides whether a unit may deploy. A unit deploys only when it is not
+  sitting on unreleased commits that would bump its version, so nothing
+  reaches production ahead of the version cut that describes it.
+
+inputs:
+  unit:
+    description: >-
+      release-please-config.json path key for the unit (. for the
+      product's single release unit).
+    required: true
+  before:
+    description: >-
+      The push event's before SHA (github.event.before). Empty on
+      schedule/workflow_dispatch, which skips the version-cut check —
+      a version cut only ever arrives via a push.
+    required: false
+    default: ''
+  force:
+    description: >-
+      When 'true', bypass the gate entirely and report deploy=true. The
+      manual override behind each workflow's workflow_dispatch force input.
+    required: false
+    default: 'false'
+
+outputs:
+  deploy:
+    description: "'true' when this unit may deploy, 'false' when a bump is pending."
+    value: ${{ steps.gate.outputs.deploy }}
+  reason:
+    description: Human-readable explanation of the verdict.
+    value: ${{ steps.gate.outputs.reason }}
+
+runs:
+  using: composite
+  steps:
+    - name: 🔖  Evaluate release gate
+      id: gate
+      shell: bash
+      # composite-action `run` steps do NOT inherit a calling job's
+      # `defaults.run.working-directory` (a deploy job may set one).
+      # This step's relative paths (`$UNIT/package.json`,
+      # `scripts/which-units.mts`) are correct only from the repo root,
+      # which is already the case today because that non-inheritance
+      # holds — but pin it explicitly rather than rely on an unwritten
+      # rule.
+      working-directory: ${{ github.workspace }}
+      env:
+        UNIT: ${{ inputs.unit }}
+        BEFORE: ${{ inputs.before }}
+        FORCE: ${{ inputs.force }}
+      run: |
+        set -euo pipefail
+
+        emit() {
+          echo "deploy=$1" >> "$GITHUB_OUTPUT"
+          {
+            echo "reason<<GATE_EOF_$$"
+            echo "$2"
+            echo "GATE_EOF_$$"
+          } >> "$GITHUB_OUTPUT"
+          echo "### 🔖 Release gate — \`$UNIT\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "**deploy: $1** — $2" >> "$GITHUB_STEP_SUMMARY"
+        }
+
+        if [ "$FORCE" = "true" ]; then
+          emit true "forced via workflow_dispatch"
+          exit 0
+        fi
+
+        if [ "$UNIT" = "." ]; then PKG="package.json"; else PKG="$UNIT/package.json"; fi
+
+        # (1) did this push cut a version? a pure two-tree diff of one field,
+        # so it never depends on release-please having finished this run.
+        if [ -n "$BEFORE" ] && git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+          OLD=$(git show "${BEFORE}:${PKG}" 2>/dev/null | jq -r '.version // empty' || true)
+          NEW=$(jq -r '.version // empty' "$PKG")
+          if [ -n "$OLD" ] && [ "$OLD" != "$NEW" ]; then
+            emit true "version cut in this push: $OLD → $NEW"
+            exit 0
+          fi
+        fi
+
+        # (2) is a bump pending? exit 2 means the unit's tag is missing —
+        # fail the job rather than silently deploying or silently blocking.
+        set +e
+        RESULT=$(node scripts/which-units.mts --pending --unit "$UNIT" 2>gate-err.txt)
+        STATUS=$?
+        set -e
+        if [ "$STATUS" -ne 0 ]; then
+          RAW=$(cat gate-err.txt)
+          ESCAPED=${RAW//%/%25}
+          ESCAPED=${ESCAPED//$'\r'/%0D}
+          ESCAPED=${ESCAPED//$'\n'/%0A}
+          echo "::error title=Release gate failed::$ESCAPED"
+          cat gate-err.txt >&2
+          exit 1
+        fi
+
+        if [ "$(echo "$RESULT" | jq -r '.pending')" = "true" ]; then
+          LEVEL=$(echo "$RESULT" | jq -r '.level')
+          TITLE=$(echo "$RESULT" | jq -r '.title')
+          emit false "a $LEVEL bump is pending since $(echo "$RESULT" | jq -r '.base') — merge this unit's release PR to deploy. First bumping commit: $TITLE"
+          exit 0
+        fi
+
+        # (3) nothing pending.
+        emit true "no pending bump since $(echo "$RESULT" | jq -r '.base')"

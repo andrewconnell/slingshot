@@ -1,0 +1,52 @@
+name: Bug report
+description: Something in Slingshot does not work as expected
+labels: [bug]
+
+body:
+- type: textarea
+  id: what-happened
+  attributes:
+    label: What happened
+    description: What you saw. Paste error messages, status codes or log lines as text, not screenshots.
+  validations:
+    required: true
+
+- type: textarea
+  id: expected
+  attributes:
+    label: Expected behavior
+    description: What you expected to happen instead.
+  validations:
+    required: true
+
+- type: textarea
+  id: steps
+  attributes:
+    label: Steps to reproduce
+    description: The smallest set of steps that shows the problem. Leave out real hostnames, ids and tokens.
+    value: |
+      1. 
+      1. 
+      1. 
+  validations:
+    required: true
+
+- type: input
+  id: version
+  attributes:
+    label: Version
+    description: The Slingshot release you run (the `slingshot@x.y.z` tag), or a commit SHA.
+    placeholder: slingshot@0.1.0
+  validations:
+    required: true
+
+- type: dropdown
+  id: deployment
+  attributes:
+    label: Deployment
+    description: Where the Slingshot that shows the problem runs.
+    options:
+      - Self-hosted on my own Cloudflare account
+      - Not self-hosted (local dev, a test, or someone else's deployment)
+  validations:
+    required: true

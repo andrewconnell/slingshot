@@ -1,0 +1,45 @@
+{
+  "permissions": {
+    "allow": [
+      "Edit",
+      "Write",
+      "Bash(git *)",
+      "Bash(gh issue:*)",
+      "Bash(npm *)",
+      "Bash(npx vitest *)",
+      "Bash(npx tsc *)",
+      "Bash(node scripts/*)",
+      "Bash(mkdir *)",
+      "Bash(grep *)",
+      "Bash(find *)"
+    ],
+    "deny": [
+      "Bash(*wrangler deploy*)",
+      "Bash(*wrangler pages deploy*)",
+      "Bash(*wrangler triggers deploy*)",
+      "Bash(*wrangler versions deploy*)",
+      "Bash(*wrangler versions upload*)",
+      "Bash(*wrangler rollback*)",
+      "Bash(*wrangler delete*)",
+      "Bash(*wrangler secret put*)",
+      "Bash(*wrangler secret bulk*)",
+      "Bash(*wrangler secret delete*)",
+      "Bash(*wrangler versions secret put*)",
+      "Bash(*wrangler versions secret bulk*)",
+      "Bash(*wrangler versions secret delete*)",
+      "Bash(* --remote*)"
+    ]
+  },
+  "enabledPlugins": {
+    "superpowers@claude-plugins-official": true,
+    "cloudflare@cloudflare": true
+  },
+  "extraKnownMarketplaces": {
+    "cloudflare": {
+      "source": {
+        "source": "github",
+        "repo": "cloudflare/skills"
+      }
+    }
+  }
+}

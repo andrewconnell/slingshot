@@ -1,0 +1,7 @@
+{
+  "description": "Every GitHub Actions repo variable and secret, checked by scripts/settings-names.test.mts. Convention: docs/ci-naming-conventions.md.",
+  "settings": [
+    { "name": "CI_RELEASE_PLEASE_APP_CLIENT_ID", "kind": "var" },
+    { "name": "CI_RELEASE_PLEASE_APP_PRIVATE_KEY", "kind": "secret", "source": "GitHub App settings > Private keys: generate a new key for the release-please GitHub App and paste the PEM" }
+  ]
+}

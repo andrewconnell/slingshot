@@ -1,2 +1,48 @@
-# slingshot
-Self-hosted shortlink service on Cloudflare Workers, managed through MCP
+# Slingshot
+
+Slingshot is a self-hosted shortlink service that runs on Cloudflare Workers, D1, and KV. It is open source and multi-domain, with a data model that can later hold separate customers. It is managed primarily through an MCP server, so AI agents can create and maintain links directly. It replaces a hosted shortlink service with one you own and operate on your own Cloudflare account, so you keep your links and their data. Slingshot is built and maintained by Andrew Connell.
+
+## Status
+
+Pre-release. The repository is being bootstrapped and nothing is deployable yet.
+
+## Prerequisites
+
+- Node.js `>=22.18.0 <23` or `>=24.2.0` (`.nvmrc` pins `22`)
+- npm (ships with Node.js)
+
+## Repository structure
+
+```text
+packages/       npm workspace packages
+scripts/        repo tooling, TypeScript run directly by Node.js
+docs/           documentation and architecture decision records
+.vscode/        shared editor settings
+```
+
+## Development
+
+1. Install dependencies:
+
+    ```shell
+    npm install
+    ```
+
+1. Run the checks:
+
+    ```shell
+    npm run typecheck
+    npm run typecheck:scripts
+    npm test
+    npm run test:scripts
+    ```
+
+## Documentation
+
+- [Documentation index](docs/README.md)
+- [Architecture decision records](docs/adrs/)
+- [Build, code, and release](docs/build-code-release.md)
+
+## License
+
+[MIT](LICENSE)

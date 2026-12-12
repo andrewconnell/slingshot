@@ -1,0 +1,146 @@
+name: Test scripts
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  NODE_VERSION: 22.x
+
+# Owns `npm run test:scripts`, the repo guards and tooling tests. It
+# runs on every PR and on every push to main, so nothing reaches main
+# by any route without passing them.
+#
+# Deliberately carries no paths: filter. The guards check the whole
+# tree (workflows, settings, committed ids), so they have to see every
+# change to notice drift.
+on:
+  pull_request:
+    # No `edited`: that type exists for version-advisor, whose advisory
+    # reads the PR title. These tests do not.
+    types: [opened, reopened, synchronize]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Run scripts/ unit tests
+    runs-on: ubuntu-latest
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - name: Checkout repo codebase
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          clean: true
+          submodules: false
+
+      # Installs node_modules as well as Node -- these tests import
+      # js-yaml and TypeScript, so a bare checkout is not enough.
+      - name: 🔧  Setup build environment
+        uses: ./.github/actions/setup-build-env
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      # Type-checks the .mts tooling (tsconfig.scripts.json). Node runs
+      # those files through type stripping, which never checks types,
+      # so this step is their only type gate.
+      - name: 🔎  Type-check scripts/ tooling
+        run: npm run typecheck:scripts
+
+      - name: 🧪  Run scripts/ unit tests
+        run: npm run test:scripts
+
+  # Security audit of every workflow, composite action and
+  # dependabot.yml (ADR 0007). Complements `npm run lint:workflows`
+  # (actionlint), which checks syntax and types only. Suppressions live
+  # inline (`# zizmor: ignore[<audit>]`) with a reason, and repo-wide
+  # settings in .github/zizmor.yml. `version` must match the zizmor pin
+  # in package.json's lint:workflows:security, which
+  # scripts/zizmor-version.test.mts enforces.
+  zizmor:
+    name: Audit workflows with zizmor
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # the SARIF upload to Code Scanning
+      security-events: write
+    concurrency:
+      group: ${{ github.workflow }}-zizmor-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - name: Checkout repo codebase
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The repo is public, so Code Scanning is free: this step uploads
+      # the findings as SARIF to the Security tab. In this mode the
+      # action never fails on a finding, and it rejects
+      # `annotations: true`, so it cannot be the gate (ADR 0007 rejects
+      # a SARIF-only gate). It is informational: continue-on-error
+      # keeps an upload problem, such as a fork PR's read-only token,
+      # from failing the job; the next step is the gate.
+      - name: 🌈  Upload zizmor findings to Code Scanning
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        continue-on-error: true
+        with:
+          version: 1.32.0
+          min-severity: medium
+          advanced-security: true
+
+      # The gate: fails on any unsuppressed medium-or-higher finding,
+      # and annotates each finding on the PR.
+      - name: 🌈  Run zizmor
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          version: 1.32.0
+          min-severity: medium
+          advanced-security: false
+          annotations: true
+
+  # Fails when .github/workflows/actions.lock no longer matches the
+  # workflows and composite actions, or a locked commit no longer
+  # verifies upstream (ADR 0008). Read-only; regenerate locally with
+  # `npm run actions:lock`. The flags match that script: --no-narrow
+  # stops the tool rewriting a SHA pin to its tag, and
+  # --ignore-local-actions skips `./` actions, whose remote actions
+  # each workflow lists in its lock-local-deps job. The extension is
+  # pinned to a release; bump it deliberately.
+  actions-lock:
+    name: Verify workflow lockfile
+    runs-on: ubuntu-latest
+    concurrency:
+      group: ${{ github.workflow }}-actions-lock-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - name: Checkout repo codebase
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: 🔧  Install gh-actions-lock
+        run: gh extension install github/gh-actions-lock --pin v0.4.1
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: 🔒  Verify actions.lock
+        run: gh actions-lock --no-narrow --ignore-local-actions --verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  # Never runs. gh actions-lock cannot follow a `./` action, so this
+  # job lists the remote actions this workflow's composite actions
+  # call, which puts them in actions.lock (ADR 0008).
+  # scripts/actions-lock-local-deps.test.mts keeps the refs in step.
+  lock-local-deps:
+    name: Lock composite action dependencies
+    if: false
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0

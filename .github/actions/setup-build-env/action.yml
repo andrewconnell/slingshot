@@ -1,0 +1,23 @@
+name: Setup build env
+description: >-
+  Installs Node with the npm download cache, then installs the
+  workspace's dependencies from package-lock.json with npm ci.
+
+inputs:
+  node-version:
+    description: Node.js version to install.
+    required: false
+    default: '22.x'
+
+runs:
+  using: composite
+  steps:
+    - name: 🔧  Setup Node v${{ inputs.node-version }}
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version: ${{ inputs.node-version }}
+        cache: npm
+
+    - name: ⬇️  Install project dependencies with npm
+      shell: bash
+      run: npm ci

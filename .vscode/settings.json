@@ -1,0 +1,6 @@
+{
+  "editor.rulers": [72, 120],
+  "markdownlint.config": {
+    "MD028": false
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "separate-pull-requests": true,
+  "include-component-in-tag": true,
+  "include-v-in-tag": false,
+  "tag-separator": "@",
+  "draft": false,
+  "packages": {
+    ".": {
+      "release-type": "node",
+      "component": "slingshot",
+      "pull-request-title-pattern": "chore: release${component} ${version}",
+      "exclude-paths": [
+        ".claude",
+        ".superpowers",
+        "docs"
+      ]
+    }
+  }
+}

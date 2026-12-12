@@ -1,0 +1,9 @@
+# Repo-wide zizmor settings. Suppress a single finding inline instead
+# (`# zizmor: ignore[<audit>]` with a reason). `self-repository`
+# suggests `$/` over `./` for local actions; `$/` makes the runner
+# download the whole repository archive at the workflow commit, which
+# can exceed its 2 GiB buffer, so every local action stays `./` and
+# lists its remote actions in a `lock-local-deps` job (ADR 0008).
+rules:
+  self-repository:
+    disable: true

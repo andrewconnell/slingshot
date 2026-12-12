@@ -1,0 +1,31 @@
+# Instance values (D1 and KV ids) stay PLACEHOLDER_SET_BY_BOOTSTRAP:
+# this repo is public, and scripts/no-committed-ids.mts fails the build
+# on a real id, an account_id, a route or a zone_name. See
+# .claude/rules/WORKERS.md.
+name = "slingshot-admin"
+main = "src/index.ts"
+compatibility_date = "2026-12-08"
+workers_dev = false
+preview_urls = false
+
+[observability]
+enabled = true
+
+# requests carry OAuth codes and tokens in query strings, so invocation
+# logs (which store request URLs) stay off
+[observability.logs]
+invocation_logs = false
+
+[[d1_databases]]
+binding = "DB"
+database_name = "slingshot"
+database_id = "PLACEHOLDER_SET_BY_BOOTSTRAP"
+migrations_dir = "../core/migrations"
+
+[[kv_namespaces]]
+binding = "LINKS"
+id = "PLACEHOLDER_SET_BY_BOOTSTRAP"
+
+[[analytics_engine_datasets]]
+binding = "EVENTS"
+dataset = "slingshot_events"
