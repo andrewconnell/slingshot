@@ -8,6 +8,7 @@ import { ApiFailure } from '../service/errors';
 import { registerDomainRoutes } from './domains';
 import { registerLinkRoutes } from './links';
 import { registerMeRoutes } from './me';
+import { registerTagRoutes } from './tags';
 import { registerTemplateRoutes } from './templates';
 import { registerTokenRoutes } from './tokens';
 
@@ -61,5 +62,6 @@ export function createApiApp(): OpenAPIHono<ApiEnv> {
   registerDomainRoutes(app);
   registerTemplateRoutes(app);
   registerLinkRoutes(app);
+  registerTagRoutes(app);
   return app;
 }
