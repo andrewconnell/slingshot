@@ -40,7 +40,7 @@ npm run lint:workflows:security  # zizmor
 | `zizmor-version.test.mts` | the zizmor version differs between `package.json` and the workflow |
 | `typescript-only.mts` | a tracked `.js`, `.mjs`, `.cjs` or `.jsx` file is not on the allowlist |
 | `settings-names.test.mts` | a repo variable or secret breaks the [naming rules](docs/ci-naming-conventions.md) or the registry |
-| `no-committed-ids.mts` | an account id, zone, route, hostname or real D1 or KV id is committed |
+| `no-committed-ids.mts` | a tracked `packages/*/wrangler.*` file holds an `account_id`, a route, a `zone_name` or `zone_id`, or a D1 or KV id (preview ids included) that is not `PLACEHOLDER_SET_BY_BOOTSTRAP` |
 | `which-units.mts` | the release config points at a path that does not exist (`--check-paths`) |
 | `release-title-pattern.test.mts` | the release PR title pattern cannot round-trip through release-please's parser |
 | `package-tests-coverage.test.mts` | a workspace package is missing from the package tests workflow |

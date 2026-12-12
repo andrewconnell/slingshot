@@ -4,7 +4,7 @@ Rules for the Worker packages (`packages/redirect`, `packages/admin`) and their 
 
 ## No instance values in `wrangler.*`
 
-This repo is public. A `wrangler.*` file holds no account id, zone, route, hostname, or real D1 or KV id. Every such value is a placeholder (`PLACEHOLDER_SET_BY_BOOTSTRAP`) that CI substitutes at deploy time from repository variables and secrets. A guard test under `scripts/` fails the build when a real id or a route appears in the tree.
+This repo is public. A `wrangler.*` file holds no account id, zone, route, hostname, or real D1 or KV id. Every such value is a placeholder (`PLACEHOLDER_SET_BY_BOOTSTRAP`) that CI substitutes at deploy time from repository variables and secrets. The `scripts/no-committed-ids.mts` guard fails the build when a tracked `packages/*/wrangler.*` file holds an `account_id`, a route, a `zone_name` or `zone_id`, or a D1 or KV id (preview ids included) that is not the placeholder. It does not scan other files and does not detect hostnames, so keep those out by review.
 
 ## Never deploy or mutate remotely from a local machine
 

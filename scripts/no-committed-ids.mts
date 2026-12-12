@@ -1,8 +1,8 @@
 // The no-committed-ids guard. This repo is public, so no Cloudflare
 // instance value may sit in a tracked packages/*/wrangler.* file: no
-// account_id, no routes, no zone_name, and D1 and KV ids stay
-// PLACEHOLDER_SET_BY_BOOTSTRAP. The bootstrap script fills them in on
-// the owner's machine. scripts/no-committed-ids.test.mts runs the
+// account_id, no routes, no zone_name, and D1 and KV ids (preview ids
+// too) stay PLACEHOLDER_SET_BY_BOOTSTRAP. The bootstrap script fills
+// them in on the owner's machine. scripts/no-committed-ids.test.mts runs the
 // guard under `npm run test:scripts`; `node scripts/no-committed-ids.mts`
 // runs it alone.
 //
@@ -34,8 +34,10 @@ const TABLE =
   /^\s*\[\[?\s*([A-Za-z0-9_."-]+)\s*\]\]?\s*(?:#.*)?$/;
 // A watched key anywhere on a line (TOML `key =`, JSON `"key":`, and
 // keys inside inline tables or minified JSON), with its value token.
+// `\b` does not split `preview_id` (`_` is a word character), so the
+// preview_ prefix is spelled out for the D1 and KV id keys.
 const KEY =
-  /"?\b(account_id|database_id|zone_name|zone_id|routes|route|id)\b"?\s*[=:]\s*("[^"]*"|[^,}\s]*)/g;
+  /"?\b(account_id|(?:preview_)?database_id|zone_name|zone_id|routes|route|(?:preview_)?id)\b"?\s*[=:]\s*("[^"]*"|[^,}\s]*)/g;
 // Start of an inline kv_namespaces array: `kv_namespaces = [` or
 // `"kv_namespaces": [`.
 const KV_ARRAY = /"?\bkv_namespaces\b"?\s*[=:]\s*\[/;
@@ -97,7 +99,9 @@ export function scanText(file: string, text: string): Violation[] {
     }
 
     for (const m of raw.matchAll(KEY)) {
-      const key = m[1] as string;
+      // preview_id and preview_database_id get the same rule as the
+      // production id.
+      const key = (m[1] as string).replace(/^preview_/, '');
       const value = m[2] as string;
       const at = m.index as number;
       const inKv = inKvTable || (kvFrom >= 0 && at >= kvFrom && at < kvTo);

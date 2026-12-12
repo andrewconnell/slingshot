@@ -72,6 +72,49 @@ test('a real KV namespace id is a violation', () => {
   ]);
 });
 
+test('a real KV preview_id is a violation', () => {
+  const body = PLACEHOLDER_FILE.replace(
+    '\nid = "PLACEHOLDER_SET_BY_BOOTSTRAP"\n',
+    '\nid = "PLACEHOLDER_SET_BY_BOOTSTRAP"\n' +
+      'preview_id = "0f2ac7d1e2f3a4b5c6d7e8f901234567"\n',
+  );
+  assert.deepEqual(check(body), [
+    { file: 'wrangler.toml', line: 17, reason: 'kv_id' },
+  ]);
+  const ok = body.replace(
+    '0f2ac7d1e2f3a4b5c6d7e8f901234567',
+    'PLACEHOLDER_SET_BY_BOOTSTRAP',
+  );
+  assert.deepEqual(check(ok), []);
+  assert.deepEqual(
+    check(
+      '{"kv_namespaces":[{"binding":"A","id":"PLACEHOLDER_SET_BY_BOOTSTRAP","preview_id":"real"}]}',
+      'wrangler.json',
+    ),
+    [{ file: 'wrangler.json', line: 1, reason: 'kv_id' }],
+  );
+});
+
+test('a real D1 preview_database_id is a violation', () => {
+  const body = PLACEHOLDER_FILE.replace(
+    'migrations_dir',
+    'preview_database_id = "2f6c0b1e-1111-4222-8333-444455556666"\n' +
+      'migrations_dir',
+  );
+  assert.deepEqual(check(body), [
+    { file: 'wrangler.toml', line: 12, reason: 'database_id' },
+  ]);
+  const ok = body.replace(
+    '2f6c0b1e-1111-4222-8333-444455556666',
+    'PLACEHOLDER_SET_BY_BOOTSTRAP',
+  );
+  assert.deepEqual(check(ok), []);
+});
+
+test('preview_id outside a kv_namespaces table is not a kv_id', () => {
+  assert.deepEqual(check('[vars]\npreview_id = "x"\n'), []);
+});
+
 test('id outside a kv_namespaces table is not a kv_id', () => {
   const body = `[[d1_databases]]\nid = "anything"\n\n[vars]\nid = "x"\n`;
   assert.deepEqual(check(body), []);
