@@ -13,6 +13,7 @@ Architecture decisions for Slingshot. Use the [template](0000-adr-template.md) f
 | [0001](0001-cloudflare-only-architecture.md) | Cloudflare-only architecture: two Workers, D1 source of truth, KV read-through cache | Accepted | redirect Worker, admin Worker, D1, KV, Analytics Engine, no containers, no Azure |
 | [0010](0010-kv-link-records-are-a-versioned-disposable-cache.md) | KV link records are a disposable cache with a versioned shape | Proposed | `v`, unknown `v` is a miss, never rewrite an unservable record, `LINK_KV_TTL_SECONDS`, reader support ships first, expand/contract D1 columns |
 | [0011](0011-shortlink-hostnames-are-custom-domains-outside-wrangler-config.md) | Shortlink hostnames are Workers Custom Domains attached outside Wrangler config | Proposed | Custom Domains, no `routes`, `workers_dev = false`, CLI attaches, verify at first cutover |
+| [0014](0014-admin-writes-go-through-services-with-kv-write-through-and-reconcile.md) | Admin writes go through services: one D1 batch with `change_log` and a write guard, awaited KV write-through, delayed reconcile | Proposed | `change_log`, `updated_at` guard, write token, write-through, write-back race, reconcile, `waitUntil`, `href`, `toISOString` |
 
 ## Build & release
 
@@ -38,6 +39,7 @@ Architecture decisions for Slingshot. Use the [template](0000-adr-template.md) f
 | [0008](0008-workflow-dependencies-are-locked-in-actions-lock.md) | Workflow dependencies are locked in `actions.lock`, beside the SHA pins | Accepted | `actions.lock`, `gh actions-lock`, `--no-narrow`, `lock-local-deps`, SHA pins |
 | [0012](0012-no-invocation-logs-on-either-worker.md) | No persisted invocation logs on either Worker | Proposed | `invocation_logs = false`, traces off, OAuth codes, client IP, user agent, application logs |
 | [0013](0013-admin-sign-in-is-an-oauth-server-with-an-allow-list.md) | Admin sign-in: one Worker as OAuth server, upstream GitHub and Microsoft, allow-list as a Worker secret, hashed API tokens | Proposed | `OAuthProvider`, DCR, CIMD, GitHub, Microsoft `tid`/`oid`, allow-list secret, `tokenExchangeCallback`, `slt_` tokens, SHA-256 |
+| [0015](0015-outbound-opengraph-fetching-policy.md) | Outbound OpenGraph fetching policy | Proposed | SSRF, `global_fetch_strictly_public`, manual redirects, `HTMLRewriter`, 256 KiB, 5 s, embedded IPv4, DNS residual |
 
 ---
 

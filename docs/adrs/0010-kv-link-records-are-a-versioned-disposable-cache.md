@@ -88,6 +88,7 @@ Risks & Mitigations:
 
 - A migration or a writer change ships in the same release as the reader change it depends on → redirects fail on KV misses until both Workers are deployed; the two rules above make the sequence span releases, and issue #4 follows them for the first migrations.
 - A writer stores a non-normalized destination → the record is unservable and logged by link id; the admin Worker (issue #4) and the importer (issue #5) normalize before writing.
+- The redirect Worker's read-through write-back can race an admin edit or delete and put the old record back → mitigated by the admin Worker's delayed reconcile, ADR [0014](0014-admin-writes-go-through-services-with-kv-write-through-and-reconcile.md).
 
 Follow-Up Actions:
 
