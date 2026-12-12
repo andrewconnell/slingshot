@@ -120,9 +120,21 @@ const DIMENSIONS = [
 ] as const;
 
 /**
+ * The first 200 UTF-16 code units, never splitting a surrogate pair,
+ * trimmed again so a cut that ends in spaces is what the endpoint
+ * stores (it trims before it checks for duplicates).
+ */
+function cutValue(value: string): string {
+  if (value.length <= MAX_VALUE) return value;
+  const last = value.charCodeAt(MAX_VALUE - 1);
+  const end = last >= 0xd800 && last <= 0xdbff ? MAX_VALUE - 1 : MAX_VALUE;
+  return value.slice(0, end).trimEnd();
+}
+
+/**
  * The item's property named like its list, else its first other
- * string property; trimmed, and null unless the API would take it
- * (1 to 200 characters, no control characters).
+ * string property; trimmed and cut to 200 characters, and null when
+ * it is empty or holds a control character.
  */
 function valueOf(item: Obj, list: string): string | null {
   const own = item[list];
@@ -132,9 +144,7 @@ function valueOf(item: Obj, list: string): string | null {
       : Object.values(item).find((v) => typeof v === 'string');
   if (typeof raw !== 'string') return null;
   const value = raw.trim();
-  return value === '' || value.length > MAX_VALUE || CONTROL.test(value)
-    ? null
-    : value;
+  return value === '' || CONTROL.test(value) ? null : cutValue(value);
 }
 
 /** Most clicks first, then by dimension, then by value. */
@@ -147,9 +157,10 @@ function byRank(a: BreakdownRow, b: BreakdownRow): number {
 /**
  * The whole-period breakdowns the history endpoint takes. An item
  * without a usable value or whose `score` is not a whole number is
- * skipped; repeated values are summed; rows without clicks are left
- * out. Past 2000 rows, the 2000 with the most clicks are kept and
- * `dropped` counts the rest, which stay in the archived stats file.
+ * skipped; values equal after the cut are summed; rows without
+ * clicks are left out. Past 2000 rows, the 2000 with the most clicks
+ * are kept and `dropped` counts the rest, which stay in the archived
+ * stats file.
  */
 export function readBreakdowns(stats: unknown): {
   rows: BreakdownRow[];

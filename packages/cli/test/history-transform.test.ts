@@ -198,13 +198,57 @@ describe('readBreakdowns', () => {
         { browser: '', name: 'Edge', score: 1 },
         { browser: 'Chr\u0000ome', score: 1 },
         { browser: 'Fire\nfox', score: 1 },
-        { browser: 'x'.repeat(201), score: 1 },
         { browser: 7, score: 1 },
         null,
         'Chrome',
       ],
     });
     expect(readBreakdowns(lists)).toEqual({ rows: [], dropped: 0 });
+  });
+
+  it('cuts a value to its first 200 characters', () => {
+    const long = 'a'.repeat(250);
+    expect(readBreakdowns(withLists({ os: [{ os: long, score: 3 }] })).rows).toEqual([
+      { dimension: 'os', value: 'a'.repeat(200), clicks: 3 },
+    ]);
+  });
+
+  it('sums long values that share their first 200 characters', () => {
+    const stem = 'r'.repeat(200);
+    const lists = withLists({
+      referer: [
+        { referer: `${stem}.one.example`, score: 2 },
+        { referer: `${stem}.two.example`, score: 5 },
+      ],
+    });
+    expect(readBreakdowns(lists).rows).toEqual([
+      { dimension: 'referrer_host', value: stem, clicks: 7 },
+    ]);
+  });
+
+  it('never splits a surrogate pair when it cuts', () => {
+    const value = `${'b'.repeat(199)}\u{1F600}tail`;
+    expect(readBreakdowns(withLists({ os: [{ os: value, score: 1 }] })).rows).toEqual([
+      { dimension: 'os', value: 'b'.repeat(199), clicks: 1 },
+    ]);
+  });
+
+  it('trims a cut that ends in spaces, as the endpoint would', () => {
+    const value = `${'c'.repeat(198)}  tail`;
+    const lists = withLists({
+      os: [
+        { os: value, score: 1 },
+        { os: 'c'.repeat(198), score: 2 },
+      ],
+    });
+    expect(readBreakdowns(lists).rows).toEqual([
+      { dimension: 'os', value: 'c'.repeat(198), clicks: 3 },
+    ]);
+  });
+
+  it('still drops a long value with a control character', () => {
+    const value = `${'d'.repeat(250)}\u0007`;
+    expect(readBreakdowns(withLists({ os: [{ os: value, score: 1 }] })).rows).toEqual([]);
   });
 
   it('trims a value and keeps one of exactly 200 characters', () => {

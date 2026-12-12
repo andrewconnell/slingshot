@@ -37,12 +37,15 @@ export interface ProbeResult {
   reason: string | null;
 }
 
+type HistoryMode = 'full' | 'breakdowns-only';
+
 interface DoneEntry {
   linkId: string;
   days: number;
   clicks: number;
   breakdowns: number;
   at: string;
+  mode: HistoryMode;
 }
 
 interface Checkpoint {
@@ -213,6 +216,7 @@ export async function importHistory(
   const host = parseHostnameArg(values.domain);
   const intervalMs = readInterval(values['interval-ms']);
   const breakdownsOnly = values['breakdowns-only'] === true;
+  const mode: HistoryMode = breakdownsOnly ? 'breakdowns-only' : 'full';
   const archive = new Archive(archiveDir(deps, values['archive-dir']));
   if (!breakdownsOnly) {
     const probe = await archive.readJson([PROBE_FILE]);
@@ -258,8 +262,14 @@ export async function importHistory(
     const previous = Object.hasOwn(checkpoint.done, shortioId)
       ? checkpoint.done[shortioId]
       : undefined;
-    // a link imported again since has a new id and needs its history
-    if (isObj(previous) && previous.linkId === link.id) {
+    // a link imported again since has a new id and needs its history;
+    // a full run redoes a breakdowns-only entry (the PUT replaces it),
+    // and an entry without a mode, from an older checkpoint, was full
+    if (
+      isObj(previous) &&
+      previous.linkId === link.id &&
+      (breakdownsOnly || previous.mode !== 'breakdowns-only')
+    ) {
       report.skippedDone += 1;
       continue;
     }
@@ -290,6 +300,7 @@ export async function importHistory(
         clicks: result.clicks,
         breakdowns: result.breakdowns,
         at: deps.now().toISOString(),
+        mode,
       };
       checkpoint.done[shortioId] = entry;
       await archive.writeJson(checkpointParts, checkpoint);

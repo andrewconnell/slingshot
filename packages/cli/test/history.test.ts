@@ -276,7 +276,14 @@ describe('import-history', () => {
       Object.fromEntries(
         [1, 2, 3].map((n) => [
           `lnk_${n}`,
-          { linkId: `id-${n}`, days: 2, clicks: 7, breakdowns: 6, at: '2026-12-12T00:00:00.000Z' },
+          {
+            linkId: `id-${n}`,
+            days: 2,
+            clicks: 7,
+            breakdowns: 6,
+            at: '2026-12-12T00:00:00.000Z',
+            mode: 'full',
+          },
         ]),
       ),
     );
@@ -376,6 +383,52 @@ describe('import-history', () => {
       [1, 2, 3].map((n) => ({ shortioId: `lnk_${n}`, totalClicks: 7, seriesClicks: null })),
     );
     expect(deps.stdout[0]).toBe('[1/3] s1: 0 days, 0 clicks');
+  });
+
+  it('imports the daily series in a full run after a breakdowns-only run', async () => {
+    const first = setup();
+    expect(await importHistory(['--domain', 'aconn.me', '--breakdowns-only'], first.deps)).toBe(0);
+    expect(
+      Object.values(readArchive(first.deps, 'aconn.me', 'history-checkpoint.json').done).map(
+        (entry: Json) => entry.mode,
+      ),
+    ).toEqual(['breakdowns-only', 'breakdowns-only', 'breakdowns-only']);
+
+    const again = testDeps({ env });
+    again.cwd = first.deps.cwd;
+    const second = setup({ probe: PROBE_OK, deps: again });
+    expect(await importHistory(['--domain', 'aconn.me'], second.deps)).toBe(0);
+    const sent = puts(second.calls);
+    expect(sent.map((p) => p.url)).toEqual(
+      [1, 2, 3].map((n) => `${API}/api/links/id-${n}/history`),
+    );
+    for (const { body } of sent) {
+      expect(body.daily).toEqual([
+        { date: '2024-01-01', clicks: 2 },
+        { date: '2024-01-03', clicks: 5 },
+      ]);
+    }
+    const done = readArchive(again, 'aconn.me', 'history-checkpoint.json').done;
+    expect(Object.values(done).map((entry: Json) => entry.mode)).toEqual(['full', 'full', 'full']);
+    expect(readArchive(again, 'aconn.me', 'history-report.json').skippedDone).toBe(0);
+  });
+
+  it('skips entries of either mode in a breakdowns-only run', async () => {
+    const { deps, calls } = setup();
+    const entry = { days: 2, clicks: 7, breakdowns: 6, at: '2026-12-11T00:00:00.000Z' };
+    writeArchive(deps, ['aconn.me', 'history-checkpoint.json'], {
+      version: 1,
+      domain: 'aconn.me',
+      done: {
+        lnk_1: { ...entry, linkId: 'id-1', mode: 'full' },
+        lnk_2: { ...entry, linkId: 'id-2', mode: 'breakdowns-only' },
+        // an older checkpoint: no mode counts as full
+        lnk_3: { ...entry, linkId: 'id-3' },
+      },
+    });
+    expect(await importHistory(['--domain', 'aconn.me', '--breakdowns-only'], deps)).toBe(0);
+    expect(statsCalls(calls)).toHaveLength(0);
+    expect(readArchive(deps, 'aconn.me', 'history-report.json').skippedDone).toBe(3);
   });
 
   it('fails a link without a daily series and goes on', async () => {
@@ -528,7 +581,7 @@ describe('import-history', () => {
     expect(statsCalls(calls)).toHaveLength(0);
   });
 
-  it('imports again a link whose checkpoint names another Slingshot link', async () => {
+  it('imports again a link whose checkpoint names another Slingshot link; no mode counts as full', async () => {
     const { deps, calls } = setup({ probe: PROBE_OK });
     writeArchive(deps, ['aconn.me', 'history-checkpoint.json'], {
       version: 1,
