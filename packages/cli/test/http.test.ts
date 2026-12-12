@@ -470,3 +470,65 @@ describe('fetchJson', () => {
     expect(waits).toBe(2);
   });
 });
+
+describe('a policy that retries rate limits only', () => {
+  const only429 = { maxAttempts: 6, retryOn403: false, retryServer: false };
+  const post = (deps: ReturnType<typeof testDeps>) =>
+    fetchJson(deps, url, { method: 'POST' }, only429);
+
+  it('retries a 429 with the usual delays', async () => {
+    const { fetch, calls } = fakeFetch({
+      [`POST ${url}`]: [
+        jsonReply(429, {}, { 'retry-after': '3' }),
+        jsonReply(200, { ok: true }),
+      ],
+    });
+    const deps = testDeps({ fetch });
+    expect((await post(deps)).body).toEqual({ ok: true });
+    expect(calls).toHaveLength(2);
+    expect(deps.sleeps).toEqual([3000]);
+  });
+
+  it('gives up on 429 after six attempts', async () => {
+    const { fetch, calls } = fakeFetch({ [`POST ${url}`]: jsonReply(429, {}) });
+    const error = await post(testDeps({ fetch })).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(RateLimitedError);
+    expect((error as RateLimitedError).attempts).toBe(6);
+    expect(calls).toHaveLength(6);
+  });
+
+  it('does not retry a 5xx', async () => {
+    const { fetch, calls } = fakeFetch({
+      [`POST ${url}`]: jsonReply(503, { success: false }),
+    });
+    const { res, body } = await post(testDeps({ fetch }));
+    expect(res.status).toBe(503);
+    expect(body).toEqual({ success: false });
+    expect(calls).toHaveLength(1);
+  });
+
+  it('does not retry a network failure', async () => {
+    let calls = 0;
+    const deps = testDeps({
+      fetch: () => {
+        calls += 1;
+        return Promise.reject(new TypeError('fetch failed'));
+      },
+    });
+    await expect(post(deps)).rejects.toThrow('could not reach api.short.io');
+    expect(calls).toBe(1);
+  });
+
+  it('does not retry a body that fails on the network', async () => {
+    const { fetch, calls } = fakeFetch({
+      [`POST ${url}`]: brokenBodyReply(200, new TypeError('terminated')),
+    });
+    await expect(post(testDeps({ fetch }))).rejects.toThrow(
+      'could not reach api.short.io',
+    );
+    expect(calls).toHaveLength(1);
+  });
+});

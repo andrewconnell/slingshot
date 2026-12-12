@@ -37,6 +37,12 @@ export class RateLimitedError extends Error {
 export interface RetryPolicy {
   maxAttempts: number;
   retryOn403: boolean;
+  /**
+   * Retry 5xx answers and network failures. Defaults to true; false
+   * for a request that must not repeat after a lost response, which
+   * then retries a 429 only (Cloudflare did not process those).
+   */
+  retryServer?: boolean;
 }
 
 function retryAfterMs(value: string, now: Date): number | null {
@@ -139,6 +145,7 @@ async function exchange(
   readBody: boolean,
 ): Promise<{ res: Response; body: unknown }> {
   const host = hostOf(url);
+  const again = policy.retryServer !== false;
   let failure: 'network' | number = 'network';
   let cause: unknown;
   let lastBody: unknown;
@@ -151,6 +158,9 @@ async function exchange(
         signal: init.signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
     } catch (error) {
+      if (!again) {
+        throw new HttpError(0, `could not reach ${host}`, null, { cause: error });
+      }
       cause = error;
     }
     let delay = 0;
@@ -160,12 +170,16 @@ async function exchange(
     } else {
       const limited =
         res.status === 429 || (res.status === 403 && policy.retryOn403);
-      if (!limited && !SERVER_STATUSES.has(res.status)) {
+      if (!limited && !(again && SERVER_STATUSES.has(res.status))) {
         if (!readBody) return { res, body: undefined };
         try {
           return { res, body: await parseBody(res, host) };
         } catch (error) {
-          if (isNetworkError(error)) {
+          if (isNetworkError(error) && !again) {
+            throw new HttpError(0, `could not reach ${host}`, null, {
+              cause: error,
+            });
+          } else if (isNetworkError(error)) {
             cause = error;
             failure = 'network';
             delay = retryDelayMs('server', attempt, null, deps.now());

@@ -8,8 +8,13 @@ export const REDIRECT_WORKER = 'slingshot-redirect';
 
 const RETRY: RetryPolicy = { maxAttempts: 3, retryOn403: false };
 // A record create whose response was lost would fail as a duplicate on
-// a retry, so a POST is sent once.
-const ONCE: RetryPolicy = { maxAttempts: 1, retryOn403: false };
+// a retry, so a POST retries only a 429, which Cloudflare did not
+// process. Six attempts, like short.io, because a restore must land.
+const RESTORE: RetryPolicy = {
+  maxAttempts: 6,
+  retryOn403: false,
+  retryServer: false,
+};
 
 const UNEXPECTED_ANSWER = 'Cloudflare sent an answer in an unexpected shape.';
 
@@ -42,6 +47,9 @@ export interface NewDnsRecord {
   content: string;
   ttl: number;
   proxied: boolean;
+  comment?: string;
+  tags?: string[];
+  settings?: Record<string, unknown>;
 }
 
 export class CloudflareClient {
@@ -77,7 +85,7 @@ export class CloudflareClient {
     path: string,
     body?: unknown,
     policy: RetryPolicy = RETRY,
-  ): Promise<unknown[] | Record<string, unknown>> {
+  ): Promise<{ result: unknown[] | Record<string, unknown>; total: unknown }> {
     const headers: Record<string, string> = {
       authorization: `Bearer ${this.token}`,
       accept: 'application/json',
@@ -109,13 +117,21 @@ export class CloudflareClient {
     if (typeof result !== 'object' || result === null) {
       throw new CloudflareError(UNEXPECTED_ANSWER);
     }
-    return result as unknown[] | Record<string, unknown>;
+    return {
+      result: result as unknown[] | Record<string, unknown>,
+      total: isObj(envelope.result_info) ? envelope.result_info.total_count : undefined,
+    };
   }
 
   private async list(path: string): Promise<Record<string, unknown>[]> {
-    const result = await this.call('GET', path);
+    const { result, total } = await this.call('GET', path);
     if (!Array.isArray(result) || !result.every(isObj)) {
       throw new CloudflareError(UNEXPECTED_ANSWER);
+    }
+    if (typeof total === 'number' && total > result.length) {
+      throw new CloudflareError(
+        `Cloudflare listed ${result.length} of ${total} results. Refusing to act on a partial list.`,
+      );
     }
     return result;
   }
@@ -130,14 +146,22 @@ export class CloudflareClient {
     const labels = hostname.split('.');
     for (let i = 0; i <= labels.length - 2; i += 1) {
       const candidate = labels.slice(i).join('.');
-      const [zone] = await this.list(
+      const entries = await this.list(
         `/zones?name=${encodeURIComponent(candidate)}&account.id=${encodeURIComponent(this.accountId)}`,
       );
-      if (zone === undefined) continue;
-      if (typeof zone.id !== 'string' || typeof zone.name !== 'string') {
-        throw new CloudflareError(UNEXPECTED_ANSWER);
+      for (const zone of entries) {
+        if (typeof zone.id !== 'string' || typeof zone.name !== 'string') {
+          throw new CloudflareError(UNEXPECTED_ANSWER);
+        }
+        // the query asked for this name in this account; check the answer
+        const account = isObj(zone.account) ? zone.account.id : undefined;
+        if (
+          zone.name === candidate &&
+          (typeof account !== 'string' || account === this.accountId)
+        ) {
+          return { id: zone.id, name: zone.name };
+        }
       }
-      return { id: zone.id, name: zone.name };
     }
     return null;
   }
@@ -146,7 +170,7 @@ export class CloudflareClient {
     const entries = await this.list(
       `/accounts/${encodeURIComponent(this.accountId)}/workers/domains?hostname=${encodeURIComponent(hostname)}`,
     );
-    return entries.map((entry) => {
+    const domains = entries.map((entry) => {
       if (
         typeof entry.id !== 'string' ||
         typeof entry.hostname !== 'string' ||
@@ -156,13 +180,14 @@ export class CloudflareClient {
       }
       return { id: entry.id, hostname: entry.hostname, service: entry.service };
     });
+    return domains.filter((d) => d.hostname === hostname);
   }
 
   async listDnsRecords(zoneId: string, name: string): Promise<DnsRecord[]> {
     const entries = await this.list(
       `/zones/${encodeURIComponent(zoneId)}/dns_records?name=${encodeURIComponent(name)}&per_page=100`,
     );
-    return entries.map((entry) => {
+    const records = entries.map((entry) => {
       if (
         typeof entry.id !== 'string' ||
         typeof entry.type !== 'string' ||
@@ -182,6 +207,7 @@ export class CloudflareClient {
         raw: entry,
       };
     });
+    return records.filter((r) => r.name === name);
   }
 
   async deleteDnsRecord(zoneId: string, id: string): Promise<void> {
@@ -196,7 +222,7 @@ export class CloudflareClient {
       'POST',
       `/zones/${encodeURIComponent(zoneId)}/dns_records`,
       record,
-      ONCE,
+      RESTORE,
     );
   }
 
@@ -205,7 +231,7 @@ export class CloudflareClient {
     zoneId: string;
     zoneName: string;
   }): Promise<{ id: string }> {
-    const result = await this.call(
+    const { result } = await this.call(
       'PUT',
       `/accounts/${encodeURIComponent(this.accountId)}/workers/domains`,
       {

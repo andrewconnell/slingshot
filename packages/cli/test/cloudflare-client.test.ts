@@ -57,6 +57,111 @@ describe('CloudflareClient.findZone', () => {
   });
 });
 
+describe('CloudflareClient trusts only what it asked for', () => {
+  it('skips a zone with another name or another account', async () => {
+    const { cf } = client({
+      [zones('aconn.me')]: ok([
+        { id: 'zx', name: 'other.test' },
+        { id: 'zy', name: 'aconn.me', account: { id: 'someone-else' } },
+        { id: 'z1', name: 'aconn.me', account: { id: 'acc123' } },
+      ]),
+    });
+    expect(await cf.findZone('aconn.me')).toEqual({ id: 'z1', name: 'aconn.me' });
+  });
+
+  it('walks on when no zone entry matches', async () => {
+    const { cf, calls } = client({
+      [zones('a.aconn.me')]: ok([{ id: 'zx', name: 'other.test' }]),
+      [zones('aconn.me')]: ok([{ id: 'z1', name: 'aconn.me' }]),
+    });
+    expect((await cf.findZone('a.aconn.me'))?.id).toBe('z1');
+    expect(calls).toHaveLength(2);
+  });
+
+  it('keeps only Worker domains for the hostname', async () => {
+    const { cf } = client({
+      [`GET ${CLOUDFLARE_API}/accounts/acc123/workers/domains?hostname=aconn.me`]:
+        ok([
+          { id: 'd0', hostname: 'other.test', service: 'slingshot-redirect' },
+          { id: 'd1', hostname: 'aconn.me', service: 'other-worker' },
+        ]),
+    });
+    expect((await cf.listWorkerDomains('aconn.me')).map((d) => d.id)).toEqual(['d1']);
+  });
+
+  it('keeps only DNS records with the name asked for', async () => {
+    const rec = (id: string, name: string) => ({
+      id, type: 'A', name, content: '192.0.2.1', ttl: 1, proxied: false,
+    });
+    const { cf } = client({
+      [`GET ${CLOUDFLARE_API}/zones/z1/dns_records?name=aconn.me&per_page=100`]:
+        ok([rec('r1', 'aconn.me'), rec('r2', 'www.aconn.me')]),
+    });
+    expect((await cf.listDnsRecords('z1', 'aconn.me')).map((r) => r.id)).toEqual(['r1']);
+  });
+
+  it('refuses a partial list', async () => {
+    const { cf } = client({
+      [`GET ${CLOUDFLARE_API}/zones/z1/dns_records?name=aconn.me&per_page=100`]:
+        jsonReply(200, {
+          success: true,
+          result: [{ id: 'r1', type: 'A', name: 'aconn.me', content: 'x', ttl: 1 }],
+          result_info: { total_count: 101 },
+        }),
+    });
+    await expect(cf.listDnsRecords('z1', 'aconn.me')).rejects.toThrow(
+      'Cloudflare listed 1 of 101 results. Refusing to act on a partial list.',
+    );
+  });
+
+  it('accepts a list whose total matches', async () => {
+    const { cf } = client({
+      [zones('aconn.me')]: jsonReply(200, {
+        success: true,
+        result: [{ id: 'z1', name: 'aconn.me' }],
+        result_info: { total_count: 1 },
+      }),
+    });
+    expect((await cf.findZone('aconn.me'))?.id).toBe('z1');
+  });
+});
+
+describe('CloudflareClient record restore', () => {
+  const rec = { type: 'A', name: 'h.test', content: '192.0.2.1', ttl: 1, proxied: true };
+  const route = `POST ${CLOUDFLARE_API}/zones/z1/dns_records`;
+
+  it('retries a 429 up to six attempts and nothing else', async () => {
+    const limited = jsonReply(429, { success: false, errors: [] });
+    const first = client({ [route]: limited });
+    await expect(first.cf.createDnsRecord('z1', rec)).rejects.toThrow(
+      /kept answering 429 after 6 attempts/,
+    );
+    expect(first.calls).toHaveLength(6);
+
+    const busy = client({ [route]: jsonReply(503, { success: false, errors: [] }) });
+    await expect(busy.cf.createDnsRecord('z1', rec)).rejects.toThrow(
+      'Cloudflare answered 503.',
+    );
+    expect(busy.calls).toHaveLength(1);
+  });
+
+  it('sends comment, tags and settings when given', async () => {
+    const { cf, calls } = client({ [route]: ok({ id: 'r' }) });
+    await cf.createDnsRecord('z1', {
+      ...rec,
+      comment: 'kept',
+      tags: ['t:1'],
+      settings: { flatten_cname: false },
+    });
+    expect(JSON.parse(calls[0]?.body ?? 'null')).toEqual({
+      ...rec,
+      comment: 'kept',
+      tags: ['t:1'],
+      settings: { flatten_cname: false },
+    });
+  });
+});
+
 describe('CloudflareClient reads', () => {
   it('lists Worker domains for a hostname', async () => {
     const { cf } = client({
