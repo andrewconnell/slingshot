@@ -26,6 +26,7 @@ const RESOURCE_OPERATIONS: Record<string, Record<string, string>> = {
   '/api/tags/{name}': { delete: 'deleteTag' },
   '/api/links': { get: 'searchLinks', post: 'createLink' },
   '/api/links/{id}': { get: 'getLink', patch: 'updateLink', delete: 'deleteLink' },
+  '/api/links/{id}/history': { put: 'importLinkHistory' },
 };
 
 // #3's paths, left as they are
@@ -85,7 +86,7 @@ describe('OpenAPI resources', () => {
         expect(Object.keys(op.responses), label).toEqual(
           expect.arrayContaining(['400', '401']),
         );
-        if (method === 'post' || method === 'patch') {
+        if (method === 'post' || method === 'patch' || method === 'put') {
           expect(op.requestBody?.required, label).toBe(true);
           expect(Object.keys(op.requestBody!.content), label).toEqual(['application/json']);
         }
@@ -96,7 +97,7 @@ describe('OpenAPI resources', () => {
   it('names the resource schemas', async () => {
     const doc = await served();
     expect(Object.keys(doc.components.schemas)).toEqual(
-      expect.arrayContaining(['Domain', 'Template', 'Tag', 'Link', 'Utm']),
+      expect.arrayContaining(['Domain', 'Template', 'Tag', 'Link', 'Utm', 'HistoryImport']),
     );
   });
 });
@@ -104,10 +105,10 @@ describe('OpenAPI resources', () => {
 describe('authorization on every route', () => {
   it('answers 401 on every operation without a token or with an unknown one', async () => {
     const ops = operations(await served());
-    expect(ops).toHaveLength(21);
+    expect(ops).toHaveLength(22);
     for (const { method, path, url } of ops) {
       const label = `${method} ${path}`;
-      const write = method === 'post' || method === 'patch';
+      const write = method === 'post' || method === 'patch' || method === 'put';
       const init = (authorization?: string): RequestInit => {
         const headers: Record<string, string> = {};
         if (authorization !== undefined) {

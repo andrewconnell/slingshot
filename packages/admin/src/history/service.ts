@@ -1,0 +1,132 @@
+import { z } from '@hono/zod-openapi';
+import { findAccountLink, linkNotFound } from '../links/read';
+import type { ServiceContext } from '../service/context';
+import { rethrowAs } from '../service/d1-errors';
+import { ApiFailure } from '../service/errors';
+
+// The click_breakdown.dimension CHECK values.
+export const BREAKDOWN_DIMENSIONS = [
+  'country',
+  'referrer_host',
+  'browser',
+  'os',
+  'device_class',
+] as const;
+
+const Day = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .refine(
+    // an impossible month makes an invalid Date, which cannot be printed
+    (v) =>
+      !Number.isNaN(Date.parse(v + 'T00:00:00.000Z')) &&
+      new Date(v + 'T00:00:00.000Z').toISOString().slice(0, 10) === v,
+    'must be a real date such as 2024-01-31',
+  );
+
+const Count = z.number().int().min(0).max(2147483647);
+
+export const HistoryBody = z
+  .strictObject({
+    source: z.literal('shortio'),
+    daily: z.array(z.strictObject({ date: Day, clicks: Count })).max(10000),
+    breakdowns: z
+      .array(
+        z.strictObject({
+          dimension: z.enum(BREAKDOWN_DIMENSIONS),
+          value: z.string().trim().min(1).max(200),
+          clicks: Count,
+        }),
+      )
+      .max(2000),
+  })
+  .superRefine((body, refinement) => {
+    if (new Set(body.daily.map((d) => d.date)).size !== body.daily.length) {
+      refinement.addIssue({ code: 'custom', message: 'Each date may appear once.' });
+    }
+    const pairs = body.breakdowns.map((b) => `${b.dimension}\u0000${b.value}`);
+    if (new Set(pairs).size !== pairs.length) {
+      refinement.addIssue({
+        code: 'custom',
+        message: 'Each dimension and value may appear once.',
+      });
+    }
+  });
+
+export type HistoryInput = z.infer<typeof HistoryBody>;
+
+export const HistoryResultSchema = z
+  .object({
+    linkId: z.string(),
+    days: z.number().int(),
+    clicks: z.number().int(),
+    breakdowns: z.number().int(),
+  })
+  .openapi('HistoryImport');
+
+export type HistoryResult = z.infer<typeof HistoryResultSchema>;
+
+// Replaces a link's short.io click history: the daily counts and the
+// whole-period breakdowns, in one batch. Edge rows are never touched.
+// This module is the only writer of source = 'shortio' rows in
+// click_daily and click_breakdown.
+export async function importLinkHistory(
+  ctx: ServiceContext,
+  linkId: string,
+  input: HistoryInput,
+): Promise<HistoryResult> {
+  const row = await findAccountLink(ctx, linkId);
+  if (row === null) {
+    throw linkNotFound();
+  }
+  if (row.source !== 'shortio-import') {
+    throw new ApiFailure(
+      409,
+      'not_imported',
+      'Only links imported from short.io take short.io history.',
+    );
+  }
+  const db = ctx.env.DB;
+  const daily = JSON.stringify(input.daily);
+  const breakdowns = JSON.stringify(input.breakdowns);
+  try {
+    await db.batch([
+      db
+        .prepare("DELETE FROM click_daily WHERE link_id = ?1 AND source = 'shortio'")
+        .bind(linkId),
+      db
+        .prepare(
+          `INSERT INTO click_daily (link_id, date, source, clicks)
+           SELECT ?1, json_extract(value, '$.date'), 'shortio',
+                  json_extract(value, '$.clicks')
+           FROM json_each(?2)`,
+        )
+        .bind(linkId, daily),
+      db
+        .prepare(
+          `DELETE FROM click_breakdown
+           WHERE link_id = ?1 AND period = 'all' AND source = 'shortio'`,
+        )
+        .bind(linkId),
+      db
+        .prepare(
+          `INSERT INTO click_breakdown
+             (link_id, period, dimension, value, source, clicks)
+           SELECT ?1, 'all', json_extract(value, '$.dimension'),
+                  json_extract(value, '$.value'), 'shortio',
+                  json_extract(value, '$.clicks')
+           FROM json_each(?2)`,
+        )
+        .bind(linkId, breakdowns),
+    ]);
+  } catch (err) {
+    // the link was deleted after the lookup; D1 rolled the batch back
+    rethrowAs(err, [{ kind: 'FOREIGN KEY', failure: linkNotFound }]);
+  }
+  return {
+    linkId,
+    days: input.daily.length,
+    clicks: input.daily.reduce((sum, d) => sum + d.clicks, 0),
+    breakdowns: input.breakdowns.length,
+  };
+}
