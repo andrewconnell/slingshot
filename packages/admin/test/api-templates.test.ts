@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
-import { findTemplateById } from '../src/templates/service';
+import { findTemplateById } from '../src/templates/lookup';
 import { callApi, createDomainViaApi, newAccount, racingDb } from './helpers/api';
 
 async function makeTemplate(
@@ -43,8 +43,10 @@ describe('create and read', () => {
     expect(res.body).toEqual(expected);
     const got = await callApi(token, 'GET', '/templates/social-linkedin');
     expect(got.status).toBe(200);
+    expect(got.headers.get('Cache-Control')).toBe('no-store');
     expect(got.body).toEqual(expected);
     const listed = await callApi(token, 'GET', `/templates?domain=${host}`);
+    expect(listed.headers.get('Cache-Control')).toBe('no-store');
     expect(listed.body.templates).toEqual([expected]);
     const excluded = await callApi(token, 'GET', `/templates?domain=${other}`);
     expect(excluded.body.templates).toEqual([]);
@@ -144,6 +146,7 @@ describe('update', () => {
       ogPassthrough: true,
     });
     expect(res.status).toBe(200);
+    expect(res.headers.get('Cache-Control')).toBe('no-store');
     expect(res.body).toMatchObject({
       utm: { source: 'linkedin', medium: null, campaign: 'launch', term: null, content: null },
       tags: ['c'],
@@ -237,6 +240,15 @@ describe('domain default template', () => {
     expect(unknown.status).toBe(400);
     expect(unknown.body.error.code).toBe('unknown_template');
 
+    const foreign = await newAccount();
+    const foreignHost = await createDomainViaApi(foreign.token);
+    await makeTemplate(foreign.token, foreignHost, 'foreign-template');
+    const crossAccount = await callApi(token, 'PATCH', `/domains/${host}`, {
+      defaultTemplate: 'foreign-template',
+    });
+    expect(crossAccount.status).toBe(400);
+    expect(crossAccount.body.error.code).toBe('unknown_template');
+
     const blocked = await callApi(token, 'DELETE', '/templates/social-linkedin');
     expect(blocked.status).toBe(409);
     expect(blocked.body.error.code).toBe('template_in_use');
@@ -247,6 +259,7 @@ describe('domain default template', () => {
     await callApi(token, 'PATCH', `/domains/${host}`, { defaultTemplate: null });
     const removed = await callApi(token, 'DELETE', '/templates/social-linkedin');
     expect(removed.status).toBe(204);
+    expect(removed.headers.get('Cache-Control')).toBe('no-store');
     expect((await callApi(token, 'GET', '/templates/social-linkedin')).status).toBe(404);
   });
 

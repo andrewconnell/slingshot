@@ -9,7 +9,7 @@ import {
   syncDomainKv,
 } from '../service/kv-sync';
 import { parseHostnameInput } from '../service/schemas';
-import { findTemplateByName } from '../templates/service';
+import { findTemplateByName } from '../templates/lookup';
 import type { Domain, Fallback } from './schemas';
 
 // A domain row with everything the API returns. default_template is
