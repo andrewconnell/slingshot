@@ -64,7 +64,7 @@ function botClass(ua: string): BotClass {
 }
 
 function browserOf(ua: string): string {
-  if (ua.includes('edg/')) return 'Edge';
+  if (hasAny(ua, ['edg/', 'edgios/', 'edga/'])) return 'Edge';
   if (ua.includes('opr/')) return 'Opera';
   if (ua.includes('samsungbrowser')) return 'Samsung Internet';
   if (ua.includes('chrome/') || ua.includes('crios/')) return 'Chrome';
@@ -76,7 +76,7 @@ function browserOf(ua: string): string {
 function osOf(ua: string): string {
   if (hasAny(ua, ['iphone', 'ipad', 'ipod'])) return 'iOS';
   if (ua.includes('android')) return 'Android';
-  if (ua.includes('cros')) return 'ChromeOS';
+  if (/\bcros\b/.test(ua)) return 'ChromeOS';
   if (ua.includes('windows')) return 'Windows';
   if (ua.includes('macintosh')) return 'macOS';
   if (ua.includes('linux')) return 'Linux';

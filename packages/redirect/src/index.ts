@@ -5,8 +5,13 @@ import {
   normalizeHostname,
   parsePath,
 } from '@andrewconnell/slingshot-core';
-import type { ClickOutcome, DomainRecord } from '@andrewconnell/slingshot-core';
+import type {
+  BotClass,
+  ClickOutcome,
+  DomainRecord,
+} from '@andrewconnell/slingshot-core';
 import { clickEvent, recordEvent } from './events';
+import { passthroughPage } from './html';
 import { mergeQuery, resolveLink } from './resolve';
 import {
   json,
@@ -75,6 +80,7 @@ async function link(
   host: string,
   slug: string,
   search: string,
+  bot: BotClass,
 ): Promise<Served> {
   const record = await getLink(env, ctx, host, slug);
   if (!record) return fallback(env, ctx, host);
@@ -89,11 +95,21 @@ async function link(
   if (resolution.kind === 'unavailable') {
     return fallback(env, ctx, host, record.id);
   }
+  const destination = mergeQuery(record.destination, record.utm, search);
+  // Only link-preview bots, never search crawlers or humans, and only
+  // when the link has a title to show.
+  if (bot === 'preview' && record.ogPassthrough && record.og?.title) {
+    return {
+      response: passthroughPage(destination, {
+        ...record.og,
+        title: record.og.title,
+      }),
+      linkId: record.id,
+      outcome: 'passthrough',
+    };
+  }
   return {
-    response: redirect(
-      mergeQuery(record.destination, record.utm, search),
-      record.status,
-    ),
+    response: redirect(destination, record.status),
     linkId: record.id,
     outcome: 'redirect',
   };
@@ -145,7 +161,14 @@ async function route(
         env,
         host,
         parsed.slug,
-        await link(env, ctx, host, parsed.slug, url.search),
+        await link(
+          env,
+          ctx,
+          host,
+          parsed.slug,
+          url.search,
+          classifyUserAgent(request.headers.get('user-agent')).bot,
+        ),
       );
     case 'invalid':
       return served(

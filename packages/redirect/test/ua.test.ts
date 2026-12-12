@@ -138,6 +138,24 @@ describe('classifyUserAgent humans', () => {
       'iOS',
       'mobile',
     ],
+    [
+      'Mozilla/4.0 (compatible; ms-office; MSOffice 16) Microsoft Office Word 2016 (Windows NT 10.0)',
+      'Other',
+      'Windows',
+      'desktop',
+    ],
+    [
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 EdgiOS/131.0.0.0 Mobile/15E148 Safari/605.1.15',
+      'Edge',
+      'iOS',
+      'mobile',
+    ],
+    [
+      'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36 EdgA/131.0.0.0',
+      'Edge',
+      'Android',
+      'mobile',
+    ],
     ['SomethingUnknown/1.0', 'Other', 'Other', 'unknown'],
   ])('%s', (ua, browser, os, device) => {
     expect(classifyUserAgent(ua)).toEqual({
