@@ -1,3 +1,155 @@
 # @andrewconnell/slingshot-cli
 
-The `slingshot` command: `short.io` link and history import, cutover verification, and CSV export and apply. It talks only to the Slingshot REST API. For now it prints usage and exits.
+The `slingshot` command moves shortlink domains from short.io to Slingshot without breaking a link: a read-only inventory, an idempotent link import, a resumable click history import, a status-and-`Location` cutover check, and the step that attaches a domain to the redirect Worker. The design is in ADRs [0016](../../docs/adrs/0016-short-io-migration-runs-through-an-archived-idempotent-cli.md), [0017](../../docs/adrs/0017-cutover-verification-through-a-redirect-verify-hostname.md) and [0018](../../docs/adrs/0018-cli-ships-as-an-esbuild-bundle-published-by-oidc-on-release.md).
+
+The CLI talks to the Slingshot REST API, short.io and the Cloudflare API, and to nothing else. It has no runtime dependencies: `dist/slingshot.mjs` is one esbuild bundle.
+
+## Install and run
+
+Node.js `>=22.18.0 <23` or `>=24.2.0`.
+
+```shell
+npm install -g @andrewconnell/slingshot-cli
+slingshot --version
+```
+
+From a clone of the repo:
+
+```shell
+npm run build -w packages/cli
+node packages/cli/dist/slingshot.mjs --version
+```
+
+## Commands
+
+Every command exits with a code from the [exit codes](#exit-codes) table. Files are written to the [archive](#archive).
+
+| Command | What it does | Writes to |
+| --- | --- | --- |
+| `whoami [--api-url <url>]` | Checks the API token and prints the account | nothing |
+| `inventory [--domain <host>]...` | Read-only. Lists slugs the routing rules would misread and short.io features Slingshot lacks. Exit `1` on any finding | the archive only |
+| `import-links --domain <host> [--og fetch\|skip] [--dry-run]` | Creates or updates Slingshot links, keyed by short.io id. A second run writes only what changed | Slingshot links, the archive |
+| `probe-history --link <idString>` | Fetches one link's short.io statistics and checks they hold a daily series | the archive only |
+| `import-history --domain <host> [--breakdowns-only] [--refresh] [--interval-ms <n>]` | Imports click history for imported links. Needs a passing probe, unless `--breakdowns-only`. Resumable | Slingshot history, the archive |
+| `verify --domain <host> --via <verify host>` | Before cutover: records short.io's answers and compares them with Slingshot's through the verify hostname | the archive only |
+| `verify --domain <host> --live` | After cutover: compares the live domain with the recorded answers | the archive only |
+| `domain attach <host> [--replace-records] [--dry-run] [--verification-host]` | Attaches a hostname to the `slingshot-redirect` Worker as a Custom Domain | Cloudflare, the archive |
+| `help`, `--version` | Usage and version | nothing |
+
+Options shared by most commands:
+
+| Option | Meaning |
+| --- | --- |
+| `--archive-dir <dir>` | The archive directory. Default `./slingshot-archive` |
+| `--api-url <origin>` | The admin origin, such as `https://links.example.com`. `https` only, `http` for `localhost` and `127.0.0.1`. Falls back to `SLINGSHOT_API_URL` |
+| `--interval-ms <n>` | Minimum gap between short.io statistics requests (`import-history`, default `1100`) or between verify probes (`verify`, default `100`) |
+| `--account-id <id>` | Cloudflare account id for `domain attach`. Falls back to `CLOUDFLARE_ACCOUNT_ID` |
+
+## Environment
+
+Secrets come only from the environment. There is no `--token` or `--api-key` flag, because a flag value lands in shell history and shows in `ps`. A missing secret exits `2`.
+
+| Variable | Used by | Notes |
+| --- | --- | --- |
+| `SLINGSHOT_API_URL` | every command that calls Slingshot | The admin origin. `--api-url` wins |
+| `SLINGSHOT_API_TOKEN` | every command that calls Slingshot | An API token (`slt_...`) from the admin Worker, see [`packages/admin/README.md`](../admin/README.md) |
+| `SHORT_IO_API_KEY` | `inventory`, `import-links`, `probe-history`, `import-history` | A short.io secret API key |
+| `CLOUDFLARE_API_TOKEN` | `domain attach` | The operator's own token, never the CI deploy token. Permissions: Account > Workers Scripts > Edit, Zone > Zone > Read, Zone > DNS > Edit, Zone > Workers Routes > Edit |
+| `CLOUDFLARE_ACCOUNT_ID` | `domain attach` | The account that owns the zone. `--account-id` wins |
+
+Set a secret without it reaching shell history:
+
+```shell
+read -rs SLINGSHOT_API_TOKEN && export SLINGSHOT_API_TOKEN
+read -rs SHORT_IO_API_KEY && export SHORT_IO_API_KEY
+read -rs CLOUDFLARE_API_TOKEN && export CLOUDFLARE_API_TOKEN
+```
+
+A password manager's environment injection works as well. The CLI never prints a token or API key.
+
+## Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | The command finished and found nothing to report |
+| `1` | The command ran and found problems: findings, mismatches, skipped or failed links, or a failed request |
+| `2` | Usage or configuration error: a bad flag, a missing secret, a bad hostname |
+| `3` | Stopped by rate limiting. Run the same command again later to resume |
+
+## Archive
+
+Everything the CLI keeps goes in one directory, `./slingshot-archive` by default. It is in `.gitignore`: never commit or share it. It holds short.io link objects as short.io sent them, which can include a protected link's `password` field and the owner's email. The CLI writes directories as `0700` and files as `0600`, atomically (a file appears whole or not at all). Keep the archive private.
+
+| File | Written by | Holds |
+| --- | --- | --- |
+| `shortio-domains.json` | `inventory` | short.io's domain list |
+| `inventory.json` | `inventory` | The findings report |
+| `history-probe.json`, `probe-stats-<idString>.json` | `probe-history` | The probe result and the raw statistics |
+| `<host>/shortio-links.json` | `inventory`, `import-links` | Raw short.io links, written before anything uses them |
+| `<host>/shortio-targeting.json` | `inventory` | Country and region rules per link |
+| `<host>/import-report.json` | `import-links` | Outcome per link, warnings, orphans |
+| `<host>/stats/<idString>.json` | `import-history` | Raw statistics per link, including data Slingshot does not keep |
+| `<host>/history-checkpoint.json` | `import-history` | Links done, written after each link |
+| `<host>/history-report.json` | `import-history` | Failures, total mismatches, rows and days cut |
+| `<host>/verify-expected.json` | `verify --via` | short.io's recorded answers. The previous one is kept as `verify-expected.previous.json` |
+| `<host>/verify-report-via.json`, `<host>/verify-report-live.json` | `verify` | One report per mode |
+| `<host>/dns-records-before-attach-<timestamp>.json` | `domain attach --replace-records` | The records deleted by one run |
+
+## Cutover runbook
+
+Run this once per domain, except the steps marked "once for all domains". Run `inventory` for every domain first.
+
+1. `slingshot whoami` confirms the API URL and token.
+1. `slingshot inventory` (all domains). It exits `1` when anything is reported. Stop and fix routing first: a slug Slingshot would misroute or a short.io feature it lacks does not migrate. Check the first real inventory for `unparsable-date`: an empty-string date from short.io counts as unparsable.
+1. Create the Slingshot domain:
+
+   ```shell
+   curl -X POST https://links.example.com/api/domains \
+     -H "Authorization: Bearer $SLINGSHOT_API_TOKEN" \
+     -H "Content-Type: application/json" \
+     -d '{"hostname":"b.example.test","rootDestination":"https://www.example.com","fallback":{"kind":"redirect","url":"https://www.example.com"}}'
+   ```
+
+1. `slingshot import-links --domain b.example.test`. Add `--dry-run` to preview. See [what the import skips](#what-the-import-skips).
+1. `slingshot probe-history --link <idString>` once, on a link with clicks. It checks that short.io returns a daily series. If it finds none, use `import-history --breakdowns-only`, which imports breakdowns and leaves daily series out.
+1. `slingshot import-history --domain b.example.test`. Exit `3` means short.io rate limited the run: run the same command again later. See [history](#history).
+1. Once for all domains: set the verify hostname.
+   1. Set the GitHub secret `CLOUDFLARE_WORKER_REDIRECT_VERIFY_HOSTNAME` to a hostname you control that is not a shortlink domain, for example `verify.example.test`: `gh secret set CLOUDFLARE_WORKER_REDIRECT_VERIFY_HOSTNAME`.
+   1. Run a redirect deploy on `main`: `gh workflow run deploy-slingshot-redirect.yml -f force=true`. The secret reaches the Worker only through a deploy.
+   1. `slingshot domain attach verify.example.test --verification-host`.
+1. `slingshot verify --domain b.example.test --via verify.example.test` until it reports no mismatch. Run `--via` only before DNS moves.
+1. Right before cutover, run `import-links` again, then `verify --via` once more. The second run refreshes `verify-expected.json` with the newest links. Optionally run `import-history --refresh` to top up counts.
+1. `slingshot domain attach b.example.test --replace-records`. This is the cutover. It saves the address records it deletes and restores them itself if the attach fails.
+1. `slingshot verify --domain b.example.test --live`. Its probes reach the redirect Worker and are recorded as bot events. Run `--live` only after DNS has moved: before that it compares short.io with itself and passes.
+1. After the first cutover only, check [ADR 0011](../../docs/adrs/0011-shortlink-hostnames-are-custom-domains-outside-wrangler-config.md)'s assumption: run a redirect deploy, then `slingshot domain attach b.example.test` must print `already attached` and `verify --live` must stay clean.
+1. After the last domain, delete the secret (`gh secret delete CLOUDFLARE_WORKER_REDIRECT_VERIFY_HOSTNAME`), run a redirect deploy, and delete the verify hostname's Custom Domain in the dashboard.
+
+> [!WARNING]
+> The verify hostname must never be a live shortlink domain: its visitors would get `404` for every slug. Verify requests can also write the real host's KV entry. Keep the secret unset outside cutovers.
+
+### What the import skips
+
+`import-links` skips a link and exits `1` when it has no slug, an invalid slug, a non-http destination, an unparsable date (`unparsable-date`), a password, or a special page. A skipped link is not on Slingshot and answers `404` after cutover unless you handle it by hand first. A skipped link that an earlier import created stays served by Slingshot, and the console says so.
+
+A link with a `redirectType` Slingshot does not support (`redirect-type-unsupported`) imports as `302` with a warning, and `inventory` flags it. Other features Slingshot lacks import as a plain redirect and show as warnings in `import-report.json`.
+
+### History
+
+- Never delete `<host>/history-checkpoint.json` after a full import. A later `--breakdowns-only` run would `PUT` empty daily series over links that have them.
+- `--refresh` imports finished links again: the top-up before cutover. An interrupted `--refresh` starts again from the first link.
+- A permanent `403` from short.io statistics on one link stops that domain at that link.
+- `--breakdowns-only --refresh` skips links that were imported with daily clicks.
+- Per-link totals that differ from the imported daily clicks, and rows or days cut at the API limits, are listed in `history-report.json`.
+
+### Verify
+
+- `verify --via` refuses once a live report exists, because after cutover the domain answers from Slingshot and a new recording would hold Slingshot's own answers. Delete `<host>/verify-report-live.json` to record again on purpose.
+- The compare is strict: status and the raw `Location`. A mismatch that differs only in query order or percent-encoding gets a hint and still counts.
+- `--live` reports a slug that has no recorded answer as `not recorded`. Check it by hand against short.io.
+
+### Rollback
+
+1. Delete the Custom Domain in the Cloudflare dashboard. The CLI has no detach command.
+1. Restore every record across all of the host's `dns-records-before-attach-*.json` snapshots since the last clean attach, deduplicated.
+
+Each `domain attach --replace-records` run writes a new `dns-records-before-attach-<timestamp>.json` and prints its path before it deletes anything, so a re-run never replaces records an earlier run saved. A rate limit during the attach restores the records and exits `3` with "nothing changed": run the same command again later.

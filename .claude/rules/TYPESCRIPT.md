@@ -17,9 +17,9 @@ Every file this repo maintains is TypeScript. Git may track no `.js`, `.mjs`, `.
 
 `redirect` and `admin` are Workers bundled by Wrangler, and `core` is a library they and the CLI import, so it ships as source and is bundled into them. None of the three emits JavaScript, so `tsc` only type-checks them: `tsc --noEmit` against `@cloudflare/workers-types`, with Vitest running in the Workers pool. Nothing is emitted to `dist/`.
 
-## The CLI package: `tsc` to `dist/`
+## The CLI package: an esbuild bundle in `dist/`
 
-`packages/cli` is published to npm, so it builds to `dist/` with `tsc -p tsconfig.build.json` (`rootDir: src`, `outDir: dist`). Its plain `tsconfig.json` stays `noEmit` and covers `src` and `test`.
+`packages/cli` is published to npm and bundled to `dist/slingshot.mjs` by esbuild (`packages/cli/build.mts`, run by `npm run build -w packages/cli` and by `prepack`), because `core` ships as TypeScript source and Node refuses to strip types under `node_modules`. The bundle inlines the `core` modules it imports. Its `tsconfig.json` stays `noEmit` with bundler resolution and covers `src` and `test`, so `tsc` only type-checks. The CLI imports `core` only through its subpath exports (`./slug`, `./path`, `./discovery`, `./verify`), because `core`'s index pulls in D1 code that needs Workers globals. The package has no runtime `dependencies`: `core` and `esbuild` are `devDependencies`. See ADR [0018](../../docs/adrs/0018-cli-ships-as-an-esbuild-bundle-published-by-oidc-on-release.md).
 
 ## Typing policy
 
