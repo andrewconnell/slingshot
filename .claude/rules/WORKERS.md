@@ -17,9 +17,17 @@ This repo is public. A `wrangler.*` file holds no account id, zone, route, hostn
 
 In a cron expression, write weekdays by name (`SUN`, `MON`), never by number. Cloudflare numbers weekdays differently from standard cron, so `0` is ambiguous; names read the same everywhere.
 
-## No persisted invocation logs on the admin Worker
+## No persisted invocation logs on either Worker
 
-The admin Worker's requests carry OAuth authorization codes and tokens in query strings, so it must not persist invocation logs (Workers Logs `invocation_logs` stays `false`; application logs and OpenTelemetry export are fine). Persisted invocation logs would store those URLs. Keep logging in code explicit and free of request URLs, query strings, and headers.
+Neither Worker may persist invocation logs (Workers Logs `invocation_logs` stays `false` in both `wrangler.toml` files; application logs and OpenTelemetry export are fine). The admin Worker's requests carry OAuth authorization codes and tokens in query strings, and the redirect Worker's carry the client IP and full user agent in headers, so persisted invocation logs would store them. Keep logging in code explicit and free of request URLs, query strings, and headers. See ADR [0012](../../docs/adrs/0012-no-invocation-logs-on-either-worker.md).
+
+## Generated binding types
+
+Each Worker package commits `worker-configuration.d.ts`. After any change to a binding or var in its `wrangler.toml`, regenerate it with `npm run types -w packages/<p>`. The package's `typecheck` script runs `types:check` first, so `npm run typecheck` and CI fail when the file is stale.
+
+## No routes in `wrangler.toml`
+
+The Workers declare no `route`, `routes` or `zone_name`, and keep `workers_dev = false`. Shortlink hostnames are attached as Workers Custom Domains by the CLI, and the deploy attaches none. See ADR [0011](../../docs/adrs/0011-shortlink-hostnames-are-custom-domains-outside-wrangler-config.md).
 
 ## Coverage
 
