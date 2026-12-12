@@ -54,8 +54,9 @@ OAUTH_GITHUB_CLIENT_ID = ""
 OAUTH_MICROSOFT_CLIENT_ID = ""
 
 # Uploaded by the deploy workflow with `--secrets-file`. The allow-list
-# is a secret because Wrangler prints plain-text vars in the deploy log,
-# truncated, where masking cannot hide them.
+# is a secret because Wrangler versions that print plain-text vars
+# truncate values of 40+ characters to 37 plus "...", which exact-value
+# masking cannot hide.
 [secrets]
 required = [
   "CLOUDFLARE_WORKER_ADMIN_ALLOWED_IDENTITIES",

@@ -21,6 +21,7 @@ on:
       - 'package.json'
       - 'package-lock.json'
       - 'tsconfig.base.json'
+      - 'scripts/fill-instance-ids.mts'
       - '.github/workflows/deploy-slingshot-redirect.yml'
       - '!**/*.md'
   workflow_dispatch:
@@ -97,4 +98,7 @@ jobs:
           # masks are a backstop in case one is ever moved back to a var
           [[ -n "$CLOUDFLARE_ACCOUNT_ID" ]] && echo "::add-mask::$CLOUDFLARE_ACCOUNT_ID"
           [[ -n "$CLOUDFLARE_WORKER_ADMIN_HOSTNAME" ]] && echo "::add-mask::$CLOUDFLARE_WORKER_ADMIN_HOSTNAME"
+          # wrangler versions that print plain-text vars cut values of 40+
+          # characters to 37 plus "...", so mask that prefix too
+          [[ ${#CLOUDFLARE_WORKER_ADMIN_HOSTNAME} -ge 40 ]] && echo "::add-mask::${CLOUDFLARE_WORKER_ADMIN_HOSTNAME:0:37}"
           npx wrangler deploy --var "CLOUDFLARE_WORKER_ADMIN_HOSTNAME:$CLOUDFLARE_WORKER_ADMIN_HOSTNAME"

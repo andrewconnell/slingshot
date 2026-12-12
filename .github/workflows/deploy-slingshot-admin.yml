@@ -124,11 +124,15 @@ jobs:
         run: |
           # jq reads the values from its environment, so they never
           # appear on a command line or in the runner's process list.
-          # The allow-list is a Worker secret because Wrangler prints
-          # plain-text vars in the log truncated to 37 characters plus
-          # "...", which GitHub's exact-value masking cannot hide.
+          # The allow-list is a Worker secret because Wrangler versions
+          # that print plain-text vars truncate values of 40+ characters
+          # to 37 plus "...", which exact-value masking cannot hide.
           umask 077
-          jq -n '{CLOUDFLARE_WORKER_ADMIN_ALLOWED_IDENTITIES: env.CLOUDFLARE_WORKER_ADMIN_ALLOWED_IDENTITIES, OAUTH_GITHUB_CLIENT_SECRET: env.OAUTH_GITHUB_CLIENT_SECRET, OAUTH_MICROSOFT_CLIENT_SECRET: env.OAUTH_MICROSOFT_CLIENT_SECRET}' > "$RUNNER_TEMP/admin-secret-values.json"
+          jq -n '{
+            CLOUDFLARE_WORKER_ADMIN_ALLOWED_IDENTITIES: env.CLOUDFLARE_WORKER_ADMIN_ALLOWED_IDENTITIES,
+            OAUTH_GITHUB_CLIENT_SECRET: env.OAUTH_GITHUB_CLIENT_SECRET,
+            OAUTH_MICROSOFT_CLIENT_SECRET: env.OAUTH_MICROSOFT_CLIENT_SECRET
+          }' > "$RUNNER_TEMP/admin-secret-values.json"
 
       - name: 🗄️  Apply D1 migrations
         if: steps.gate.outputs.deploy == 'true'
@@ -162,6 +166,9 @@ jobs:
           # masks are a backstop in case one is ever moved back to a var
           [[ -n "$CLOUDFLARE_ACCOUNT_ID" ]] && echo "::add-mask::$CLOUDFLARE_ACCOUNT_ID"
           [[ -n "$CLOUDFLARE_WORKER_ADMIN_HOSTNAME" ]] && echo "::add-mask::$CLOUDFLARE_WORKER_ADMIN_HOSTNAME"
+          # wrangler versions that print plain-text vars cut values of 40+
+          # characters to 37 plus "...", so mask that prefix too
+          [[ ${#CLOUDFLARE_WORKER_ADMIN_HOSTNAME} -ge 40 ]] && echo "::add-mask::${CLOUDFLARE_WORKER_ADMIN_HOSTNAME:0:37}"
           [[ -n "$OAUTH_GITHUB_CLIENT_ID" ]] && echo "::add-mask::$OAUTH_GITHUB_CLIENT_ID"
           [[ -n "$OAUTH_MICROSOFT_CLIENT_ID" ]] && echo "::add-mask::$OAUTH_MICROSOFT_CLIENT_ID"
           # no --domain: the operator attaches the hostname as a

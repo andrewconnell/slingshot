@@ -136,7 +136,7 @@ Deploy workflows are path-gated to their package and `core`, the root `package.j
 
 **Deploy something the gate is holding.** Merge the release PR. That is the intended path.
 
-**Force a deploy anyway.** `gh workflow run deploy-slingshot-redirect.yml -f force=true` (or `deploy-slingshot-admin.yml`). Dispatch respects the gate by default, and `force` is unavailable to automatic triggers.
+**Force a deploy anyway.** `gh workflow run deploy-slingshot-redirect.yml -f force=true` for the redirect Worker, and `gh workflow run deploy-slingshot-admin.yml -f force=true` for the admin Worker. Dispatch respects the gate by default, and `force` is unavailable to automatic triggers.
 
 **Bootstrap the admin Worker.** Follow `packages/admin/README.md` > "Deploy your instance".
 
