@@ -102,19 +102,19 @@ describe('consent page', () => {
 });
 
 describe('authorizeErrorResponse', () => {
-  it('redirects when the library says a redirect is safe', () => {
-    const res = authorizeErrorResponse(
-      new AuthorizationError('invalid_request', {
-        description: 'bad <x>',
-        redirectUri: 'https://c.example/cb',
-        state: 's',
-      }),
-    );
-    expect(res?.status).toBe(302);
-    const location = new URL(res?.headers.get('Location') ?? '');
-    expect(`${location.origin}${location.pathname}`).toBe('https://c.example/cb');
-    expect(location.searchParams.get('error')).toBe('invalid_request');
-    expect(location.searchParams.get('state')).toBe('s');
+  it('renders locally even when the library built a redirect', async () => {
+    const error = new AuthorizationError('invalid_request', {
+      description: 'bad <x>',
+      redirectUri: 'https://c.example/cb?<b>',
+      state: 's',
+    });
+    expect(error.redirectTo).toBeDefined();
+    const res = authorizeErrorResponse(error);
+    expect(res?.status).toBe(400);
+    expect(res?.headers.get('Location')).toBeNull();
+    const page = (await res?.text()) ?? '';
+    expect(page).toContain('bad &#60;x&#62;');
+    expect(page).not.toContain('c.example');
   });
 
   it('renders the escaped description locally without a redirect URI', async () => {

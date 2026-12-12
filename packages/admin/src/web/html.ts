@@ -49,18 +49,15 @@ ${bodyHtml}
   return new Response(html, { status, headers });
 }
 
-// The library's authorization errors, answered the way its docs say: a
-// redirect only when the library built one (the client and its redirect
-// URI are validated), otherwise a local page. Anything else is null and
-// the caller lets it become a 500.
+// The library's authorization errors, always as a local page. Its
+// `redirectTo` is never followed: registration is open, so a
+// registered redirect URI can be anyone's, and redirecting before the
+// person acts would make this host an open redirector (RFC 9700
+// 4.11.2). Only the explicit Deny and the provider's access_denied
+// redirect, in sign-in.ts. Anything else is null and the caller lets
+// it become a 500.
 export function authorizeErrorResponse(error: unknown, headers?: Headers): Response | null {
   if (error instanceof AuthorizationError) {
-    if (error.redirectTo !== undefined) {
-      const redirect = new Headers(headers);
-      redirect.set('Location', error.redirectTo);
-      redirect.set('Cache-Control', 'no-store');
-      return new Response(null, { status: 302, headers: redirect });
-    }
     return htmlPage(
       'Sign-in failed',
       `<p>${escapeHtml(error.description)} Start signing in again from your app.</p>`,

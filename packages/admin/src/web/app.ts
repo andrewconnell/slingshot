@@ -42,8 +42,8 @@ export function createWebApp(): Hono<WebEnv> {
   registerDiscoveryRoutes(app);
   app.notFound(() => apiError('not_found', 'Not found.', 404));
   // Hono passes only Error instances here. The library's authorization
-  // errors become a redirect or a 400 page; anything else is a 500 that
-  // logs only the error's name.
+  // errors become a local 400 page, never a redirect; anything else is
+  // a 500 that logs only the error's name.
   app.onError((err) => {
     const handled = authorizeErrorResponse(err);
     if (handled !== null) {

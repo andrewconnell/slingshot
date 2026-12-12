@@ -393,13 +393,41 @@ describe('authorization request errors', () => {
     expect(res.headers.get('Location')).toBeNull();
   });
 
-  it('redirects an unsupported response type to the registered redirect URI', async () => {
-    const { clientId } = await registerClient();
-    const res = await authorize({ client_id: clientId, response_type: 'token' });
-    expect(res.status).toBe(302);
-    const redirect = location(res);
-    expect(`${redirect.origin}${redirect.pathname}`).toBe('https://client.example/cb');
-    expect(redirect.searchParams.get('error')).toBe('unsupported_response_type');
+  // Open registration means anyone can register any redirect URI, so
+  // a registered URI is not a trusted one (RFC 9700 4.11.2). No error
+  // redirects before the person has acted on the consent page.
+  describe('never redirects to a registered but attacker-chosen URI', () => {
+    const ATTACKER_URI = 'https://evil.example/x';
+
+    async function registerAttacker(): Promise<string> {
+      const res = await exports.default.fetch(`${ORIGIN}/oauth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          redirect_uris: [ATTACKER_URI],
+          client_name: 'Attacker',
+          token_endpoint_auth_method: 'none',
+        }),
+      });
+      expect(res.status).toBe(201);
+      return ((await res.json()) as { client_id: string }).client_id;
+    }
+
+    it.each([
+      ['an unsupported response type', { response_type: 'token' }],
+      ['a missing PKCE challenge', { code_challenge: '', code_challenge_method: '' }],
+      ['an unknown resource', { resource: 'https://other.example' }],
+    ])('renders a local 400 for %s', async (_, params) => {
+      const clientId = await registerAttacker();
+      const res = await authorize({ client_id: clientId, redirect_uri: ATTACKER_URI, ...params });
+      expect(res.status).toBe(400);
+      expect(res.headers.get('Location')).toBeNull();
+      expect(res.headers.get('Content-Type')).toBe('text/html; charset=utf-8');
+      expect(res.headers.get('Content-Security-Policy')).toContain("default-src 'none'");
+      const page = await res.text();
+      expect(page).toContain('Start signing in again from your app.');
+      expect(page).not.toContain(ATTACKER_URI);
+    });
   });
 });
 
