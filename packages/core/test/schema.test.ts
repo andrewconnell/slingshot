@@ -115,8 +115,12 @@ describe('D1 schema', () => {
     const { results } = await env.DB.prepare(
       "SELECT name FROM sqlite_master WHERE type = 'table'",
     ).all<{ name: string }>();
-    const names = results.map((r) => r.name);
-    for (const table of TABLES) expect(names).toContain(table);
+    const names = results
+      .map((r) => r.name)
+      // bookkeeping tables, not part of the schema
+      .filter((n) => !n.startsWith('sqlite_') && n !== 'd1_migrations')
+      .sort();
+    expect(names).toEqual([...TABLES].sort());
   });
 
   describe('link', () => {
@@ -366,9 +370,27 @@ describe('D1 schema', () => {
       ).rejects.toThrow(/CHECK constraint failed/);
     });
 
-    it('rejects a date that is not YYYY-MM-DD', async () => {
+    it.each(['2026-12-1', '2026-00-10', '2026-13-01', '2026-12-00', '2026-12-32'])(
+      'rejects the date %s',
+      async (date) => {
+        await expect(
+          insertClickDaily(await seedLink(), date, 'edge').run(),
+        ).rejects.toThrow(/CHECK constraint failed/);
+      },
+    );
+
+    it.each(['2026-01-01', '2026-12-31'])('accepts the date %s', async (date) => {
+      await insertClickDaily(await seedLink(), date, 'edge').run();
+    });
+
+    it('rejects negative clicks', async () => {
       await expect(
-        insertClickDaily(await seedLink(), '2026-12-1', 'edge').run(),
+        env.DB.prepare(
+          `INSERT INTO click_daily (link_id, date, source, clicks)
+           VALUES (?, '2026-12-01', 'edge', -1)`,
+        )
+          .bind(await seedLink())
+          .run(),
       ).rejects.toThrow(/CHECK constraint failed/);
     });
   });
@@ -378,6 +400,26 @@ describe('D1 schema', () => {
       const linkId = await seedLink();
       await insertBreakdown(linkId, '2026-12-01', 'edge').run();
       await insertBreakdown(linkId, 'all', 'shortio').run();
+    });
+
+    it('rejects a period with an impossible month or day', async () => {
+      for (const period of ['2026-13-01', '2026-12-32']) {
+        await expect(
+          insertBreakdown(await seedLink(), period, 'edge').run(),
+        ).rejects.toThrow(/CHECK constraint failed/);
+      }
+    });
+
+    it('rejects negative clicks', async () => {
+      await expect(
+        env.DB.prepare(
+          `INSERT INTO click_breakdown (link_id, period, dimension, value,
+             source, clicks)
+           VALUES (?, 'all', 'country', 'US', 'edge', -1)`,
+        )
+          .bind(await seedLink())
+          .run(),
+      ).rejects.toThrow(/CHECK constraint failed/);
     });
 
     it('rejects any other period', async () => {
@@ -402,6 +444,21 @@ describe('D1 schema', () => {
   });
 
   describe('not_found_daily', () => {
+    it.each([
+      ['an impossible month', '2026-13-01', 1],
+      ['an impossible day', '2026-12-32', 1],
+      ['negative hits', '2026-12-01', -1],
+    ])('rejects %s', async (_name, date, hits) => {
+      await expect(
+        env.DB.prepare(
+          `INSERT INTO not_found_daily (domain_id, path, date, hits)
+           VALUES (?, '/x', ?, ?)`,
+        )
+          .bind(await seedDomain(), date, hits)
+          .run(),
+      ).rejects.toThrow(/CHECK constraint failed/);
+    });
+
     it('rejects a second row for the same domain, path and date', async () => {
       const domainId = await seedDomain();
       const insert = () =>
@@ -413,6 +470,99 @@ describe('D1 schema', () => {
           .run();
       await insert();
       await expect(insert()).rejects.toThrow(/UNIQUE constraint failed/);
+    });
+  });
+
+  describe('account', () => {
+    it('cannot be deleted while it has a domain', async () => {
+      const accountId = await seedAccount();
+      await insertDomain(accountId, `${uuid()}.test`).run();
+      await expect(
+        env.DB.prepare('DELETE FROM account WHERE id = ?')
+          .bind(accountId)
+          .run(),
+      ).rejects.toThrow(/FOREIGN KEY constraint failed/);
+    });
+
+    it('takes identities, tags, tokens and templates with it', async () => {
+      const accountId = await seedAccount();
+      const domainId = uuid();
+      // A template needs a domain, and a domain blocks account delete,
+      // so remove the domain first, which cascades to its template.
+      await env.DB.batch([
+        env.DB.prepare(
+          `INSERT INTO identity (id, account_id, provider, subject,
+             created_at)
+           VALUES (?, ?, 'github', ?, ?)`,
+        ).bind(uuid(), accountId, uuid(), NOW),
+        env.DB.prepare(
+          'INSERT INTO tag (id, account_id, name, created_at) VALUES (?, ?, ?, ?)',
+        ).bind(uuid(), accountId, 'social', NOW),
+        env.DB.prepare(
+          `INSERT INTO api_token (id, account_id, name, token_hash,
+             created_at)
+           VALUES (?, ?, 'cli', ?, ?)`,
+        ).bind(uuid(), accountId, uuid(), NOW),
+        env.DB.prepare(
+          `INSERT INTO domain (id, account_id, hostname, created_at,
+             updated_at)
+           VALUES (?, ?, ?, ?, ?)`,
+        ).bind(domainId, accountId, `${domainId}.test`, NOW, NOW),
+        env.DB.prepare(
+          `INSERT INTO template (id, account_id, domain_id, name,
+             created_at, updated_at)
+           VALUES (?, ?, ?, 't', ?, ?)`,
+        ).bind(uuid(), accountId, domainId, NOW, NOW),
+      ]);
+      await env.DB.prepare('DELETE FROM domain WHERE id = ?')
+        .bind(domainId)
+        .run();
+
+      await env.DB.prepare('DELETE FROM account WHERE id = ?')
+        .bind(accountId)
+        .run();
+
+      for (const table of ['identity', 'tag', 'api_token', 'template']) {
+        expect(
+          await count(
+            `SELECT count(*) AS n FROM ${table} WHERE account_id = ?`,
+            accountId,
+          ),
+        ).toBe(0);
+      }
+    });
+  });
+
+  describe('tag', () => {
+    it('removes its link_tag pairs when deleted, keeping the link', async () => {
+      const linkId = await seedLink();
+      const accountId = (await env.DB.prepare(
+        `SELECT d.account_id AS id FROM link l
+         JOIN domain d ON d.id = l.domain_id WHERE l.id = ?`,
+      )
+        .bind(linkId)
+        .first<{ id: string }>())!.id;
+      const tagId = uuid();
+      await env.DB.batch([
+        env.DB.prepare(
+          'INSERT INTO tag (id, account_id, name, created_at) VALUES (?, ?, ?, ?)',
+        ).bind(tagId, accountId, 'social', NOW),
+        env.DB.prepare(
+          'INSERT INTO link_tag (link_id, tag_id) VALUES (?, ?)',
+        ).bind(linkId, tagId),
+      ]);
+
+      await env.DB.prepare('DELETE FROM tag WHERE id = ?').bind(tagId).run();
+
+      expect(
+        await count(
+          'SELECT count(*) AS n FROM link_tag WHERE tag_id = ?',
+          tagId,
+        ),
+      ).toBe(0);
+      expect(
+        await count('SELECT count(*) AS n FROM link WHERE id = ?', linkId),
+      ).toBe(1);
     });
   });
 

@@ -14,7 +14,9 @@
 -- were ON, so this file does not set the pragma. Rows that only make
 -- sense with their parent use ON DELETE CASCADE. Every child of link
 -- does. Rows that hold data worth keeping use ON DELETE RESTRICT, so
--- the parent cannot be deleted by accident.
+-- the parent cannot be deleted by accident. The exception is
+-- change_log, which has no foreign key at all, so it outlives what it
+-- records.
 
 -- The owner of domains, tags, templates and tokens. One row in v1.
 CREATE TABLE IF NOT EXISTS account (
@@ -91,7 +93,9 @@ CREATE TABLE IF NOT EXISTS link (
   og_site_name_override   TEXT,
   og_passthrough          INTEGER NOT NULL DEFAULT 0
                             CHECK (og_passthrough IN (0, 1)),
-  -- Set by the health check. NULL until the first check.
+  -- Set by the health check. NULL until the first check. An open set
+  -- on purpose: the design spec lists no fixed values, and the check
+  -- may learn new outcomes, so no CHECK constrains it.
   health_status           TEXT,
   health_http_status      INTEGER,
   health_checked_at       TEXT,
@@ -160,9 +164,11 @@ CREATE TABLE IF NOT EXISTS template (
 CREATE TABLE IF NOT EXISTS click_daily (
   link_id TEXT NOT NULL REFERENCES link (id) ON DELETE CASCADE,
   date    TEXT NOT NULL
-            CHECK (date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+            CHECK (date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
+              AND substr(date, 6, 2) BETWEEN '01' AND '12'
+              AND substr(date, 9, 2) BETWEEN '01' AND '31'),
   source  TEXT NOT NULL CHECK (source IN ('shortio', 'edge')),
-  clicks  INTEGER NOT NULL,
+  clicks  INTEGER NOT NULL CHECK (clicks >= 0),
   PRIMARY KEY (link_id, date, source)
 );
 
@@ -175,14 +181,16 @@ CREATE INDEX IF NOT EXISTS click_daily_date_idx ON click_daily (date);
 CREATE TABLE IF NOT EXISTS click_breakdown (
   link_id   TEXT NOT NULL REFERENCES link (id) ON DELETE CASCADE,
   period    TEXT NOT NULL
-              CHECK (period = 'all' OR period GLOB
-                '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+              CHECK (period = 'all' OR (period GLOB
+                '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
+                AND substr(period, 6, 2) BETWEEN '01' AND '12'
+                AND substr(period, 9, 2) BETWEEN '01' AND '31')),
   dimension TEXT NOT NULL
               CHECK (dimension IN ('country', 'referrer_host', 'browser',
                 'os', 'device_class')),
   value     TEXT NOT NULL,
   source    TEXT NOT NULL CHECK (source IN ('shortio', 'edge')),
-  clicks    INTEGER NOT NULL,
+  clicks    INTEGER NOT NULL CHECK (clicks >= 0),
   PRIMARY KEY (link_id, period, dimension, value, source)
 );
 
@@ -193,8 +201,10 @@ CREATE TABLE IF NOT EXISTS not_found_daily (
   path               TEXT NOT NULL,
   date               TEXT NOT NULL
                        CHECK (date GLOB
-                         '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
-  hits               INTEGER NOT NULL,
+                         '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
+                         AND substr(date, 6, 2) BETWEEN '01' AND '12'
+                         AND substr(date, 9, 2) BETWEEN '01' AND '31'),
+  hits               INTEGER NOT NULL CHECK (hits >= 0),
   last_referrer_host TEXT,
   PRIMARY KEY (domain_id, path, date)
 );
