@@ -13,6 +13,14 @@ This repo is public. A `wrangler.*` file holds no account id, zone, route, hostn
 - Never run a Wrangler command with `--remote` (D1 queries, migrations, KV writes). Mutations against real resources run in CI.
 - Local work uses `--local` state and the Workers test pool.
 
+## Instance values reach a Worker only through its deploy workflow
+
+Never through `wrangler.toml` or `wrangler secret put`. The deploy workflow passes them, and on the GitHub side every instance value is a secret (`docs/ci-naming-conventions.md` R6).
+
+- Short, non-sensitive values use `wrangler deploy --var`, with an `::add-mask::` backstop in the step. Wrangler prints each plain-text var in the public log truncated to its first 37 characters plus `...`, and GitHub's exact-value masking cannot hide a truncated value. A value of 40 or more characters therefore also gets a mask for its first 37 characters.
+- Secrets, and any value whose prefix must not appear in the log (the admin allow-list), use `--secrets-file`. Write the file from `env` (never command-line arguments), for example with `jq` reading `env.<NAME>`, and remove it in an `if: always()` step.
+- The admin Worker never gets a Cloudflare API token. `CLOUDFLARE_API_TOKEN` exists only as a GitHub secret that Wrangler reads in the deploy workflow.
+
 ## Cron triggers use weekday names
 
 In a cron expression, write weekdays by name (`SUN`, `MON`), never by number. Cloudflare numbers weekdays differently from standard cron, so `0` is ambiguous; names read the same everywhere.
