@@ -5,8 +5,17 @@ import {
   expandSlugPattern,
   isValidSlugPattern,
   parseIsoDuration,
+  SLUG_VARIABLE,
   slugPatternVariables,
 } from '../src/template';
+
+describe('SLUG_VARIABLE', () => {
+  it('is not global, so test() keeps no lastIndex state', () => {
+    expect(SLUG_VARIABLE.global).toBe(false);
+    expect(SLUG_VARIABLE.test('{a}')).toBe(true);
+    expect(SLUG_VARIABLE.test('{a}')).toBe(true);
+  });
+});
 
 describe('slugPatternVariables', () => {
   it.each([
@@ -108,6 +117,9 @@ describe('addIsoDuration', () => {
     ['2026-12-12T00:00:00.000Z', 'P30D', '2027-01-11T00:00:00.000Z'],
     ['2026-12-12T00:00:00.000Z', 'P2W', '2026-12-26T00:00:00.000Z'],
     ['2026-12-12T23:00:00.000Z', 'PT2H30M', '2026-12-13T01:30:00.000Z'],
+    // years 0-99 stay themselves: year 0 is a leap year, 1900 is not
+    ['0000-01-31T00:00:00.000Z', 'P1M', '0000-02-29T00:00:00.000Z'],
+    ['0096-01-31T00:00:00.000Z', 'P1M', '0096-02-29T00:00:00.000Z'],
   ])('%s + %s = %s', (start, text, expected) => {
     expect(add(start, text)).toBe(expected);
   });

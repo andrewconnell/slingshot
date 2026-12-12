@@ -1,12 +1,16 @@
 import { isValidSlug } from './slug';
 
 /** One `{name}` placeholder: a lowercase name of 1-32 characters. */
-export const SLUG_VARIABLE = /\{([a-z][a-z0-9_]{0,31})\}/g;
+export const SLUG_VARIABLE = /\{([a-z][a-z0-9_]{0,31})\}/;
+
+// The global copy for matchAll and replace, which reset lastIndex
+// themselves. Exporting it would let test() or exec() keep state.
+const SLUG_VARIABLES = new RegExp(SLUG_VARIABLE.source, 'g');
 
 /** The distinct variable names of a slug pattern, first seen first. */
 export function slugPatternVariables(pattern: string): string[] {
   const names = new Set<string>();
-  for (const match of pattern.matchAll(SLUG_VARIABLE)) {
+  for (const match of pattern.matchAll(SLUG_VARIABLES)) {
     names.add(match[1]!);
   }
   return [...names];
@@ -17,7 +21,7 @@ export function slugPatternVariables(pattern: string): string[] {
  * by a letter and no stray brace is left.
  */
 export function isValidSlugPattern(pattern: string): boolean {
-  const probe = pattern.replace(SLUG_VARIABLE, 'a');
+  const probe = pattern.replace(SLUG_VARIABLES, 'a');
   return !/[{}]/.test(probe) && isValidSlug(probe);
 }
 
@@ -35,7 +39,7 @@ export function expandSlugPattern(
   if (missing.length > 0) return { ok: false, missing };
   return {
     ok: true,
-    slug: pattern.replace(SLUG_VARIABLE, (_, name: string) => vars[name]!),
+    slug: pattern.replace(SLUG_VARIABLES, (_, name: string) => vars[name]!),
   };
 }
 
@@ -84,9 +88,11 @@ export function addIsoDuration(start: Date, d: IsoDuration): Date {
     d.months;
   const year = Math.floor(months / 12);
   const month = months % 12;
-  const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
-  const shifted = new Date(start);
   // setUTCFullYear, not Date.UTC: Date.UTC maps years 0-99 to 19xx
+  const end = new Date(0);
+  end.setUTCFullYear(year, month + 1, 0);
+  const lastDay = end.getUTCDate();
+  const shifted = new Date(start);
   shifted.setUTCFullYear(year, month, Math.min(start.getUTCDate(), lastDay));
   return new Date(
     shifted.getTime() +
