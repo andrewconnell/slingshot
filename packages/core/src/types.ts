@@ -9,12 +9,21 @@ export interface LinkOg {
   siteName?: string;
 }
 
-/** KV value for `link:<hostname>:<slug>`. */
+/**
+ * KV value for `link:<hostname>:<slug>`.
+ *
+ * Versioning: adding an optional field keeps v: 1. Removing, renaming
+ * or changing the meaning of a field bumps v, and readers treat an
+ * unknown v as a cache miss. The redirect Worker writes records too,
+ * so it must understand a new v before the admin Worker writes one.
+ */
 export interface LinkRecord {
   v: 1;
   id: string;
   destination: string;
   status: RedirectStatus;
+  title?: string;
+  createdAt?: string;
   utm?: Partial<Record<UtmKey, string>>;
   startsAt?: string;
   expiresAt?: string;
@@ -48,8 +57,13 @@ function isRecord(x: unknown): x is Record<string, unknown> {
   return typeof x === 'object' && x !== null && !Array.isArray(x);
 }
 
+// Writers store the normalized href (`new URL(x).href`). Anything with a
+// character outside printable ASCII is rejected: it would be sent raw in
+// a Location header, and the URL parser silently drops tab, CR and LF.
+const PRINTABLE_ASCII = /^[\x21-\x7E]+$/;
+
 function isHttpUrl(x: unknown): x is string {
-  if (typeof x !== 'string') return false;
+  if (typeof x !== 'string' || !PRINTABLE_ASCII.test(x)) return false;
   try {
     const { protocol } = new URL(x);
     return protocol === 'http:' || protocol === 'https:';
@@ -87,15 +101,15 @@ function isIsoDate(x: unknown): x is string {
   );
 }
 
-/** Copy the listed string-valued keys; null if any is not a string. */
+/**
+ * Copy the listed string-valued keys, skipping unknown keys; null if
+ * a listed key is not a string.
+ */
 function pickStrings<K extends string>(
   x: unknown,
   keys: readonly K[],
 ): Partial<Record<K, string>> | null {
   if (!isRecord(x)) return null;
-  for (const key of Object.keys(x)) {
-    if (!(keys as readonly string[]).includes(key)) return null;
-  }
   const out: Partial<Record<K, string>> = {};
   for (const key of keys) {
     const value = x[key];
@@ -120,6 +134,8 @@ export function parseLinkRecord(json: unknown): LinkRecord | null {
     expiresAt,
     expiredDestination,
     og,
+    title,
+    createdAt,
   } = json;
   if (v !== 1) return null;
   if (typeof id !== 'string') return null;
@@ -137,7 +153,15 @@ export function parseLinkRecord(json: unknown): LinkRecord | null {
   if (utm !== undefined) {
     const picked = pickStrings(utm, UTM_KEYS);
     if (!picked) return null;
-    record.utm = picked;
+    if (Object.keys(picked).length > 0) record.utm = picked;
+  }
+  if (title !== undefined) {
+    if (typeof title !== 'string') return null;
+    record.title = title;
+  }
+  if (createdAt !== undefined) {
+    if (!isIsoDate(createdAt)) return null;
+    record.createdAt = createdAt;
   }
   if (startsAt !== undefined) {
     if (!isIsoDate(startsAt)) return null;
@@ -154,7 +178,32 @@ export function parseLinkRecord(json: unknown): LinkRecord | null {
   if (og !== undefined) {
     const picked = pickStrings(og, OG_KEYS);
     if (!picked) return null;
-    record.og = picked;
+    if (Object.keys(picked).length > 0) record.og = picked;
+  }
+  return record;
+}
+
+/** Narrow untrusted KV data to a DomainRecord, or null. */
+export function parseDomainRecord(json: unknown): DomainRecord | null {
+  if (!isRecord(json)) return null;
+  const { v, id, rootDestination, fallback } = json;
+  if (v !== 1) return null;
+  if (typeof id !== 'string') return null;
+  if (!isRecord(fallback)) return null;
+
+  let parsedFallback: DomainRecord['fallback'];
+  if (fallback.kind === 'not-found') {
+    parsedFallback = { kind: 'not-found' };
+  } else if (fallback.kind === 'redirect' && isHttpUrl(fallback.url)) {
+    parsedFallback = { kind: 'redirect', url: fallback.url };
+  } else {
+    return null;
+  }
+
+  const record: DomainRecord = { v: 1, id, fallback: parsedFallback };
+  if (rootDestination !== undefined) {
+    if (!isHttpUrl(rootDestination)) return null;
+    record.rootDestination = rootDestination;
   }
   return record;
 }

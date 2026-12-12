@@ -12,7 +12,8 @@ Two Workers split the work. The redirect Worker serves the shortlink domains fro
 
 ```bash
 npm install                      # install every workspace's dependencies
-npm run typecheck                # type-check every workspace package (tsc --noEmit)
+npm run typecheck                # type-check every workspace package (tsc --noEmit); a Worker package first runs types:check
+npm run types:check -w packages/redirect  # fail when worker-configuration.d.ts is stale; regenerate with npm run types -w packages/redirect
 npm test                         # run every workspace package's tests (Vitest; Workers pool, plain Node for cli)
 npm run typecheck:scripts        # type-check scripts/**/*.mts (tsconfig.scripts.json, noEmit)
 npm run test:scripts             # node --test scripts/*.test.mts scripts/settings-names/*.test.mts (repo guards and tooling tests)
@@ -74,7 +75,7 @@ Config lives in `release-please-config.json` + `.release-please-manifest.json`, 
 
 > See [`docs/build-code-release.md`](docs/build-code-release.md) for the deploy flow as a diagram, the gate's decision tree, and the runbook.
 
-GitHub Actions tests every PR and every push to `main`, and deploys Workers only through the release gate. Tests gate PRs, not deploys (ADR [0006](docs/adrs/0006-tests-gate-prs-not-deploys.md)). Never run `wrangler deploy` or a `--remote` command locally (see `.claude/rules/WORKERS.md`).
+GitHub Actions tests every PR and every push to `main`, and deploys Workers only through the release gate. `deploy-slingshot-redirect.yml` deploys the redirect Worker: it is release-gated, skips unless the variable `CI_DEPLOY_ENABLED` is `true`, fills the D1 and KV ids from secrets with `scripts/fill-instance-ids.mts`, and attaches no routes (see `docs/build-code-release.md`). Tests gate PRs, not deploys (ADR [0006](docs/adrs/0006-tests-gate-prs-not-deploys.md)). Never run `wrangler deploy` or a `--remote` command locally (see `.claude/rules/WORKERS.md`).
 
 ### Action pins
 

@@ -4,7 +4,7 @@ Slingshot is a self-hosted shortlink service that runs on Cloudflare Workers, D1
 
 ## Status
 
-Pre-release. The repository is being bootstrapped and nothing is deployable yet.
+Pre-release. The redirect Worker exists (`packages/redirect`) and has a deploy workflow, but there is no deploy guide yet and no instance is bootstrapped.
 
 ## Prerequisites
 

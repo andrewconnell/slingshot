@@ -6,7 +6,8 @@
   "type": "module",
   "scripts": {
     "types": "wrangler types --include-runtime=false",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json",
+    "types:check": "wrangler types --include-runtime=false --check",
+    "typecheck": "npm run types:check && tsc --noEmit && tsc --noEmit -p tsconfig.node.json",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage"
   },

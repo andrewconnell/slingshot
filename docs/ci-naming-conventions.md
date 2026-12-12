@@ -14,7 +14,7 @@ Every GitHub Actions repo variable and secret follows the rules below. `.github/
 
 **R5. Env keys mirror the setting name minus the environment word.** An uppercase key a job exports equals the setting name with `_PRODUCTION` or `_PREVIEW` stripped, so consumers see one environment-agnostic name: `CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID_PRODUCTION }}`. Code that reads the key (Worker `Env` bindings, `.dev.vars.example`) uses that same name. Exceptions are listed per setting in the registry's `envKeys`: keys a tool fixes (`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` for wrangler). Lowercase action inputs (`with: client-id:`) are not env keys and are exempt.
 
-**R6. Secret vs variable.** A value is a secret if and only if disclosing it grants an actor a capability. An identifier that only names a resource is a variable, however random it looks (`CLOUDFLARE_ACCOUNT_ID` is a variable).
+**R6. Secret vs variable.** A value is a secret if and only if disclosing it grants an actor a capability. An identifier that only names a resource is a variable, however random it looks (`CI_DEPLOY_ENABLED` is a variable). One exception: an instance value that a public repo's workflow log would expose is a secret, because GitHub prints variables in plain text in step headers (the Cloudflare account, D1, KV and admin hostname values).
 
 **R7. Booleans end in `_ENABLED`** and hold exactly `true` or `false`. Workflows compare with `== 'true'`, or `!= 'false'` when unset must mean on. A setting with more than two values names its role instead (`_MODE`).
 

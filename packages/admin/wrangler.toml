@@ -16,6 +16,11 @@ enabled = true
 [observability.logs]
 invocation_logs = false
 
+# automatic tracing would capture request URLs, and OAuth codes ride in
+# query strings, so traces stay off (ADR 0012)
+[observability.traces]
+enabled = false
+
 [[d1_databases]]
 binding = "DB"
 database_name = "slingshot"
