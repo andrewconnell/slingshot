@@ -8,7 +8,8 @@ This repo is public. A `wrangler.*` file holds no account id, zone, route, hostn
 
 ## Never deploy or mutate remotely from a local machine
 
-- Never run `wrangler deploy` locally. Deploys run in CI after the release gate, and the `deny` list in `.claude/settings.json` blocks the command by any invocation path (`npx`, `npm exec`, `npm run` wrappers), along with `wrangler versions deploy`, `versions upload`, `rollback`, `delete`, and `secret put`, `secret bulk` and `secret delete`.
+- Never run `wrangler deploy` locally. Deploys run in CI after the release gate, and the `deny` list in `.claude/settings.json` blocks any command line containing `wrangler deploy`, `wrangler pages deploy`, `wrangler triggers deploy`, `wrangler versions deploy` or `upload`, `wrangler rollback`, `wrangler delete`, or `wrangler secret` / `wrangler versions secret` with `put`, `bulk` or `delete`, however it is launched (`npx`, `npm exec`). The patterns also deny harmless command lines that merely contain the text, such as a grep of the docs, and that is acceptable.
+- No `package.json` defines a deploy or secret script (for example `npm run deploy`), because the deny list matches the command line and cannot see through a script.
 - Never run a Wrangler command with `--remote` (D1 queries, migrations, KV writes). Mutations against real resources run in CI.
 - Local work uses `--local` state and the Workers test pool.
 
