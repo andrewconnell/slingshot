@@ -20,7 +20,7 @@ import { UTM_KEYS } from '../service/schemas';
 import { changeLogStatement } from './change-log';
 import { findAccountLink, linkNotFound, toLink, type AdminLinkRow } from './read';
 import type { TemplateRow } from '../templates/lookup';
-import { applyTemplate, resolveTarget } from './defaults';
+import { applyTemplate, resolveTarget, unknownDomain } from './defaults';
 import type { CreateLinkInput, Link, UpdateLinkInput } from './schemas';
 
 // How many random slugs are tried before giving up. With 57^7 slugs a
@@ -148,32 +148,33 @@ export function checkNoLoop(
 }
 
 // The tags of a link, for its write batch: each tag is created if the
-// account lacks it, then paired with the link. Both inserts are guarded
-// by the link's updated_at, so a conflicting write leaves no orphan tag.
+// account lacks it, then paired with the link. Both inserts run only if
+// the write's change_log row (writeId) exists, so a conflicting write
+// leaves no orphan tag.
 export function tagStatements(
   db: D1Database,
   accountId: string,
   linkId: string,
   tags: string[],
   at: string,
-  guardUpdatedAt: string,
+  writeId: string,
 ): D1PreparedStatement[] {
   return tags.flatMap((name) => [
     db
       .prepare(
         `INSERT INTO tag (id, account_id, name, created_at)
          SELECT ?1, ?2, ?3, ?4
-         WHERE EXISTS (SELECT 1 FROM link WHERE id = ?5 AND updated_at = ?6)
+         WHERE EXISTS (SELECT 1 FROM change_log WHERE id = ?5)
          ON CONFLICT (account_id, name) DO NOTHING`,
       )
-      .bind(crypto.randomUUID(), accountId, name, at, linkId, guardUpdatedAt),
+      .bind(crypto.randomUUID(), accountId, name, at, writeId),
     db
       .prepare(
         `INSERT INTO link_tag (link_id, tag_id)
          SELECT ?1, id FROM tag WHERE account_id = ?2 AND name = ?3
-           AND EXISTS (SELECT 1 FROM link WHERE id = ?1 AND updated_at = ?4)`,
+           AND EXISTS (SELECT 1 FROM change_log WHERE id = ?4)`,
       )
-      .bind(linkId, accountId, name, guardUpdatedAt),
+      .bind(linkId, accountId, name, writeId),
   ]);
 }
 
@@ -246,6 +247,7 @@ export async function createLink(ctx: ServiceContext, request: CreateLinkInput):
   const after = toLink(row);
 
   const db = ctx.env.DB;
+  const writeId = crypto.randomUUID();
   try {
     await db.batch([
       db
@@ -290,8 +292,8 @@ export async function createLink(ctx: ServiceContext, request: CreateLinkInput):
           row.created_at,
           row.updated_at,
         ),
-      ...tagStatements(db, ctx.accountId, row.id, row.tags, stamp, stamp),
       changeLogStatement(db, {
+        id: writeId,
         linkId: row.id,
         actor: ctx.actor,
         action: 'create',
@@ -300,9 +302,12 @@ export async function createLink(ctx: ServiceContext, request: CreateLinkInput):
         at: stamp,
         guardUpdatedAt: stamp,
       }),
+      ...tagStatements(db, ctx.accountId, row.id, row.tags, stamp, writeId),
     ]);
   } catch (err) {
     rethrowAs(err, [
+      // the domain was deleted after the lookup
+      { kind: 'FOREIGN KEY', failure: unknownDomain },
       {
         kind: 'UNIQUE',
         target: 'link.shortio_id',
@@ -334,9 +339,9 @@ function patched<T>(value: T | undefined, current: T): T {
 }
 
 // A partial change (Decision 10): the merged row is checked like a new
-// one, then written in one batch guarded by the updated_at read here,
-// with its tags and change_log row. A change that leaves the link as it
-// was writes nothing.
+// one, then written in one batch: the change_log row first, guarded by
+// the updated_at read here, then the link and its tags, guarded on that
+// row. A change that leaves the link as it was writes nothing.
 export async function updateLink(
   ctx: ServiceContext,
   id: string,
@@ -353,7 +358,7 @@ export async function updateLink(
   if (input.domain !== undefined) {
     const found = await findAccountDomain(ctx, input.domain);
     if (found === null) {
-      throw new ApiFailure(400, 'unknown_domain', 'No such domain in this account.');
+      throw unknownDomain();
     }
     domain = { id: found.id, hostname: found.hostname };
   }
@@ -428,7 +433,18 @@ export async function updateLink(
   const at = toD1Time(ctx.now);
 
   const db = ctx.env.DB;
+  const writeId = crypto.randomUUID();
   const statements = [
+    changeLogStatement(db, {
+      id: writeId,
+      linkId: id,
+      actor: ctx.actor,
+      action: 'update',
+      before,
+      after,
+      at,
+      guardUpdatedAt: old.updated_at,
+    }),
     db
       .prepare(
         `UPDATE link SET domain_id = ?, slug = ?, destination = ?, title = ?, status = ?,
@@ -437,7 +453,7 @@ export async function updateLink(
            og_title = ?, og_description = ?, og_image = ?, og_site_name = ?,
            og_title_override = ?, og_description_override = ?, og_image_override = ?,
            og_site_name_override = ?, og_passthrough = ?, updated_at = ?
-         WHERE id = ? AND updated_at = ?`,
+         WHERE id = ? AND EXISTS (SELECT 1 FROM change_log WHERE id = ?)`,
       )
       .bind(
         merged.domain_id,
@@ -464,34 +480,23 @@ export async function updateLink(
         merged.og_passthrough,
         merged.updated_at,
         id,
-        old.updated_at,
+        writeId,
       ),
   ];
   if (input.tags !== undefined) {
     statements.push(
       db
         .prepare(
-          `DELETE FROM link_tag WHERE link_id = ?1
-             AND EXISTS (SELECT 1 FROM link WHERE id = ?1 AND updated_at = ?2)`,
+          `DELETE FROM link_tag WHERE link_id = ?
+             AND EXISTS (SELECT 1 FROM change_log WHERE id = ?)`,
         )
-        .bind(id, merged.updated_at),
-      ...tagStatements(db, ctx.accountId, id, merged.tags, at, merged.updated_at),
+        .bind(id, writeId),
+      ...tagStatements(db, ctx.accountId, id, merged.tags, at, writeId),
     );
   }
-  statements.push(
-    changeLogStatement(db, {
-      linkId: id,
-      actor: ctx.actor,
-      action: 'update',
-      before,
-      after,
-      at,
-      guardUpdatedAt: merged.updated_at,
-    }),
-  );
-  let result;
+  let logged;
   try {
-    [result] = await db.batch(statements);
+    [logged] = await db.batch(statements);
   } catch (err) {
     rethrowAs(err, [
       {
@@ -499,11 +504,13 @@ export async function updateLink(
         target: 'link.domain_id, link.slug',
         failure: () => slugTakenFailure(merged.slug, merged.hostname),
       },
+      // the target domain was deleted after the lookup
+      { kind: 'FOREIGN KEY', failure: unknownDomain },
     ]);
   }
-  if (result!.meta.changes === 0) {
-    // edited or deleted since the read above; the guarded statements
-    // wrote nothing either
+  if (logged!.meta.changes === 0) {
+    // edited or deleted since the read above: no change_log row, so the
+    // statements guarded on it wrote nothing either
     throw conflictFailure();
   }
 
@@ -519,16 +526,19 @@ export async function updateLink(
 }
 
 // Deletes a link with its change_log row (before = the last state) in
-// one batch guarded by the updated_at read here; link_tag rows go by
-// cascade, the change_log row stays (it has no foreign key).
+// one batch: the change_log row first, guarded by the updated_at read
+// here, then the delete, guarded on that row. link_tag rows go by
+// cascade; the change_log row stays (it has no foreign key).
 export async function deleteLink(ctx: ServiceContext, id: string): Promise<void> {
   const row = await findAccountLink(ctx, id);
   if (row === null) {
     throw linkNotFound();
   }
   const db = ctx.env.DB;
-  const [, deleted] = await db.batch([
+  const writeId = crypto.randomUUID();
+  const [logged] = await db.batch([
     changeLogStatement(db, {
+      id: writeId,
       linkId: id,
       actor: ctx.actor,
       action: 'delete',
@@ -537,9 +547,11 @@ export async function deleteLink(ctx: ServiceContext, id: string): Promise<void>
       at: toD1Time(ctx.now),
       guardUpdatedAt: row.updated_at,
     }),
-    db.prepare('DELETE FROM link WHERE id = ? AND updated_at = ?').bind(id, row.updated_at),
+    db
+      .prepare('DELETE FROM link WHERE id = ? AND EXISTS (SELECT 1 FROM change_log WHERE id = ?)')
+      .bind(id, writeId),
   ]);
-  if (deleted!.meta.changes === 0) {
+  if (logged!.meta.changes === 0) {
     throw conflictFailure();
   }
   await removeLinkKv(ctx.env, row.hostname, row.slug, id);

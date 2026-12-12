@@ -408,6 +408,21 @@ describe('PATCH refusals', () => {
     expect(await changeLogOf(link.id, 'update')).toHaveLength(0);
   });
 
+  it('answers unknown_domain when the target domain is deleted after the lookup', async () => {
+    const { token, host } = await setup();
+    const other = await createDomainViaApi(token);
+    const link = await newLink(token, host);
+    const before = await get(token, link.id);
+    const db = racingDb(async (raw) => {
+      await raw.prepare('DELETE FROM domain WHERE hostname = ?').bind(other).run();
+    });
+    const res = await callApi(token, 'PATCH', `/links/${link.id}`, { domain: other }, { DB: db });
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('unknown_domain');
+    expect(await get(token, link.id)).toEqual(before);
+    expect(await changeLogOf(link.id, 'update')).toHaveLength(0);
+  });
+
   it('refuses bad changes', async () => {
     const { token, host } = await setup();
     const link = await newLink(token, host, {
@@ -509,6 +524,45 @@ describe('conflict (Decision 10)', () => {
     expect(await get(token, link.id)).toMatchObject({ title: 'T1', tags: ['kept'] });
     expect(await changeLogOf(link.id, 'update')).toHaveLength(0);
     expect(await count("SELECT count(*) AS n FROM tag WHERE name = 'brand-new'")).toBe(0);
+  });
+
+  it('lets only one of two edits with the same new updated_at write anything', async () => {
+    const { token, host } = await setup();
+    const link = await newLink(token, host, { title: 'T1', tags: ['kept'] });
+    // a stored updated_at ahead of the clock, so both writers compute
+    // the same new value (old + 1 ms)
+    await env.DB.prepare("UPDATE link SET updated_at = '2098-01-01T00:00:00.000Z' WHERE id = ?")
+      .bind(link.id)
+      .run();
+    const loserTag = `b-${crypto.randomUUID().slice(0, 8)}`;
+    let winner: Awaited<ReturnType<typeof callApi>> | undefined;
+    // the winner commits between the loser's read and its write
+    const db = racingDb(async () => {
+      winner = await callApi(token, 'PATCH', `/links/${link.id}`, {
+        title: 'A',
+        tags: ['a-tag'],
+      });
+    });
+    const loser = await callApi(
+      token,
+      'PATCH',
+      `/links/${link.id}`,
+      { title: 'B', tags: [loserTag] },
+      { DB: db },
+    );
+    expect(winner!.status).toBe(200);
+    expect(winner!.body.updatedAt).toBe('2098-01-01T00:00:00.001Z');
+    expect(loser.status).toBe(409);
+    expect(loser.body.error.code).toBe('conflict');
+    expect(await get(token, link.id)).toMatchObject({
+      title: 'A',
+      tags: ['a-tag'],
+      updatedAt: '2098-01-01T00:00:00.001Z',
+    });
+    const updates = await changeLogOf(link.id, 'update');
+    expect(updates).toHaveLength(1);
+    expect(JSON.parse(updates[0]!.after_json as string).title).toBe('A');
+    expect(await count('SELECT count(*) AS n FROM tag WHERE name = ?', loserTag)).toBe(0);
   });
 
   it('refuses a delete and writes nothing', async () => {

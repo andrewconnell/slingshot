@@ -358,6 +358,24 @@ describe('refusals', () => {
     expect(await linksOn(host)).toBe(1);
     expect(await changeLogTotal()).toBe(logsBefore);
   });
+
+  it('answers unknown_domain when the domain is deleted after the lookup', async () => {
+    const { token, host } = await setup();
+    const db = racingDb(async (raw) => {
+      await raw.prepare('DELETE FROM domain WHERE hostname = ?').bind(host).run();
+    });
+    const logsBefore = await changeLogTotal();
+    const res = await callApi(
+      token,
+      'POST',
+      '/links',
+      { domain: host, destination: POST, slug: 'fk1', openGraph: 'skip' },
+      { DB: db },
+    );
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('unknown_domain');
+    expect(await changeLogTotal()).toBe(logsBefore);
+  });
 });
 
 describe('import', () => {
@@ -593,6 +611,7 @@ describe('changeLogStatement', () => {
     const at = new Date().toISOString();
     await env.DB.batch([
       changeLogStatement(env.DB, {
+        id: crypto.randomUUID(),
         linkId: link.id,
         actor,
         action: 'delete',
@@ -602,6 +621,7 @@ describe('changeLogStatement', () => {
         guardUpdatedAt: link.updatedAt,
       }),
       changeLogStatement(env.DB, {
+        id: crypto.randomUUID(),
         linkId: link.id,
         actor,
         action: 'update',

@@ -13,6 +13,9 @@ const MAX_TAGS = 20;
 
 const unknownTemplate = () => new ApiFailure(400, 'unknown_template', 'No such template.');
 
+export const unknownDomain = () =>
+  new ApiFailure(400, 'unknown_domain', 'No such domain in this account.');
+
 // The domain a new link goes on and the template that fills its
 // defaults. A named template fixes the domain; otherwise the domain is
 // named, and its default template applies unless the request says
@@ -42,7 +45,7 @@ export async function resolveTarget(
   }
   const domain = await findAccountDomain(ctx, hostname);
   if (domain === null) {
-    throw new ApiFailure(400, 'unknown_domain', 'No such domain in this account.');
+    throw unknownDomain();
   }
   if (input.template === undefined && domain.default_template_id !== null) {
     // a default that vanished meanwhile answers like an unknown name
