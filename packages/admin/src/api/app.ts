@@ -7,6 +7,7 @@ import { apiError, unauthorized } from '../http';
 import { ApiFailure } from '../service/errors';
 import { registerDomainRoutes } from './domains';
 import { registerMeRoutes } from './me';
+import { registerTemplateRoutes } from './templates';
 import { registerTokenRoutes } from './tokens';
 
 export type ApiEnv = { Bindings: Env; Variables: { auth: AuthProps } };
@@ -57,5 +58,6 @@ export function createApiApp(): OpenAPIHono<ApiEnv> {
   registerMeRoutes(app);
   registerTokenRoutes(app);
   registerDomainRoutes(app);
+  registerTemplateRoutes(app);
   return app;
 }

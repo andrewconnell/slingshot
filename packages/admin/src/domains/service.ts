@@ -9,6 +9,7 @@ import {
   syncDomainKv,
 } from '../service/kv-sync';
 import { parseHostnameInput } from '../service/schemas';
+import { findTemplateByName } from '../templates/service';
 import type { Domain, Fallback } from './schemas';
 
 // A domain row with everything the API returns. default_template is
@@ -29,6 +30,9 @@ FROM domain d LEFT JOIN template t ON t.id = d.default_template_id
 WHERE d.account_id = ?`;
 
 const notFound = () => new ApiFailure(404, 'not_found', 'No such domain.');
+
+const unknownTemplate = () =>
+  new ApiFailure(400, 'unknown_template', 'No such template on this domain.');
 
 function toDomain(row: DomainFullRow): Domain {
   return {
@@ -157,39 +161,56 @@ export async function updateDomain(
   if (current === null) {
     throw notFound();
   }
-  const next: DomainFullRow = {
-    ...current,
-    updated_at: toD1Time(ctx.now),
-  };
+  const next: DomainFullRow = { ...current, updated_at: toD1Time(ctx.now) };
+  // only the columns the request names are written, so a concurrent
+  // change to another field is not undone
+  const sets: string[] = [];
+  const values: Array<string | null> = [];
   if (input.rootDestination !== undefined) {
     next.root_destination = input.rootDestination;
+    sets.push('root_destination = ?');
+    values.push(next.root_destination);
   }
   if (input.fallback !== undefined) {
     Object.assign(next, fallbackColumns(input.fallback));
+    sets.push('fallback_kind = ?', 'fallback_url = ?');
+    values.push(next.fallback_kind, next.fallback_url);
   }
   if (input.defaultTemplate === null) {
     next.default_template_id = null;
     next.default_template = null;
   } else if (input.defaultTemplate !== undefined) {
-    // templates arrive with the template API
-    throw new ApiFailure(400, 'unknown_template', 'No such template on this domain.');
+    const template = await findTemplateByName(ctx, input.defaultTemplate);
+    if (template === null) {
+      throw unknownTemplate();
+    }
+    if (template.domain_id !== current.id) {
+      throw new ApiFailure(
+        400,
+        'template_domain_mismatch',
+        `Template ${template.name} belongs to ${template.hostname}.`,
+      );
+    }
+    next.default_template_id = template.id;
+    next.default_template = template.name;
+  }
+  if (input.defaultTemplate !== undefined) {
+    sets.push('default_template_id = ?');
+    values.push(next.default_template_id);
   }
   servableDomainRecord(next);
-  const [result] = await ctx.env.DB.batch([
-    ctx.env.DB.prepare(
-      `UPDATE domain SET root_destination = ?, fallback_kind = ?, fallback_url = ?,
-         default_template_id = ?, updated_at = ?
-       WHERE id = ? AND account_id = ?`,
-    ).bind(
-      next.root_destination,
-      next.fallback_kind,
-      next.fallback_url,
-      next.default_template_id,
-      next.updated_at,
-      next.id,
-      ctx.accountId,
-    ),
-  ]);
+  let result;
+  try {
+    [result] = await ctx.env.DB.batch([
+      ctx.env.DB.prepare(
+        `UPDATE domain SET ${[...sets, 'updated_at = ?'].join(', ')}
+         WHERE id = ? AND account_id = ?`,
+      ).bind(...values, next.updated_at, next.id, ctx.accountId),
+    ]);
+  } catch (err) {
+    // the template was deleted after the lookup above
+    rethrowAs(err, [{ kind: 'FOREIGN KEY', failure: unknownTemplate }]);
+  }
   if (result!.meta.changes === 0) {
     // deleted since the read above
     throw notFound();
