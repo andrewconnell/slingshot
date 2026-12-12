@@ -46,6 +46,12 @@ interface DoneEntry {
   breakdowns: number;
   at: string;
   mode: HistoryMode;
+  // what the report lists for this link, kept here so a resumed run
+  // reports links finished before the stop; an older entry has none
+  totalClicks: number | null;
+  seriesClicks: number | null;
+  breakdownsDropped: number;
+  daysDropped: number;
 }
 
 interface Checkpoint {
@@ -184,6 +190,46 @@ function readCheckpoint(raw: unknown, host: string, file: string): Checkpoint {
   return { version: 1, domain: host, done: raw.done };
 }
 
+/** A count kept in a checkpoint entry; anything else reads as none. */
+function storedCount(x: unknown): number | null {
+  return typeof x === 'number' && Number.isSafeInteger(x) && x >= 0 ? x : null;
+}
+
+type ReportLists = Pick<
+  HistoryReport,
+  'totalsMismatch' | 'breakdownsDropped' | 'daysDropped'
+>;
+
+/**
+ * The report's per-link lists, from every checkpoint entry of the
+ * domain, so a run that was stopped and resumed reports the same as
+ * one that was not.
+ */
+function listsFrom(done: Record<string, unknown>): ReportLists {
+  const lists: ReportLists = {
+    totalsMismatch: [],
+    breakdownsDropped: [],
+    daysDropped: [],
+  };
+  for (const [shortioId, entry] of Object.entries(done)) {
+    if (!isObj(entry)) continue;
+    // seriesClicks is null when no daily series was sent, so with
+    // --breakdowns-only every total with clicks is listed
+    const totalClicks = storedCount(entry.totalClicks);
+    const seriesClicks = storedCount(entry.seriesClicks);
+    if (totalClicks !== null && totalClicks !== (seriesClicks ?? 0)) {
+      lists.totalsMismatch.push({ shortioId, totalClicks, seriesClicks });
+    }
+    const cutRows = storedCount(entry.breakdownsDropped) ?? 0;
+    if (cutRows > 0) {
+      lists.breakdownsDropped.push({ shortioId, dropped: cutRows });
+    }
+    const cutDays = storedCount(entry.daysDropped) ?? 0;
+    if (cutDays > 0) lists.daysDropped.push({ shortioId, dropped: cutDays });
+  }
+  return lists;
+}
+
 /** `<code>: <message>` for an API answer, the message alone otherwise. */
 function describeFailure(error: unknown): string {
   if (error instanceof HttpError && error.code !== null) {
@@ -256,6 +302,10 @@ export async function importHistory(
     daysDropped: [],
   };
   const reportParts = [host, 'history-report.json'];
+  const writeReport = (): Promise<string> => {
+    Object.assign(report, listsFrom(checkpoint.done));
+    return archive.writeJson(reportParts, report);
+  };
 
   for (const [index, link] of links.entries()) {
     const { shortioId, slug } = link;
@@ -301,31 +351,18 @@ export async function importHistory(
         breakdowns: result.breakdowns,
         at: deps.now().toISOString(),
         mode,
+        totalClicks: readTotals(stats).totalClicks,
+        // the daily clicks sent, after the 10000-day cut
+        seriesClicks:
+          series.ok && !breakdownsOnly
+            ? days.daily.reduce((sum, day) => sum + day.clicks, 0)
+            : null,
+        breakdownsDropped: breakdowns.dropped,
+        daysDropped: days.dropped,
       };
       checkpoint.done[shortioId] = entry;
       await archive.writeJson(checkpointParts, checkpoint);
       report.done += 1;
-
-      // the daily clicks sent, after the 10000-day cut; null when no
-      // daily series was sent, so with --breakdowns-only every total
-      // with clicks lands in the report
-      const { totalClicks } = readTotals(stats);
-      const seriesClicks =
-        series.ok && !breakdownsOnly
-          ? days.daily.reduce((sum, day) => sum + day.clicks, 0)
-          : null;
-      if (totalClicks !== null && totalClicks !== (seriesClicks ?? 0)) {
-        report.totalsMismatch.push({ shortioId, totalClicks, seriesClicks });
-      }
-      if (breakdowns.dropped > 0) {
-        report.breakdownsDropped.push({
-          shortioId,
-          dropped: breakdowns.dropped,
-        });
-      }
-      if (days.dropped > 0) {
-        report.daysDropped.push({ shortioId, dropped: days.dropped });
-      }
       deps.out(
         `${step}: ${result.days} ${plural(result.days, 'day', 'days')}, ${result.clicks} ${plural(result.clicks, 'click', 'clicks')}`,
       );
@@ -333,7 +370,7 @@ export async function importHistory(
       if (error instanceof RateLimitedError) {
         // the checkpoint already holds every finished link
         await archive.writeJson(checkpointParts, checkpoint);
-        await archive.writeJson(reportParts, report);
+        await writeReport();
         deps.err(error.message);
         return EXIT.rateLimited;
       }
@@ -343,7 +380,7 @@ export async function importHistory(
     }
   }
 
-  const file = await archive.writeJson(reportParts, report);
+  const file = await writeReport();
   const linkWord = (n: number) => plural(n, 'link', 'links');
   deps.out(
     `${host}: ${links.length} imported ${linkWord(links.length)}: ${report.done} done now, ${report.skippedDone} done before, ${report.failed.length} failed.`,

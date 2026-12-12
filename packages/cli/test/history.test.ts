@@ -283,6 +283,10 @@ describe('import-history', () => {
             breakdowns: 6,
             at: '2026-12-12T00:00:00.000Z',
             mode: 'full',
+            totalClicks: 7,
+            seriesClicks: 7,
+            breakdownsDropped: 0,
+            daysDropped: 0,
           },
         ]),
       ),
@@ -310,9 +314,35 @@ describe('import-history', () => {
     ]);
   });
 
-  it('rate limit stops and resumes', async () => {
-    const limited = jsonReply(429, { error: 'too many requests' });
-    const first = setup({ probe: PROBE_OK, stats: { lnk_2: limited } });
+  /** Stats that give lnk_1 a totals mismatch and a breakdown cut, lnk_3 a day cut. */
+  function heavyStats(): Record<string, Reply> {
+    const referer = Array.from({ length: 2001 }, (_, i) => ({
+      referer: `r${i}.example.com`,
+      score: i + 1,
+    }));
+    const start = Date.UTC(1990, 0, 1);
+    const data = Array.from({ length: 10_001 }, (_, i) => ({
+      x: new Date(start + i * 86_400_000).toISOString(),
+      y: '1',
+    }));
+    return {
+      lnk_1: jsonReply(200, { ...statsResponse({ totalClicks: 9 }), referer }),
+      lnk_3: jsonReply(200, statsResponse({ data, totalClicks: 10_001 })),
+    };
+  }
+
+  const HEAVY_LISTS = {
+    totalsMismatch: [
+      { shortioId: 'lnk_1', totalClicks: 9, seriesClicks: 7 },
+      { shortioId: 'lnk_3', totalClicks: 10_001, seriesClicks: 10_000 },
+    ],
+    breakdownsDropped: [{ shortioId: 'lnk_1', dropped: 6 }],
+    daysDropped: [{ shortioId: 'lnk_3', dropped: 1 }],
+  };
+
+  it.each([429, 403])('rate limit stops and resumes (a %i storm)', async (status) => {
+    const limited = jsonReply(status, { error: 'too many requests' });
+    const first = setup({ probe: PROBE_OK, stats: { ...heavyStats(), lnk_2: limited } });
     expect(await importHistory(['--domain', 'aconn.me'], first.deps)).toBe(3);
     expect(statsCalls(first.calls).map((c) => c.url)).toEqual([
       stats('lnk_1').slice(4),
@@ -324,17 +354,24 @@ describe('import-history', () => {
     );
     const checkpoint = readArchive(first.deps, 'aconn.me', 'history-checkpoint.json');
     expect(Object.keys(checkpoint.done)).toEqual(['lnk_1']);
+    expect(checkpoint.done.lnk_1).toMatchObject({
+      totalClicks: 9,
+      seriesClicks: 7,
+      breakdownsDropped: 6,
+      daysDropped: 0,
+    });
     const report = readArchive(first.deps, 'aconn.me', 'history-report.json');
     expect(report.done).toBe(1);
     expect(report.failed).toEqual([]);
+    expect(report.totalsMismatch).toEqual([HEAVY_LISTS.totalsMismatch[0]]);
     expect(first.deps.stderr).toEqual([
-      'statistics.short.io kept answering 429 after 6 attempts. Wait, then run the same command again to resume.',
+      `statistics.short.io kept answering ${status} after 6 attempts. Wait, then run the same command again to resume.`,
     ]);
 
     // same archive, short.io answering again
     const again = testDeps({ env });
     again.cwd = first.deps.cwd;
-    const second = setup({ probe: undefined, deps: again });
+    const second = setup({ probe: undefined, deps: again, stats: heavyStats() });
     expect(await importHistory(['--domain', 'aconn.me'], second.deps)).toBe(0);
     expect(second.calls.some((c) => c.url.includes('lnk_1'))).toBe(false);
     expect(puts(second.calls).map((p) => p.url)).toEqual([
@@ -344,11 +381,24 @@ describe('import-history', () => {
     expect(
       Object.keys(readArchive(again, 'aconn.me', 'history-checkpoint.json').done).sort(),
     ).toEqual(['lnk_1', 'lnk_2', 'lnk_3']);
-    expect(readArchive(again, 'aconn.me', 'history-report.json')).toMatchObject({
-      done: 2,
-      skippedDone: 1,
-    });
+    const resumed = readArchive(again, 'aconn.me', 'history-report.json');
+    expect(resumed).toMatchObject({ done: 2, skippedDone: 1, ...HEAVY_LISTS });
     expect(again.stdout[0]).toBe('[2/3] s2: 2 days, 7 clicks');
+    expect(again.stdout).toEqual(
+      expect.arrayContaining([
+        "2 links: short.io's total clicks differ from the imported daily clicks; the totals are in the report.",
+        '1 link had more than 2000 breakdown rows; the rows with the fewest clicks stay only in the archived stats.',
+        '1 link had more than 10000 days; the earliest stay only in the archived stats.',
+      ]),
+    );
+
+    // the same lists as a run that was never interrupted
+    const whole = setup({ probe: PROBE_OK, stats: heavyStats() });
+    expect(await importHistory(['--domain', 'aconn.me'], whole.deps)).toBe(0);
+    const uninterrupted = readArchive(whole.deps, 'aconn.me', 'history-report.json');
+    for (const key of ['totalsMismatch', 'breakdownsDropped', 'daysDropped'] as const) {
+      expect(resumed[key]).toEqual(uninterrupted[key]);
+    }
   });
 
   it('stops with exit 3 when the Slingshot API keeps answering 429', async () => {
@@ -592,6 +642,15 @@ describe('import-history', () => {
         lnk_1: { linkId: 'id-1', days: 2, clicks: 7, breakdowns: 6, at: '2026-12-11T00:00:00.000Z' },
         lnk_2: { linkId: 'id-old', days: 2, clicks: 7, breakdowns: 6, at: '2026-12-11T00:00:00.000Z' },
         lnk_3: 'done',
+        // entries of links Slingshot no longer lists stay in the checkpoint
+        lnk_8: 'done',
+        lnk_9: {
+          linkId: 'id-9',
+          totalClicks: -1,
+          seriesClicks: 2.5,
+          breakdownsDropped: '3',
+          daysDropped: null,
+        },
       },
     });
     expect(await importHistory(['--domain', 'aconn.me'], deps)).toBe(0);
@@ -602,6 +661,13 @@ describe('import-history', () => {
     const done = readArchive(deps, 'aconn.me', 'history-checkpoint.json').done;
     expect(done.lnk_1.at).toBe('2026-12-11T00:00:00.000Z');
     expect(done.lnk_2.linkId).toBe('id-2');
+    // an entry from before the report fields were kept, or with
+    // unreadable ones, adds nothing
+    expect(readArchive(deps, 'aconn.me', 'history-report.json')).toMatchObject({
+      totalsMismatch: [],
+      breakdownsDropped: [],
+      daysDropped: [],
+    });
   });
 
   it('refuses a checkpoint it cannot read', async () => {
