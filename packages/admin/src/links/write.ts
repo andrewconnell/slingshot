@@ -332,6 +332,13 @@ const conflictFailure = () =>
     'The link changed while you were editing it. Fetch it and try again.',
   );
 
+// The stamp of a change to a link last changed at previous: now, or 1 ms
+// after previous when the clock is not past it, so every change gets a
+// new updated_at and its change_log row never sorts before it.
+function nextStamp(now: Date, previous: string): string {
+  return toD1Time(new Date(Math.max(now.getTime(), Date.parse(previous) + 1)));
+}
+
 // The patch's value, or the current one when the key is absent (null is
 // a value: it clears the field).
 function patched<T>(value: T | undefined, current: T): T {
@@ -429,13 +436,12 @@ export async function updateLink(
     return before;
   }
 
-  // every change gets a new updated_at, even within one millisecond
-  merged.updated_at = toD1Time(
-    new Date(Math.max(ctx.now.getTime(), Date.parse(old.updated_at) + 1)),
-  );
+  // every change gets a new updated_at, even within one millisecond;
+  // the change_log row and any new tag carry the same stamp
+  merged.updated_at = nextStamp(ctx.now, old.updated_at);
   servableLinkRecord(merged);
   const after = toLink(merged);
-  const at = toD1Time(ctx.now);
+  const at = merged.updated_at;
 
   const db = ctx.env.DB;
   const writeId = crypto.randomUUID();
@@ -549,7 +555,7 @@ export async function deleteLink(ctx: ServiceContext, id: string): Promise<void>
       action: 'delete',
       before: toLink(row),
       after: null,
-      at: toD1Time(ctx.now),
+      at: nextStamp(ctx.now, row.updated_at),
       guardUpdatedAt: row.updated_at,
     }),
     db

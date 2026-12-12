@@ -608,6 +608,34 @@ describe('conflict (Decision 10)', () => {
     expect(await count('SELECT count(*) AS n FROM tag WHERE name = ?', loserTag)).toBe(0);
   });
 
+  it('logs each change at the updated_at it gives the link, never before it', async () => {
+    const { token, host } = await setup();
+    const link = await newLink(token, host, { title: 'T1' });
+    // a stored updated_at ahead of the clock: the edit's stamp is old + 1 ms
+    await env.DB.prepare("UPDATE link SET updated_at = '2098-01-01T00:00:00.000Z' WHERE id = ?")
+      .bind(link.id)
+      .run();
+    const tagName = `t-${crypto.randomUUID().slice(0, 8)}`;
+    const res = await callApi(token, 'PATCH', `/links/${link.id}`, {
+      title: 'T2',
+      tags: [tagName],
+    });
+    expect(res.body.updatedAt).toBe('2098-01-01T00:00:00.001Z');
+    const [update] = await changeLogOf(link.id, 'update');
+    expect(update!.created_at).toBe('2098-01-01T00:00:00.001Z');
+    const tag = await env.DB.prepare('SELECT created_at FROM tag WHERE name = ?')
+      .bind(tagName)
+      .first<{ created_at: string }>();
+    expect(tag!.created_at).toBe('2098-01-01T00:00:00.001Z');
+
+    expect((await callApi(token, 'DELETE', `/links/${link.id}`)).status).toBe(204);
+    const [deleted] = await changeLogOf(link.id, 'delete');
+    expect(JSON.parse(deleted!.before_json as string).updatedAt).toBe(
+      '2098-01-01T00:00:00.001Z',
+    );
+    expect(deleted!.created_at).toBe('2098-01-01T00:00:00.002Z');
+  });
+
   it('refuses a delete and writes nothing', async () => {
     const { token, host } = await setup();
     const link = await newLink(token, host);
