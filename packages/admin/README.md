@@ -19,7 +19,7 @@ Every request must use the configured admin origin (`https://<CLOUDFLARE_WORKER_
 | `/.well-known/api-catalog` | API catalog (RFC 9727) | no |
 | `/openapi.json` | OpenAPI document for `/api` | no |
 | `/api/*` | REST API | yes |
-| `/mcp` | MCP server (answers `501` until issue #6) | yes |
+| `/mcp` | MCP server (answers `501` until issue [#6](https://github.com/andrewconnell/slingshot/issues/6)) | yes |
 
 A protected path takes an OAuth access token or an API token as `Authorization: Bearer <token>`. Without one it answers `401` with a `WWW-Authenticate` header that points at the protected resource metadata. A request body that is not valid JSON gets `400 invalid_request`. `GET /api/me` shows which account a token belongs to and how it signed in (`oauth` or `api_token`). Its response, like every token response, is `Cache-Control: no-store`.
 
@@ -47,7 +47,7 @@ Only identities on the allow-list can sign in. It is the Worker secret `CLOUDFLA
 github:<numeric user id>,microsoft:<tid>/<oid>
 ```
 
-Replace each `<...>` with a real value; never copy an example id into the secret. An empty list is valid and lets nobody in. A malformed entry fails closed: nobody signs in, and the Worker answers `500` naming the setting, never its value.
+Replace each `<...>` with a real value; never copy an example id into the secret. An empty list is valid and admits nobody. A malformed entry fails closed: nobody signs in, and the Worker answers `500` naming the setting, never its value.
 
 To find your own identity key, sign in once. The refusal page shows the key of the identity that signed in, so copy it into the allow-list secret and deploy again.
 
@@ -83,7 +83,7 @@ curl -X DELETE https://links.example.com/api/tokens/<id> \
   -H "Authorization: Bearer $SLINGSHOT_TOKEN"
 ```
 
-A token is `slt_` plus 43 base64url characters (32 random bytes). Only its SHA-256 (lowercase hex) is stored, so the plaintext cannot be recovered: copy it when it is created. No slow hash is needed. A slow hash protects low-entropy passwords from offline guessing, and a 256-bit random token cannot be guessed whatever the hash speed. A deterministic hash also lets the lookup use an index.
+A token is `slt_` plus 43 base64url characters (32 random bytes). Only its SHA-256 (lowercase hex) is stored, so the plaintext cannot be recovered: copy it when it is created. No slow hash is needed. A slow hash protects low-entropy passwords from offline guessing, and a 256-bit random token cannot be guessed whatever the hash speed. With a deterministic hash, the lookup can also use an index.
 
 ## REST API
 
