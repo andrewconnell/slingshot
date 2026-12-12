@@ -107,5 +107,6 @@ Follow-Up Actions:
 ## References
 
 - Issue: [#4](https://github.com/andrewconnell/slingshot/issues/4)
+- PR: [#18](https://github.com/andrewconnell/slingshot/pull/18)
 - Code: `packages/admin/src/og/fetch.ts`, tests in `packages/admin/test/og.test.ts`
 - Related ADRs: [0013](0013-admin-sign-in-is-an-oauth-server-with-an-allow-list.md), [0014](0014-admin-writes-go-through-services-with-kv-write-through-and-reconcile.md)

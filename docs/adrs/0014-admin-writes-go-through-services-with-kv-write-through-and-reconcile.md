@@ -106,5 +106,6 @@ Follow-Up Actions:
 ## References
 
 - Issue: [#4](https://github.com/andrewconnell/slingshot/issues/4)
+- PR: [#18](https://github.com/andrewconnell/slingshot/pull/18)
 - Code: `packages/admin/src/links/write.ts`, `packages/admin/src/links/change-log.ts`, `packages/admin/src/service/kv-sync.ts`
 - Related ADRs: [0001](0001-cloudflare-only-architecture.md), [0010](0010-kv-link-records-are-a-versioned-disposable-cache.md), [0015](0015-outbound-opengraph-fetching-policy.md)
