@@ -1,0 +1,25 @@
+# Cloudflare Workers
+
+Rules for the Worker packages (`packages/redirect`, `packages/admin`) and their `wrangler.*` files. See ADR [0001](../../docs/adrs/0001-cloudflare-only-architecture.md) for why everything runs on Cloudflare.
+
+## No instance values in `wrangler.*`
+
+This repo is public. A `wrangler.*` file holds no account id, zone, route, hostname, or real D1 or KV id. Every such value is a placeholder (`PLACEHOLDER_SET_BY_BOOTSTRAP`) that CI substitutes at deploy time from repository variables and secrets. A guard test under `scripts/` fails the build when a real id or a route appears in the tree.
+
+## Never deploy or mutate remotely from a local machine
+
+- Never run `wrangler deploy` locally. Deploys run in CI after the release gate, and the `deny` list in `.claude/settings.json` blocks the command.
+- Never run a Wrangler command with `--remote` (D1 queries, migrations, KV writes). Mutations against real resources run in CI.
+- Local work uses `--local` state and the Workers test pool.
+
+## Cron triggers use weekday names
+
+In a cron expression, write weekdays by name (`SUN`, `MON`), never by number. Cloudflare numbers weekdays differently from standard cron, so `0` is ambiguous; names read the same everywhere.
+
+## No persisted invocation logs on the admin Worker
+
+Never enable persisted invocation logs (`[observability.logs] invocation_logs` or equivalent) on the admin Worker. Its requests carry OAuth authorization codes and tokens in query strings, and persisted invocation logs would store them. Keep logging in code explicit and free of request URLs, query strings, and headers.
+
+## Coverage
+
+Coverage in the Workers pool uses the `istanbul` provider. The default `v8` provider does not work inside the Workers runtime.
