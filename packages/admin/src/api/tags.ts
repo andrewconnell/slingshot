@@ -18,6 +18,7 @@ const listTagsRoute = createRoute({
       description: "The account's tags with their link counts, by name.",
       content: { 'application/json': { schema: z.object({ tags: z.array(TagSchema) }) } },
     },
+    400: errorResponse('The request is not valid.'),
     401: errorResponse('No valid token.'),
   },
 });
