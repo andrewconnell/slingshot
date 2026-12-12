@@ -37,7 +37,7 @@ jobs:
       - name: Checkout the release tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.release.tag_name }}
+          ref: refs/tags/${{ github.event.release.tag_name }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -78,9 +78,10 @@ jobs:
           jq --arg v "$version" '.version = $v' packages/cli/package.json > "$RUNNER_TEMP/cli-package.json"
           mv "$RUNNER_TEMP/cli-package.json" packages/cli/package.json
 
-      # no install scripts: no dependency code runs while this job
-      # can mint the OIDC token (esbuild's binary is an optional
-      # dependency and needs none)
+      # no install scripts: no dependency install script runs while
+      # this job can mint the OIDC token (esbuild's binary is an
+      # optional dependency and needs none). prepack still runs
+      # esbuild during the publish step; that is accepted.
       - name: Install workspace dependencies
         run: npm ci --ignore-scripts
 
