@@ -4,10 +4,10 @@
     { "name": "CI_RELEASE_PLEASE_APP_CLIENT_ID", "kind": "var" },
     { "name": "CI_RELEASE_PLEASE_APP_PRIVATE_KEY", "kind": "secret", "source": "GitHub App settings > Private keys: generate a new key for the release-please GitHub App and paste the PEM" },
     { "name": "CI_DEPLOY_ENABLED", "kind": "var", "optional": true },
-    { "name": "CLOUDFLARE_ACCOUNT_ID", "kind": "var" },
+    { "name": "CLOUDFLARE_ACCOUNT_ID", "kind": "secret", "source": "Cloudflare dashboard > Workers & Pages: the account id shown in the sidebar" },
     { "name": "CLOUDFLARE_API_TOKEN", "kind": "secret", "source": "Cloudflare dashboard > My Profile > API Tokens: a token from the Edit Cloudflare Workers template, scoped to the instance account; the admin deploy also needs D1 Edit" },
-    { "name": "CLOUDFLARE_D1_DATABASE_ID", "kind": "var" },
-    { "name": "CLOUDFLARE_KV_LINKS_NAMESPACE_ID", "kind": "var" },
-    { "name": "CLOUDFLARE_WORKER_ADMIN_HOSTNAME", "kind": "var" }
+    { "name": "CLOUDFLARE_D1_DATABASE_ID", "kind": "secret", "source": "Cloudflare dashboard > Storage & Databases > D1: the id of the slingshot database" },
+    { "name": "CLOUDFLARE_KV_LINKS_NAMESPACE_ID", "kind": "secret", "source": "Cloudflare dashboard > Storage & Databases > KV: the id of the links namespace" },
+    { "name": "CLOUDFLARE_WORKER_ADMIN_HOSTNAME", "kind": "secret", "source": "the hostname the admin Worker is served on (issue #4)" }
   ]
 }

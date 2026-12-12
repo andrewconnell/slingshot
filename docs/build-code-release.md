@@ -104,11 +104,13 @@ The redirect deploy never applies D1 migrations: the admin deploy owns them, so 
 | Setting | Kind | What it is |
 | --- | --- | --- |
 | `CI_DEPLOY_ENABLED` | variable | Set to `true` to let the deploy workflows run. Optional: unset skips the deploy job. |
-| `CLOUDFLARE_ACCOUNT_ID` | variable | The Cloudflare account that hosts the Workers. |
+| `CLOUDFLARE_ACCOUNT_ID` | secret | The Cloudflare account that hosts the Workers. |
 | `CLOUDFLARE_API_TOKEN` | secret | API token from the Edit Cloudflare Workers template, scoped to the instance account. The admin deploy also needs D1 Edit. |
-| `CLOUDFLARE_D1_DATABASE_ID` | variable | The id of the D1 database, filled into `wrangler.toml` at deploy time. |
-| `CLOUDFLARE_KV_LINKS_NAMESPACE_ID` | variable | The id of the `LINKS` KV namespace, filled into `wrangler.toml` at deploy time. |
-| `CLOUDFLARE_WORKER_ADMIN_HOSTNAME` | variable | The admin Worker's hostname, passed to the redirect Worker with `wrangler deploy --var`. |
+| `CLOUDFLARE_D1_DATABASE_ID` | secret | The id of the D1 database, filled into `wrangler.toml` at deploy time. |
+| `CLOUDFLARE_KV_LINKS_NAMESPACE_ID` | secret | The id of the `LINKS` KV namespace, filled into `wrangler.toml` at deploy time. |
+| `CLOUDFLARE_WORKER_ADMIN_HOSTNAME` | secret | The admin Worker's hostname, passed to the redirect Worker with `wrangler deploy --var`. |
+
+Instance values are secrets even though they only name resources, because GitHub shows variable values in plain text in the step headers of public logs, while secrets show as `***`. `CI_DEPLOY_ENABLED` stays a variable: it is a feature switch, not an instance value.
 
 Deploy workflows are path-gated to their package and `core`, the root `package.json`, `package-lock.json` and `tsconfig.base.json` (the release commit changes only the first two, so leaving them out would mean a release never deploys), and the workflow file itself, with a `!**/*.md` negation, so documentation edits alone do not redeploy. The tests and builds are **never** gated. Only the deploy step and the jobs downstream of it wait, so `main` stays validated even while a deploy is held. Tests gate pull requests, never deploys (ADR [0006](adrs/0006-tests-gate-prs-not-deploys.md)).
 
