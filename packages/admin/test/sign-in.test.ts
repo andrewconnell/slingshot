@@ -117,18 +117,7 @@ describe('GitHub sign-in', () => {
     expect(await me.json()).toEqual({ accountId: DEFAULT_ACCOUNT_ID, via: 'oauth' });
 
     expect(upstreamVerifier).not.toBe('');
-    const text = logs.text();
-    for (const secret of [
-      session.accessToken,
-      session.refreshToken,
-      UPSTREAM_CODE.github,
-      'gho_x',
-      verifier,
-      upstreamVerifier,
-      'test-github-secret',
-    ]) {
-      expect(text).not.toContain(secret);
-    }
+    expect(logs.text()).toBe('');
   });
 
   it('refuses an identity not on the allow-list with its key, writing no identity', async () => {
@@ -236,6 +225,25 @@ describe('consent', () => {
     expect(res.status).toBe(400);
     expect(res.headers.get('Location')).toBeNull();
     expect(await res.text()).toContain('not started in this browser');
+  });
+
+  it('refuses to approve with a consent cookie of the right name but a wrong value', async () => {
+    const jar = new CookieJar();
+    const client = await registerClient();
+    const { handle, res } = await startSignIn(jar, client, (await clientPkce()).challenge);
+    const name = /^([^=]+)=/.exec(res.headers.getSetCookie()[0] ?? '')?.[1] ?? '';
+    expect(name).toMatch(/^__Host-oauth-consent-/);
+    const forged = await exports.default.fetch(
+      new Request(`${ORIGIN}/authorize`, {
+        method: 'POST',
+        headers: { Cookie: `${name}=forged` },
+        body: new URLSearchParams({ handle, provider: 'github' }),
+        redirect: 'manual',
+      }),
+    );
+    expect(forged.status).toBe(400);
+    expect(forged.headers.get('Location')).toBeNull();
+    expect(await forged.text()).toContain('not started in this browser');
   });
 
   it('sets the consent cookie HttpOnly, Secure, SameSite=Lax and short-lived', async () => {

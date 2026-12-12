@@ -70,6 +70,12 @@ describe('consent page', () => {
     expect(page).not.toContain('on your computer');
   });
 
+  it('lists the scopes that will be granted, not the ones requested', () => {
+    const page = consentPage({ ...DESCRIPTION, scope: ['<b>other</b>', 'admin'] }, 'h');
+    expect(page).toContain('<ul><li>admin</li></ul>');
+    expect(page).not.toContain('other');
+  });
+
   it('warns about a loopback redirect', () => {
     const page = consentPage({ ...DESCRIPTION, redirectHost: '127.0.0.1', redirectIsLoopback: true }, 'h');
     expect(page).toContain('on your computer');
@@ -88,7 +94,6 @@ describe('consent page', () => {
         clientName: '<b>n</b>',
         clientDomain: '<b>d</b>',
         redirectHost: '<b>r</b>',
-        scope: ['<b>s</b>'],
       },
       '"><b>h</b>',
     );
