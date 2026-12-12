@@ -40,8 +40,11 @@ export interface VerifyReport {
 }
 
 const EXPECTED_FILE = 'verify-expected.json';
-const REPORT_FILE = 'verify-report.json';
+const PREVIOUS_FILE = 'verify-expected.previous.json';
+const reportFile = (mode: 'via' | 'live') => `verify-report-${mode}.json`;
 const NOT_RECORDED = 'not recorded';
+const NOT_RECORDED_NOTE =
+  'not recorded before cutover; check it by hand against short.io';
 
 /**
  * One GET without following redirects. A failure is an answer too
@@ -60,8 +63,10 @@ export async function probeUrl(
       headers: { 'user-agent': VERIFY_USER_AGENT, ...headers },
       signal: AbortSignal.timeout(VERIFY_TIMEOUT_MS),
     });
-    await res.body?.cancel();
-    return { status: res.status, location: res.headers.get('location') };
+    const observed = { status: res.status, location: res.headers.get('location') };
+    // the answer is in; a body that will not close does not undo it
+    await res.body?.cancel().catch(() => undefined);
+    return observed;
   } catch (error) {
     const timedOut =
       error instanceof DOMException &&
@@ -189,6 +194,17 @@ export async function verify(args: string[], deps: Deps): Promise<number> {
   const intervalMs = readInterval(values['interval-ms']) ?? 100;
   const archive = new Archive(archiveDir(deps, values['archive-dir']));
 
+  if (!isLive) {
+    // after cutover the domain answers from Slingshot, so a new
+    // recording would hold Slingshot's own answers
+    const liveReport = archive.path(host, reportFile('live'));
+    if ((await archive.readJson([host, reportFile('live')])) !== null) {
+      throw new UsageError(
+        `short.io's answers can't be recorded after cutover, because a live report exists; delete ${liveReport} to record them again on purpose.`,
+      );
+    }
+  }
+
   let recorded: Map<string, Observed> | null = null;
   if (isLive) {
     const parts = [host, EXPECTED_FILE];
@@ -212,7 +228,7 @@ export async function verify(args: string[], deps: Deps): Promise<number> {
   const pacer = new Pacer(intervalMs, deps);
   const path = (slug: string) => `https://${host}/${encodeURIComponent(slug)}`;
   const mismatches: Mismatch[] = [];
-  const expectedAnswers: Record<string, Observed> = {};
+  const expectedAnswers = new Map<string, Observed>();
 
   // --live checks what was recorded, then reports what was not
   const checked = recorded === null ? slugs : [...recorded.keys()];
@@ -222,7 +238,7 @@ export async function verify(args: string[], deps: Deps): Promise<number> {
     let actual: Observed;
     if (recorded === null) {
       expected = await probeUrl(deps, path(slug));
-      expectedAnswers[slug] = expected;
+      expectedAnswers.set(slug, expected);
       actual = await probeUrl(
         deps,
         `https://${via}/${encodeURIComponent(slug)}`,
@@ -245,11 +261,14 @@ export async function verify(args: string[], deps: Deps): Promise<number> {
   }
 
   if (recorded === null) {
+    const earlier = await archive.readJson([host, EXPECTED_FILE]);
+    if (earlier !== null) await archive.writeJson([host, PREVIOUS_FILE], earlier);
     await archive.writeJson([host, EXPECTED_FILE], {
       version: 1,
       domain: host,
       recordedAt: deps.now().toISOString(),
-      expected: expectedAnswers,
+      // fromEntries, so a slug named __proto__ stays a key
+      expected: Object.fromEntries(expectedAnswers),
     });
   }
   const report: VerifyReport = {
@@ -260,12 +279,12 @@ export async function verify(args: string[], deps: Deps): Promise<number> {
     checked: total,
     mismatches,
   };
-  await archive.writeJson([host, REPORT_FILE], report);
+  await archive.writeJson([host, reportFile(report.mode)], report);
 
   for (const m of mismatches) {
     if (m.expected === null || m.actual === null) {
       deps.out(
-        `MISMATCH ${m.slug}: ${NOT_RECORDED} (run verify --via again after the last import)`,
+        `MISMATCH ${m.slug}: ${NOT_RECORDED_NOTE}`,
       );
       continue;
     }

@@ -133,7 +133,7 @@ describe('verify --via', () => {
         c: { status: 301, location: DEST },
       },
     });
-    expect(readArchive(deps, 'aconn.me', 'verify-report.json')).toEqual({
+    expect(readArchive(deps, 'aconn.me', 'verify-report-via.json')).toEqual({
       version: 1,
       domain: 'aconn.me',
       mode: 'via',
@@ -147,7 +147,10 @@ describe('verify --via', () => {
     const { deps } = setup();
     await verify([...via, '--interval-ms', '250'], deps);
     expect(deps.sleeps).toEqual([250, 250]);
-    expect([...deps.stdout, ...deps.stderr].join('\n')).not.toContain('slt_secret_value');
+    const files = ['verify-expected.json', 'verify-report-via.json'].map((f) =>
+      readFileSync(archivePath(deps, 'aconn.me', f), 'utf8'),
+    );
+    expect([...deps.stdout, ...deps.stderr, ...files].join('\n')).not.toContain('slt_secret_value');
   });
 
   it('sends the punycode hostname in the header and encodes the slug', async () => {
@@ -174,7 +177,7 @@ describe('verify --via', () => {
       `MISMATCH b: short.io 301 ${DEST} | slingshot 302 ${DEST}`,
       'aconn.me: 3 slugs checked, 1 mismatch.',
     ]);
-    const report = readArchive(deps, 'aconn.me', 'verify-report.json');
+    const report = readArchive(deps, 'aconn.me', 'verify-report-via.json');
     expect(report.mismatches).toEqual([
       {
         slug: 'b',
@@ -230,7 +233,7 @@ describe('verify --via', () => {
       `MISMATCH b: short.io 301 ${DEST} | slingshot error (request failed)`,
     );
     expect(JSON.stringify([deps.stdout, deps.stderr])).not.toContain('secret-cause');
-    const report = readArchive(deps, 'aconn.me', 'verify-report.json');
+    const report = readArchive(deps, 'aconn.me', 'verify-report-via.json');
     expect(report.mismatches[0].actual).toEqual({ error: 'request failed' });
   });
 
@@ -249,6 +252,57 @@ describe('verify --via', () => {
     expect(readArchive(deps, 'aconn.me', 'verify-expected.json').expected.a).toEqual({
       error: 'timed out',
     });
+  });
+
+  it('keeps a slug named __proto__ in the record', async () => {
+    const links = [apiLink('__proto__'), apiLink('a')];
+    const routes = {
+      'GET https://aconn.me/__proto__': () => redirect(301, DEST),
+      'GET https://verify.example.net/__proto__': () => redirect(301, DEST),
+    };
+    const { deps } = setup({ links, routes });
+    expect(await verify(via, deps)).toBe(0);
+    const text = readFileSync(archivePath(deps, 'aconn.me', 'verify-expected.json'), 'utf8');
+    expect(Object.keys(JSON.parse(text).expected)).toEqual(['__proto__', 'a']);
+    const again = setup({ links, routes, deps: testDeps({ env, cwd: deps.cwd }) });
+    expect(await verify(live, again.deps)).toBe(0);
+    expect(again.deps.stdout).toEqual(['aconn.me: 2 slugs checked, 0 mismatches.']);
+  });
+
+  it('copies an earlier record to verify-expected.previous.json before replacing it', async () => {
+    const first = setup({ routes: { [shortio('a')]: () => redirect(301, 'https://old.example/') } });
+    await verify(via, first.deps);
+    const old = readArchive(first.deps, 'aconn.me', 'verify-expected.json');
+    const second = setup({ deps: testDeps({ env, cwd: first.deps.cwd, now: () => new Date('2026-12-13T00:00:00.000Z') }) });
+    await verify(via, second.deps);
+    expect(readArchive(second.deps, 'aconn.me', 'verify-expected.previous.json')).toEqual(old);
+    expect(readArchive(second.deps, 'aconn.me', 'verify-expected.json').recordedAt).toBe('2026-12-13T00:00:00.000Z');
+  });
+
+  it('writes no previous copy on the first recording', async () => {
+    const { deps } = setup();
+    await verify(via, deps);
+    expect(existsSync(archivePath(deps, 'aconn.me', 'verify-expected.previous.json'))).toBe(false);
+  });
+
+  it('refuses after a live run, and records nothing', async () => {
+    const { deps, calls } = setup();
+    writeArchive(deps, ['aconn.me', 'verify-report-live.json'], { version: 1, mode: 'live' });
+    expect(await main(['verify', ...via], deps)).toBe(2);
+    const file = archivePath(deps, 'aconn.me', 'verify-report-live.json');
+    expect(deps.stderr[0]).toContain("short.io's answers can't be recorded after cutover");
+    expect(deps.stderr[0]).toContain(`delete ${file} to record them again on purpose`);
+    expect(calls).toEqual([]);
+    expect(existsSync(archivePath(deps, 'aconn.me', 'verify-expected.json'))).toBe(false);
+  });
+
+  it('keeps the via report when a live run follows', async () => {
+    const { deps } = setup();
+    await verify(via, deps);
+    const viaReport = readArchive(deps, 'aconn.me', 'verify-report-via.json');
+    await verify(live, deps);
+    expect(readArchive(deps, 'aconn.me', 'verify-report-via.json')).toEqual(viaReport);
+    expect(existsSync(archivePath(deps, 'aconn.me', 'verify-report-live.json'))).toBe(true);
   });
 
   it('fails when the domain has no imported links', async () => {
@@ -295,7 +349,7 @@ describe('verify --live', () => {
       'https://aconn.me/c',
     ]);
     expect(probes(calls).every((c) => c.headers.get('x-slingshot-host') === null)).toBe(true);
-    expect(readArchive(deps, 'aconn.me', 'verify-report.json').mode).toBe('live');
+    expect(readArchive(deps, 'aconn.me', 'verify-report-live.json').mode).toBe('live');
   });
 
   it('fails when a live answer changed', async () => {
@@ -315,11 +369,11 @@ describe('verify --live', () => {
     const { deps, calls } = liveSetup({ links: [...imported, apiLink('d')] });
     expect(await verify(live, deps)).toBe(1);
     expect(deps.stdout).toEqual([
-      'MISMATCH d: not recorded (run verify --via again after the last import)',
+      'MISMATCH d: not recorded before cutover; check it by hand against short.io',
       'aconn.me: 4 slugs checked, 1 mismatch.',
     ]);
     expect(probes(calls).map((c) => c.url)).not.toContain('https://aconn.me/d');
-    const report = readArchive(deps, 'aconn.me', 'verify-report.json');
+    const report = readArchive(deps, 'aconn.me', 'verify-report-live.json');
     expect(report.mismatches).toEqual([
       { slug: 'd', expected: null, actual: null, hint: 'not recorded' },
     ]);
@@ -394,6 +448,15 @@ describe('probeUrl', () => {
       `SlingshotVerifyBot/${VERSION} (+https://github.com/andrewconnell/slingshot)`,
     );
     expect(VERIFY_TIMEOUT_MS).toBe(15000);
+  });
+
+  it('keeps the answer when cancelling the body fails', async () => {
+    const res = new Response('x', { status: 301, headers: { location: '/y' } });
+    Object.defineProperty(res, 'body', {
+      value: { cancel: () => Promise.reject(new Error('cancel failed')) },
+    });
+    const deps = testDeps({ fetch: () => Promise.resolve(res) });
+    expect(await probeUrl(deps, 'https://aconn.me/a')).toEqual({ status: 301, location: '/y' });
   });
 
   it('cancels the body and reads status and Location', async () => {
