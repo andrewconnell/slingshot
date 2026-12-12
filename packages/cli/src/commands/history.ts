@@ -306,11 +306,14 @@ export async function importHistory(
       await archive.writeJson(checkpointParts, checkpoint);
       report.done += 1;
 
-      // null when no daily series was imported, so with
-      // --breakdowns-only every total with clicks lands in the report
+      // the daily clicks sent, after the 10000-day cut; null when no
+      // daily series was sent, so with --breakdowns-only every total
+      // with clicks lands in the report
       const { totalClicks } = readTotals(stats);
       const seriesClicks =
-        series.ok && !breakdownsOnly ? series.seriesClicks : null;
+        series.ok && !breakdownsOnly
+          ? days.daily.reduce((sum, day) => sum + day.clicks, 0)
+          : null;
       if (totalClicks !== null && totalClicks !== (seriesClicks ?? 0)) {
         report.totalsMismatch.push({ shortioId, totalClicks, seriesClicks });
       }

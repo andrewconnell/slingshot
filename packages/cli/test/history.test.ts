@@ -510,8 +510,10 @@ describe('import-history', () => {
     });
     expect(await importHistory(['--domain', 'aconn.me'], deps)).toBe(0);
     const report = readArchive(deps, 'aconn.me', 'history-report.json');
+    // compared with the daily clicks sent, after the 10000-day cut
     expect(report.totalsMismatch).toEqual([
       { shortioId: 'lnk_1', totalClicks: 9, seriesClicks: 7 },
+      { shortioId: 'lnk_3', totalClicks: 10_001, seriesClicks: 10_000 },
     ]);
     expect(report.breakdownsDropped).toEqual([{ shortioId: 'lnk_2', dropped: 6 }]);
     expect(report.daysDropped).toEqual([{ shortioId: 'lnk_3', dropped: 1 }]);
@@ -521,7 +523,7 @@ describe('import-history', () => {
     expect(sent[2]!.body.daily[0].date).toBe('1990-01-02');
     expect(deps.stdout).toEqual(
       expect.arrayContaining([
-        "1 link: short.io's total clicks differ from the imported daily clicks; the totals are in the report.",
+        "2 links: short.io's total clicks differ from the imported daily clicks; the totals are in the report.",
         '1 link had more than 2000 breakdown rows; the rows with the fewest clicks stay only in the archived stats.',
         '1 link had more than 10000 days; the earliest stay only in the archived stats.',
       ]),
