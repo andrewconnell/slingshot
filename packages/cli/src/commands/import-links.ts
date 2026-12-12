@@ -1,0 +1,175 @@
+import { Archive } from '../archive.ts';
+import {
+  archiveDir,
+  EXIT,
+  parseHostnameArg,
+  parseOptions,
+  UsageError,
+} from '../config.ts';
+import type { Deps } from '../deps.ts';
+import { HttpError } from '../http.ts';
+import {
+  toCreateBody,
+  toUpdateBody,
+  type ImportOutcome,
+  type ImportReport,
+  type ImportWarning,
+} from '../import/map.ts';
+import { shortioFromEnv } from '../shortio/client.ts';
+import { slingshotFromEnv } from '../slingshot/client.ts';
+import type { ApiLink } from '../slingshot/types.ts';
+
+const OUTCOMES: ImportOutcome[] = [
+  'created',
+  'updated',
+  'unchanged',
+  'skipped',
+  'failed',
+];
+
+function readOg(value: string | undefined): 'fetch' | 'skip' {
+  if (value === undefined || value === 'fetch' || value === 'skip') {
+    return value ?? 'fetch';
+  }
+  throw new UsageError('--og must be fetch or skip.');
+}
+
+/** `<code>: <message>` for an API answer, the message alone otherwise. */
+function describeFailure(error: HttpError): string {
+  return error.code === null ? error.message : `${error.code}: ${error.message}`;
+}
+
+/**
+ * Creates or updates Slingshot links from a domain's short.io links,
+ * keyed by short.io id, so running it again writes only what changed.
+ * short.io's raw export is archived before any write.
+ */
+export async function importLinks(
+  args: string[],
+  deps: Deps,
+): Promise<number> {
+  const { values } = parseOptions(args, {
+    domain: { type: 'string' },
+    'archive-dir': { type: 'string' },
+    'api-url': { type: 'string' },
+    og: { type: 'string' },
+    'dry-run': { type: 'boolean' },
+  });
+  if (values.domain === undefined) {
+    throw new UsageError('Pass --domain <hostname>.');
+  }
+  const host = parseHostnameArg(values.domain);
+  const og = readOg(values.og);
+  const dryRun = values['dry-run'] === true;
+  const slingshot = slingshotFromEnv(deps, values['api-url']);
+  const shortio = shortioFromEnv(deps);
+  const archive = new Archive(archiveDir(deps, values['archive-dir']));
+
+  if ((await slingshot.getDomain(host)) === null) {
+    throw new UsageError(
+      `${host} is not a Slingshot domain yet. Create it with POST /api/domains first.`,
+    );
+  }
+  const listed = await shortio.listDomains();
+  const domain = listed.domains.find((d) => d.hostname === host);
+  if (domain === undefined) {
+    throw new UsageError(
+      listed.unparsed > 0
+        ? `${host} may be one of the ${listed.unparsed} ${listed.unparsed === 1 ? 'domain' : 'domains'} that could not be parsed.`
+        : `short.io has no domain ${host}.`,
+    );
+  }
+  const { raw, links, unparsed } = await shortio.listLinks(domain.id);
+  await archive.writeJson([host, 'shortio-links.json'], raw);
+
+  const existing = new Map<string, ApiLink>();
+  for await (const link of slingshot.listLinks(host)) {
+    if (link.shortioId !== null) existing.set(link.shortioId, link);
+  }
+
+  const counts = Object.fromEntries(
+    OUTCOMES.map((outcome) => [outcome, 0]),
+  ) as Record<ImportOutcome, number>;
+  const entries: ImportReport['links'] = [];
+  for (const link of links) {
+    const entry: ImportReport['links'][number] = {
+      idString: link.idString,
+      slug: link.slug,
+      outcome: 'unchanged',
+    };
+    const made = toCreateBody(link, host, og);
+    if (!made.ok) {
+      entry.outcome = 'skipped';
+      entry.reason = made.reason;
+    } else {
+      const warnings: ImportWarning[] = made.warnings;
+      if (warnings.length > 0) entry.warnings = warnings;
+      const found = existing.get(link.idString);
+      const patch = found === undefined ? null : toUpdateBody(link, found, og);
+      try {
+        if (found === undefined) {
+          entry.outcome = 'created';
+          if (!dryRun) entry.linkId = (await slingshot.createLink(made.body)).id;
+        } else if (patch !== null) {
+          entry.outcome = 'updated';
+          entry.linkId = found.id;
+          if (!dryRun) await slingshot.updateLink(found.id, patch);
+        } else {
+          entry.linkId = found.id;
+        }
+      } catch (error) {
+        // a lost response to a create is picked up by the next run
+        if (!(error instanceof HttpError)) throw error;
+        entry.outcome = 'failed';
+        delete entry.linkId;
+        entry.reason =
+          describeFailure(error) +
+          (error.code === 'shortio_id_taken'
+            ? '; run import-links again to pick it up'
+            : '');
+      }
+    }
+    counts[entry.outcome] += 1;
+    entries.push(entry);
+    if (entry.outcome !== 'unchanged') {
+      const reason = entry.reason === undefined ? '' : `: ${entry.reason}`;
+      deps.out(
+        `${entry.outcome} ${entry.slug ?? '(no slug)'} (${entry.idString})${reason}`,
+      );
+    }
+  }
+
+  const listedIds = new Set(links.map((link) => link.idString));
+  const orphans: ImportReport['orphans'] = [];
+  for (const [shortioId, found] of existing) {
+    if (!listedIds.has(shortioId)) {
+      orphans.push({ linkId: found.id, shortioId, slug: found.slug });
+    }
+  }
+
+  if (!dryRun) {
+    const report: ImportReport = {
+      version: 1,
+      domain: host,
+      generatedAt: deps.now().toISOString(),
+      counts,
+      links: entries,
+      orphans,
+    };
+    await archive.writeJson([host, 'import-report.json'], report);
+  }
+
+  if (unparsed > 0) deps.out(`${unparsed} short.io links could not be parsed.`);
+  deps.out(
+    `${host}: ${links.length} short.io links: ${counts.created} created, ${counts.updated} updated, ${counts.unchanged} unchanged, ${counts.skipped} skipped, ${counts.failed} failed.`,
+  );
+  if (orphans.length > 0) {
+    deps.out(
+      `${orphans.length} Slingshot links have a short.io id that short.io no longer lists.`,
+    );
+  }
+  if (dryRun) deps.out('Dry run: nothing was written to Slingshot.');
+  return counts.skipped > 0 || counts.failed > 0 || unparsed > 0
+    ? EXIT.problems
+    : EXIT.ok;
+}

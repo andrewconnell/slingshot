@@ -40,6 +40,11 @@ describe('main', () => {
     expect(USAGE).toContain('whoami');
   });
 
+  it('registers import-links and lists it in the usage text', () => {
+    expect(Object.keys(COMMANDS)).toContain('import-links');
+    expect(USAGE).toContain('import-links');
+  });
+
   it('runs a known command and returns its result', async () => {
     const deps = testDeps();
     const seen: string[][] = [];

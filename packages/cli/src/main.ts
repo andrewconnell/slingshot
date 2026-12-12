@@ -1,3 +1,4 @@
+import { importLinks } from './commands/import-links.ts';
 import { inventory } from './commands/inventory.ts';
 import { whoami } from './commands/whoami.ts';
 import { EXIT, UsageError } from './config.ts';
@@ -10,15 +11,20 @@ export { EXIT };
 export type Command = (args: string[], deps: Deps) => Promise<number>;
 
 // Each command task adds its entry here and its line to USAGE.
-export const COMMANDS: Record<string, Command> = { inventory, whoami };
+export const COMMANDS: Record<string, Command> = {
+  'import-links': importLinks,
+  inventory,
+  whoami,
+};
 
 export const USAGE = `Usage: slingshot <command> [options]
 
 Commands:
-  inventory   List slugs and features a migration would misread
-  whoami      Check the API token and show the account
-  help        Show this help
-  --version   Print the version`;
+  inventory     List slugs and features a migration would misread
+  import-links  Create or update Slingshot links from short.io
+  whoami        Check the API token and show the account
+  help          Show this help
+  --version     Print the version`;
 
 const HELP_LINE = 'Run "slingshot help" for usage.';
 
