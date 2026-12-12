@@ -233,6 +233,8 @@ export async function searchLinks(
   ctx: ServiceContext,
   query: SearchQueryInput,
 ): Promise<{ links: Link[]; nextCursor: string | null }> {
+  // decoded first, so a bad cursor is refused whatever the filters are
+  const cursor = query.cursor === undefined ? null : decodeCursor(query.cursor);
   const where = ['d.account_id = ?'];
   const values: (string | number)[] = [ctx.accountId];
   const add = (fragment: string, ...bound: (string | number)[]) => {
@@ -295,8 +297,7 @@ export async function searchLinks(
   if (query.shortioId !== undefined) {
     add('l.shortio_id = ?', query.shortioId);
   }
-  if (query.cursor !== undefined) {
-    const cursor = decodeCursor(query.cursor);
+  if (cursor !== null) {
     add('(l.created_at < ? OR (l.created_at = ? AND l.id < ?))', cursor.createdAt, cursor.createdAt, cursor.id);
   }
   const { results } = await ctx.env.DB.prepare(

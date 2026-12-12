@@ -30,7 +30,7 @@ async function setup() {
 async function search(token: string, query: string) {
   const res = await callApi(token, 'GET', `/links${query === '' ? '' : `?${query}`}`);
   expect(res.status).toBe(200);
-  return res.body as { links: { slug: string }[]; nextCursor: string | null };
+  return res.body as { links: { slug: string; id: string }[]; nextCursor: string | null };
 }
 
 async function slugs(token: string, query: string): Promise<string[]> {
@@ -86,12 +86,41 @@ describe('GET /links paging', () => {
       text('[1,2]'),
       text('["a"]'),
       base64url(new Uint8Array([0xff])),
+      base64url(new Uint8Array([0xef, 0xbb, 0xbf, ...new TextEncoder().encode('["a","b"]')])),
     ];
     for (const cursor of cursors) {
       const res = await callApi(token, 'GET', `/links?cursor=${cursor}`);
       expect(res.status, cursor).toBe(400);
       expect(res.body.error.code, cursor).toBe('invalid_cursor');
     }
+  });
+
+  it('refuses a bad cursor even with an invalid domain', async () => {
+    const { token } = await setup();
+    const res = await callApi(token, 'GET', '/links?domain=bad%2Fhost&cursor=garbage');
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('invalid_cursor');
+  });
+
+  it('pages rows that share a created_at without repeats or gaps', async () => {
+    const { token, host } = await setup();
+    const ids: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      const created = await createLinkViaApi(
+        token,
+        imported(host, `tie${i}`, '2020-01-01T00:00:00Z'),
+      );
+      ids.push(created.id);
+    }
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const page = await search(token, `limit=1${cursor === null ? '' : `&cursor=${cursor}`}`);
+      seen.push(...page.links.map((l) => l.id));
+      cursor = page.nextCursor;
+    } while (cursor !== null);
+    expect(seen.toSorted()).toEqual(ids.toSorted());
+    expect(seen).toEqual(seen.toSorted().toReversed());
   });
 
   it('refuses a bad limit', async () => {
@@ -110,7 +139,10 @@ describe('GET /links paging', () => {
     await createLinkViaApi(theirs.token, link(theirs.host, 'theirs'));
     expect(await slugs(mine.token, '')).toEqual(['mine']);
     expect(await slugs(theirs.token, '')).toEqual(['theirs']);
-    expect(await slugs(mine.token, `tag=none&domain=${theirs.host}`)).toEqual([]);
+    const asked = await search(mine.token, `domain=${theirs.host}`);
+    expect(asked).toEqual({ links: [], nextCursor: null });
+    // the same answer as for a hostname nobody has, so existence does not leak
+    expect(asked).toEqual(await search(mine.token, 'domain=unknown.example.net'));
   });
 
   it('sets no-store', async () => {
