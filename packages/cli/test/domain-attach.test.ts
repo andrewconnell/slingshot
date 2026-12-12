@@ -1,0 +1,405 @@
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
+import { CLOUDFLARE_API } from '../src/cloudflare/client.ts';
+import {
+  ATTACH_FOLLOW_UPS,
+  domainAttach,
+  type AttachFollowUp,
+} from '../src/commands/domain-attach.ts';
+import { COMMANDS, main } from '../src/main.ts';
+import { testDeps, type TestDeps } from './helpers/deps.ts';
+import { fakeFetch, jsonReply, type RecordedCall, type Reply } from './helpers/fetch.ts';
+
+const API = 'https://links.example.com';
+const CF_TOKEN = 'cf_secret';
+const SLING_TOKEN = 'slt_secret_value';
+const env = {
+  CLOUDFLARE_API_TOKEN: CF_TOKEN,
+  CLOUDFLARE_ACCOUNT_ID: 'acc123',
+  SLINGSHOT_API_URL: API,
+  SLINGSHOT_API_TOKEN: SLING_TOKEN,
+};
+const ok = (result: unknown) => jsonReply(200, { success: true, result });
+const failure = (code: number, message: string) =>
+  jsonReply(400, { success: false, errors: [{ code, message }] });
+
+const domainRoute = `GET ${API}/api/domains/aconn.me`;
+const zoneRoute = `GET ${CLOUDFLARE_API}/zones?name=aconn.me&account.id=acc123`;
+const workerRoute = `GET ${CLOUDFLARE_API}/accounts/acc123/workers/domains?hostname=aconn.me`;
+const recordsRoute = `GET ${CLOUDFLARE_API}/zones/z1/dns_records?name=aconn.me&per_page=100`;
+const putRoute = `PUT ${CLOUDFLARE_API}/accounts/acc123/workers/domains`;
+const deleteRoute = `DELETE ${CLOUDFLARE_API}/zones/z1/dns_records/r1`;
+const postRoute = `POST ${CLOUDFLARE_API}/zones/z1/dns_records`;
+
+const cname = {
+  id: 'r1',
+  type: 'CNAME',
+  name: 'aconn.me',
+  content: 'cname.short.io',
+  ttl: 1,
+  proxied: false,
+  comment: 'raw field',
+};
+
+function routes(over: Record<string, Reply | Reply[]> = {}) {
+  return {
+    [domainRoute]: jsonReply(200, { hostname: 'aconn.me' }),
+    [zoneRoute]: ok([{ id: 'z1', name: 'aconn.me' }]),
+    [workerRoute]: ok([]),
+    [recordsRoute]: ok([]),
+    [putRoute]: ok({ id: 'dom1' }),
+    [deleteRoute]: ok({ id: 'r1' }),
+    [postRoute]: ok({ id: 'r2' }),
+    ...over,
+  };
+}
+
+function setup(over: Record<string, Reply | Reply[]> = {}) {
+  const { fetch, calls } = fakeFetch(routes(over));
+  const deps = testDeps({ fetch, env });
+  return { deps, calls };
+}
+
+const count = (calls: RecordedCall[], method: string) =>
+  calls.filter((c) => c.method === method).length;
+const output = (deps: TestDeps) => [...deps.stdout, ...deps.stderr].join('\n');
+const recordsFile = (deps: TestDeps) =>
+  join(deps.cwd, 'slingshot-archive', 'aconn.me', 'dns-records-before-attach.json');
+
+function filesUnder(dir: string): string[] {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
+    entry.isDirectory()
+      ? filesUnder(join(dir, entry.name))
+      : [join(dir, entry.name)],
+  );
+}
+
+describe('domain attach', () => {
+  it('attaches a domain with no records in one PUT', async () => {
+    const { deps, calls } = setup();
+    expect(await domainAttach(['aconn.me'], deps)).toBe(0);
+    expect(count(calls, 'PUT')).toBe(1);
+    expect(count(calls, 'DELETE')).toBe(0);
+    expect(deps.stdout).toEqual([
+      'Attached aconn.me to slingshot-redirect (zone aconn.me).',
+    ]);
+    expect(existsSync(recordsFile(deps))).toBe(false);
+  });
+
+  it('ignores records that are not A, AAAA or CNAME', async () => {
+    const mx = { ...cname, id: 'r9', type: 'MX' };
+    const { deps, calls } = setup({ [recordsRoute]: ok([mx]) });
+    expect(await domainAttach(['aconn.me'], deps)).toBe(0);
+    expect(count(calls, 'PUT')).toBe(1);
+  });
+
+  it('blocks on an existing record and names --replace-records', async () => {
+    const { deps, calls } = setup({ [recordsRoute]: ok([cname]) });
+    expect(await domainAttach(['aconn.me'], deps)).toBe(1);
+    const text = output(deps);
+    expect(text).toContain('1 DNS record blocks the attach for aconn.me:');
+    expect(text).toContain('CNAME aconn.me → cname.short.io');
+    expect(text).toContain(
+      'This is the cutover step for aconn.me. Run verify --via first, then rerun with --replace-records.',
+    );
+    expect(count(calls, 'DELETE') + count(calls, 'PUT')).toBe(0);
+  });
+
+  it('counts several blocking records', async () => {
+    const aaaa = { ...cname, id: 'r2', type: 'AAAA', content: '2001:db8::1' };
+    const { deps } = setup({ [recordsRoute]: ok([cname, aaaa]) });
+    expect(await domainAttach(['aconn.me'], deps)).toBe(1);
+    expect(output(deps)).toContain('2 DNS records block the attach for aconn.me:');
+    expect(output(deps)).toContain('AAAA aconn.me → 2001:db8::1');
+  });
+
+  it('saves the records before the first delete, then attaches', async () => {
+    let savedBeforeDelete: unknown = null;
+    let deps!: TestDeps;
+    const made = setup({
+      [recordsRoute]: ok([cname]),
+      [deleteRoute]: () => {
+        savedBeforeDelete = JSON.parse(readFileSync(recordsFile(deps), 'utf8'));
+        return ok({ id: 'r1' });
+      },
+    });
+    deps = made.deps;
+    expect(await domainAttach(['aconn.me', '--replace-records'], deps)).toBe(0);
+    expect(savedBeforeDelete).toEqual({
+      version: 1,
+      hostname: 'aconn.me',
+      zone: { id: 'z1', name: 'aconn.me' },
+      savedAt: '2026-12-12T00:00:00.000Z',
+      records: [cname],
+    });
+    expect(made.calls.map((c) => c.method).filter((m) => m !== 'GET')).toEqual([
+      'DELETE',
+      'PUT',
+    ]);
+    expect(output(deps)).toContain(
+      `Attached aconn.me to slingshot-redirect (zone aconn.me). Rollback: delete the Custom Domain and restore the records in ${recordsFile(deps)}.`,
+    );
+    expect(statSync(recordsFile(deps)).mode & 0o777).toBe(0o600);
+  });
+
+  it('restores the records when the attach fails', async () => {
+    const { deps, calls } = setup({
+      [recordsRoute]: ok([cname]),
+      [putRoute]: failure(100117, 'conflict'),
+    });
+    const follow = vi.fn();
+    const code = await domainAttach(
+      ['aconn.me', '--replace-records'],
+      deps,
+      [{ name: 'x', run: follow }],
+    );
+    expect(code).toBe(1);
+    expect(count(calls, 'DELETE')).toBe(1);
+    const posts = calls.filter((c) => c.method === 'POST');
+    expect(posts).toHaveLength(1);
+    expect(JSON.parse(posts[0]?.body ?? 'null')).toEqual({
+      type: 'CNAME',
+      name: 'aconn.me',
+      content: 'cname.short.io',
+      ttl: 1,
+      proxied: false,
+    });
+    expect(output(deps)).toContain(
+      `Attach failed: Cloudflare: conflict. Restored 1 DNS record from ${recordsFile(deps)}.`,
+    );
+    expect(follow).not.toHaveBeenCalled();
+  });
+
+  it('tells the operator to restore by hand when the restore fails too', async () => {
+    const { deps, calls } = setup({
+      [recordsRoute]: ok([cname]),
+      [putRoute]: failure(100117, 'conflict'),
+      [postRoute]: failure(81057, 'exists'),
+    });
+    expect(await domainAttach(['aconn.me', '--replace-records'], deps)).toBe(1);
+    expect(count(calls, 'POST')).toBe(1);
+    const text = output(deps);
+    expect(text).toContain('Attach failed: Cloudflare: conflict.');
+    expect(text).toContain('Restore failed: Cloudflare: exists.');
+    expect(text).toContain(recordsFile(deps));
+    expect(text).toContain('Cloudflare dashboard');
+  });
+
+  it('restores the records already deleted when a later delete fails', async () => {
+    const second = { ...cname, id: 'r2', type: 'A', content: '192.0.2.1' };
+    const { deps, calls } = setup({
+      [recordsRoute]: ok([cname, second]),
+      [`DELETE ${CLOUDFLARE_API}/zones/z1/dns_records/r2`]: failure(7003, 'no'),
+    });
+    expect(await domainAttach(['aconn.me', '--replace-records'], deps)).toBe(1);
+    expect(count(calls, 'PUT')).toBe(0);
+    expect(
+      calls
+        .filter((c) => c.method === 'POST')
+        .map((c) => JSON.parse(c.body ?? 'null').content),
+    ).toEqual(['cname.short.io']);
+    expect(output(deps)).toContain('Delete failed: Cloudflare: no.');
+    expect(output(deps)).toContain('Restored 1 DNS record from');
+  });
+
+  it('reports a failed attach when there was nothing to restore', async () => {
+    const { deps, calls } = setup({ [putRoute]: failure(1, 'denied') });
+    expect(await domainAttach(['aconn.me'], deps)).toBe(1);
+    expect(deps.stderr).toEqual(['Attach failed: Cloudflare: denied']);
+    expect(count(calls, 'POST')).toBe(0);
+  });
+
+  it('is idempotent: already attached means no write and follow-ups run', async () => {
+    const { deps, calls } = setup({
+      [workerRoute]: ok([
+        { id: 'd', hostname: 'aconn.me', service: 'slingshot-redirect' },
+      ]),
+    });
+    const run = vi.fn(() => Promise.resolve());
+    expect(await domainAttach(['aconn.me'], deps, [{ name: 'x', run }])).toBe(0);
+    expect(deps.stdout).toEqual(['aconn.me is already attached to slingshot-redirect.']);
+    expect(count(calls, 'PUT')).toBe(0);
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a hostname attached to another Worker', async () => {
+    const { deps, calls } = setup({
+      [workerRoute]: ok([{ id: 'd', hostname: 'aconn.me', service: 'other-worker' }]),
+    });
+    expect(await domainAttach(['aconn.me'], deps)).toBe(1);
+    expect(deps.stderr).toEqual([
+      'aconn.me is attached to other-worker. Detach it in the Cloudflare dashboard first.',
+    ]);
+    expect(count(calls, 'PUT')).toBe(0);
+  });
+
+  it('refuses a hostname that is not a Slingshot domain, before any Cloudflare call', async () => {
+    const { deps, calls } = setup({ [domainRoute]: jsonReply(404, { error: {} }) });
+    expect(await domainAttach(['aconn.me'], deps)).toBe(1);
+    expect(deps.stderr).toEqual([
+      'aconn.me is not a Slingshot domain. Create it first, or pass --verification-host for the verify hostname.',
+    ]);
+    expect(calls.every((c) => !c.url.startsWith(CLOUDFLARE_API))).toBe(true);
+  });
+
+  it('skips the Slingshot check with --verification-host', async () => {
+    const { fetch, calls } = fakeFetch(routes());
+    const deps = testDeps({
+      fetch,
+      env: { CLOUDFLARE_API_TOKEN: CF_TOKEN, CLOUDFLARE_ACCOUNT_ID: 'acc123' },
+    });
+    expect(await domainAttach(['aconn.me', '--verification-host'], deps)).toBe(0);
+    expect(calls.some((c) => c.url.includes('/api/domains/'))).toBe(false);
+    expect(count(calls, 'PUT')).toBe(1);
+  });
+
+  it('exits 1 when no zone holds the hostname', async () => {
+    const { deps, calls } = setup({
+      [zoneRoute]: ok([]),
+      [`GET ${CLOUDFLARE_API}/zones?name=me&account.id=acc123`]: ok([]),
+    });
+    expect(await domainAttach(['aconn.me'], deps)).toBe(1);
+    expect(deps.stderr).toEqual(['No Cloudflare zone for aconn.me in this account.']);
+    expect(count(calls, 'PUT')).toBe(0);
+  });
+
+  it('dry run reads, prints the writes and runs follow-ups with dryRun', async () => {
+    const { deps, calls } = setup({ [recordsRoute]: ok([cname]) });
+    const seen: boolean[] = [];
+    const followUp: AttachFollowUp = {
+      name: 'x',
+      run: (ctx) => {
+        seen.push(ctx.dryRun);
+        return Promise.resolve();
+      },
+    };
+    expect(
+      await domainAttach(['aconn.me', '--replace-records', '--dry-run'], deps, [followUp]),
+    ).toBe(0);
+    expect(calls.every((c) => c.method === 'GET')).toBe(true);
+    expect(deps.stdout).toEqual([
+      'Would delete CNAME aconn.me → cname.short.io',
+      'Would attach aconn.me to slingshot-redirect (zone aconn.me).',
+    ]);
+    expect(seen).toEqual([true]);
+    expect(existsSync(recordsFile(deps))).toBe(false);
+  });
+
+  it('runs a follow-up once after the attach with the zone', async () => {
+    const { deps } = setup();
+    const contexts: { hostname: string; zone: unknown; dryRun: boolean }[] = [];
+    const followUp: AttachFollowUp = {
+      name: 'x',
+      run: (ctx) => {
+        contexts.push({ hostname: ctx.hostname, zone: ctx.zone, dryRun: ctx.dryRun });
+        return Promise.resolve();
+      },
+    };
+    expect(await domainAttach(['aconn.me'], deps, [followUp])).toBe(0);
+    expect(contexts).toEqual([
+      { hostname: 'aconn.me', zone: { id: 'z1', name: 'aconn.me' }, dryRun: false },
+    ]);
+  });
+
+  it('ships no follow-ups yet', () => {
+    expect(ATTACH_FOLLOW_UPS).toEqual([]);
+  });
+});
+
+describe('domain attach usage', () => {
+  it('needs the attach subcommand', async () => {
+    const deps = testDeps({ env });
+    expect(await main(['domain', 'nope'], deps)).toBe(2);
+    expect(deps.stderr[0]).toBe('Usage: slingshot domain attach <hostname> [options]');
+    expect(await main(['domain'], testDeps({ env }))).toBe(2);
+  });
+
+  it('is registered as a command', () => {
+    expect(Object.keys(COMMANDS)).toContain('domain');
+  });
+
+  it('needs exactly one valid hostname', async () => {
+    expect(await main(['domain', 'attach'], testDeps({ env }))).toBe(2);
+    expect(await main(['domain', 'attach', 'a.test', 'b.test'], testDeps({ env }))).toBe(2);
+    expect(await main(['domain', 'attach', 'a.test/x'], testDeps({ env }))).toBe(2);
+  });
+
+  it('exits 2 without the account id', async () => {
+    const { CLOUDFLARE_ACCOUNT_ID: _omit, ...rest } = env;
+    const { fetch, calls } = fakeFetch(routes());
+    const deps = testDeps({ fetch, env: rest });
+    expect(await main(['domain', 'attach', 'aconn.me'], deps)).toBe(2);
+    expect(deps.stderr[0]).toBe('Pass --account-id or set CLOUDFLARE_ACCOUNT_ID.');
+    expect(calls).toHaveLength(0);
+  });
+
+  it('takes the account id from a flag', async () => {
+    const { CLOUDFLARE_ACCOUNT_ID: _omit, ...rest } = env;
+    const { fetch } = fakeFetch(routes());
+    const deps = testDeps({ fetch, env: rest });
+    expect(
+      await main(['domain', 'attach', 'aconn.me', '--account-id', 'acc123'], deps),
+    ).toBe(0);
+  });
+
+  it('exits 2 without the Cloudflare token', async () => {
+    const deps = testDeps({ env: { ...env, CLOUDFLARE_API_TOKEN: undefined } });
+    expect(await main(['domain', 'attach', 'aconn.me'], deps)).toBe(2);
+    expect(deps.stderr[0]).toBe('Set CLOUDFLARE_API_TOKEN in the environment.');
+  });
+});
+
+describe('domain attach and the Cloudflare token', () => {
+  const echo = (message: string) =>
+    jsonReply(403, {
+      success: false,
+      errors: [{ code: 10000, message }],
+      request: { headers: { authorization: `Bearer ${CF_TOKEN}` } },
+    });
+
+  async function leaks(over: Record<string, Reply | Reply[]>, args: string[]) {
+    const { deps } = setup(over);
+    const code = await main(['domain', 'attach', 'aconn.me', ...args], deps);
+    const files = filesUnder(deps.cwd).map((f) => readFileSync(f, 'utf8'));
+    return { code, text: [output(deps), ...files].join('\n'), deps };
+  }
+
+  it('is in no output or archive file on success', async () => {
+    const { code, text } = await leaks({ [recordsRoute]: ok([cname]) }, [
+      '--replace-records',
+    ]);
+    expect(code).toBe(0);
+    expect(text).not.toContain(CF_TOKEN);
+    expect(text).not.toContain(SLING_TOKEN);
+  });
+
+  it.each([
+    ['a lookup', zoneRoute],
+    ['a worker domain lookup', workerRoute],
+    ['a record lookup', recordsRoute],
+  ])('is not printed when %s answers an error that echoes it', async (_n, route) => {
+    const { code, text, deps } = await leaks(
+      { [route]: echo(`Invalid Authorization: Bearer ${CF_TOKEN}`) },
+      [],
+    );
+    expect(code).toBe(1);
+    expect(text).not.toContain(CF_TOKEN);
+    expect(deps.stderr.join('\n')).toContain('slingshot: Cloudflare: Invalid');
+  });
+
+  it('is not printed or archived when a failed attach is restored', async () => {
+    const { code, text } = await leaks(
+      {
+        [recordsRoute]: ok([cname]),
+        [putRoute]: echo(`token ${CF_TOKEN} lacks Workers Scripts Edit`),
+        [postRoute]: echo(`also ${CF_TOKEN}`),
+      },
+      ['--replace-records'],
+    );
+    expect(code).toBe(1);
+    expect(text).not.toContain(CF_TOKEN);
+    expect(text).toContain('Restore failed');
+  });
+});

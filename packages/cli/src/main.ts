@@ -1,3 +1,4 @@
+import { domain } from './commands/domain-attach.ts';
 import { importHistory, probeHistory } from './commands/history.ts';
 import { importLinks } from './commands/import-links.ts';
 import { inventory } from './commands/inventory.ts';
@@ -14,6 +15,7 @@ export type Command = (args: string[], deps: Deps) => Promise<number>;
 
 // Each command task adds its entry here and its line to USAGE.
 export const COMMANDS: Record<string, Command> = {
+  domain,
   'import-history': importHistory,
   'import-links': importLinks,
   inventory,
@@ -32,6 +34,8 @@ Commands:
                   (--refresh imports finished links again before cutover)
   verify          Compare short.io and Slingshot redirects before cutover
                   (--via <verify hostname> before, --live after)
+  domain attach   Attach a hostname to the redirect Worker
+                  (--replace-records at cutover, --dry-run to preview)
   whoami          Check the API token and show the account
   help            Show this help
   --version       Print the version`;

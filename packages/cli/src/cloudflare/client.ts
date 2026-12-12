@@ -1,0 +1,239 @@
+import { readSecret, readSetting } from '../config.ts';
+import type { Deps } from '../deps.ts';
+import { HttpError, fetchJson, type RetryPolicy } from '../http.ts';
+import { isObj } from '../json.ts';
+
+export const CLOUDFLARE_API = 'https://api.cloudflare.com/client/v4';
+export const REDIRECT_WORKER = 'slingshot-redirect';
+
+const RETRY: RetryPolicy = { maxAttempts: 3, retryOn403: false };
+// A record create whose response was lost would fail as a duplicate on
+// a retry, so a POST is sent once.
+const ONCE: RetryPolicy = { maxAttempts: 1, retryOn403: false };
+
+const UNEXPECTED_ANSWER = 'Cloudflare sent an answer in an unexpected shape.';
+
+/**
+ * A failed Cloudflare call. The message holds Cloudflare's own error
+ * messages and nothing from the request: never the token or a header.
+ */
+export class CloudflareError extends Error {}
+
+export interface DnsRecord {
+  id: string;
+  type: string;
+  name: string;
+  content: string;
+  ttl: number;
+  proxied: boolean;
+  /** The record as Cloudflare sent it, for the archive. */
+  raw: unknown;
+}
+
+export interface WorkerDomain {
+  id: string;
+  hostname: string;
+  service: string;
+}
+
+export interface NewDnsRecord {
+  type: string;
+  name: string;
+  content: string;
+  ttl: number;
+  proxied: boolean;
+}
+
+export class CloudflareClient {
+  private readonly token: string;
+  private readonly accountId: string;
+  private readonly deps: Deps;
+
+  constructor(opts: { token: string; accountId: string; deps: Deps }) {
+    this.token = opts.token;
+    this.accountId = opts.accountId;
+    this.deps = opts.deps;
+  }
+
+  /** The error for an answer, built from Cloudflare's `errors` list. */
+  private errorFrom(status: number, body: unknown): CloudflareError {
+    const errors = isObj(body) && Array.isArray(body.errors) ? body.errors : [];
+    const messages = errors.flatMap((entry: unknown) =>
+      isObj(entry) && typeof entry.message === 'string' && entry.message !== ''
+        ? [entry.message]
+        : [],
+    );
+    if (messages.length === 0) {
+      return new CloudflareError(`Cloudflare answered ${status}.`);
+    }
+    // an error message could echo the request; the token never leaves
+    return new CloudflareError(
+      `Cloudflare: ${messages.join('; ').replaceAll(this.token, '[redacted]')}`,
+    );
+  }
+
+  private async call(
+    method: string,
+    path: string,
+    body?: unknown,
+    policy: RetryPolicy = RETRY,
+  ): Promise<unknown[] | Record<string, unknown>> {
+    const headers: Record<string, string> = {
+      authorization: `Bearer ${this.token}`,
+      accept: 'application/json',
+    };
+    const init: RequestInit = { method, headers };
+    if (body !== undefined) {
+      headers['content-type'] = 'application/json';
+      init.body = JSON.stringify(body);
+    }
+    let answer: { res: Response; body: unknown };
+    try {
+      answer = await fetchJson(this.deps, `${CLOUDFLARE_API}${path}`, init, policy);
+    } catch (error) {
+      // a 5xx that outlasted its retries is still a Cloudflare answer
+      if (error instanceof HttpError && error.status >= 500) {
+        throw this.errorFrom(error.status, error.body);
+      }
+      throw error;
+    }
+    const envelope = answer.body;
+    if (
+      !answer.res.ok ||
+      !isObj(envelope) ||
+      envelope.success !== true
+    ) {
+      throw this.errorFrom(answer.res.status, envelope);
+    }
+    const result = envelope.result;
+    if (typeof result !== 'object' || result === null) {
+      throw new CloudflareError(UNEXPECTED_ANSWER);
+    }
+    return result as unknown[] | Record<string, unknown>;
+  }
+
+  private async list(path: string): Promise<Record<string, unknown>[]> {
+    const result = await this.call('GET', path);
+    if (!Array.isArray(result) || !result.every(isObj)) {
+      throw new CloudflareError(UNEXPECTED_ANSWER);
+    }
+    return result;
+  }
+
+  /**
+   * The zone that holds `hostname`: the hostname itself, then each
+   * parent that still has two labels, first match wins.
+   */
+  async findZone(
+    hostname: string,
+  ): Promise<{ id: string; name: string } | null> {
+    const labels = hostname.split('.');
+    for (let i = 0; i <= labels.length - 2; i += 1) {
+      const candidate = labels.slice(i).join('.');
+      const [zone] = await this.list(
+        `/zones?name=${encodeURIComponent(candidate)}&account.id=${encodeURIComponent(this.accountId)}`,
+      );
+      if (zone === undefined) continue;
+      if (typeof zone.id !== 'string' || typeof zone.name !== 'string') {
+        throw new CloudflareError(UNEXPECTED_ANSWER);
+      }
+      return { id: zone.id, name: zone.name };
+    }
+    return null;
+  }
+
+  async listWorkerDomains(hostname: string): Promise<WorkerDomain[]> {
+    const entries = await this.list(
+      `/accounts/${encodeURIComponent(this.accountId)}/workers/domains?hostname=${encodeURIComponent(hostname)}`,
+    );
+    return entries.map((entry) => {
+      if (
+        typeof entry.id !== 'string' ||
+        typeof entry.hostname !== 'string' ||
+        typeof entry.service !== 'string'
+      ) {
+        throw new CloudflareError(UNEXPECTED_ANSWER);
+      }
+      return { id: entry.id, hostname: entry.hostname, service: entry.service };
+    });
+  }
+
+  async listDnsRecords(zoneId: string, name: string): Promise<DnsRecord[]> {
+    const entries = await this.list(
+      `/zones/${encodeURIComponent(zoneId)}/dns_records?name=${encodeURIComponent(name)}&per_page=100`,
+    );
+    return entries.map((entry) => {
+      if (
+        typeof entry.id !== 'string' ||
+        typeof entry.type !== 'string' ||
+        typeof entry.name !== 'string' ||
+        typeof entry.content !== 'string' ||
+        typeof entry.ttl !== 'number'
+      ) {
+        throw new CloudflareError(UNEXPECTED_ANSWER);
+      }
+      return {
+        id: entry.id,
+        type: entry.type,
+        name: entry.name,
+        content: entry.content,
+        ttl: entry.ttl,
+        proxied: entry.proxied === true,
+        raw: entry,
+      };
+    });
+  }
+
+  async deleteDnsRecord(zoneId: string, id: string): Promise<void> {
+    await this.call(
+      'DELETE',
+      `/zones/${encodeURIComponent(zoneId)}/dns_records/${encodeURIComponent(id)}`,
+    );
+  }
+
+  async createDnsRecord(zoneId: string, record: NewDnsRecord): Promise<void> {
+    await this.call(
+      'POST',
+      `/zones/${encodeURIComponent(zoneId)}/dns_records`,
+      record,
+      ONCE,
+    );
+  }
+
+  async attachWorkerDomain(input: {
+    hostname: string;
+    zoneId: string;
+    zoneName: string;
+  }): Promise<{ id: string }> {
+    const result = await this.call(
+      'PUT',
+      `/accounts/${encodeURIComponent(this.accountId)}/workers/domains`,
+      {
+        hostname: input.hostname,
+        service: REDIRECT_WORKER,
+        zone_id: input.zoneId,
+        zone_name: input.zoneName,
+        enabled: true,
+        previews_enabled: false,
+      },
+    );
+    if (Array.isArray(result) || typeof result.id !== 'string') {
+      throw new CloudflareError(UNEXPECTED_ANSWER);
+    }
+    return { id: result.id };
+  }
+}
+
+export function cloudflareFromEnv(
+  deps: Deps,
+  accountIdFlag: string | undefined,
+): CloudflareClient {
+  const token = readSecret(deps, 'CLOUDFLARE_API_TOKEN');
+  const accountId = readSetting(
+    deps,
+    accountIdFlag,
+    'CLOUDFLARE_ACCOUNT_ID',
+    'account-id',
+  );
+  return new CloudflareClient({ token, accountId, deps });
+}
