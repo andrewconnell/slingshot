@@ -33,8 +33,9 @@ describe('main', () => {
     expect(deps.stderr).toEqual(['Unknown command: nope', help]);
   });
 
-  it('starts with no commands registered', () => {
-    expect(COMMANDS).toEqual({});
+  it('registers whoami and lists it in the usage text', () => {
+    expect(Object.keys(COMMANDS)).toContain('whoami');
+    expect(USAGE).toContain('whoami');
   });
 
   it('runs a known command and returns its result', async () => {

@@ -1,0 +1,265 @@
+import { describe, expect, it } from 'vitest';
+import {
+  HttpError,
+  Pacer,
+  REQUEST_TIMEOUT_MS,
+  RateLimitedError,
+  readJson,
+  retryDelayMs,
+  sendWithRetry,
+} from '../src/http.ts';
+import { testDeps } from './helpers/deps.ts';
+import { fakeFetch, jsonReply } from './helpers/fetch.ts';
+
+const now = new Date('2026-12-12T00:00:00.000Z');
+const url = 'https://api.short.io/api/domains?limit=300&key=hidden';
+const key = `GET ${url}`;
+const policy = { maxAttempts: 3, retryOn403: false };
+
+describe('retryDelayMs', () => {
+  it.each([
+    [429, 1, '7', 7000],
+    [429, 1, '0', 1000],
+    [429, 1, '900', 600000],
+    [429, 1, 'Sat, 12 Dec 2026 00:00:10 GMT', 10000],
+    [429, 1, 'Sat, 11 Dec 2026 00:00:10 GMT', 1000],
+    [429, 1, 'soon', 30000],
+    [429, 2, null, 60000],
+    [403, 6, null, 600000],
+    ['server', 1, null, 2000],
+    ['server', 7, null, 60000],
+  ] as const)('%s attempt %s retry-after %s -> %s', (kind, n, after, ms) => {
+    expect(retryDelayMs(kind, n, after, now)).toBe(ms);
+  });
+});
+
+describe('Pacer', () => {
+  it('sleeps the rest of the interval after the first call', async () => {
+    let t = now.getTime();
+    const deps = testDeps({ now: () => new Date(t) });
+    const pacer = new Pacer(1100, deps);
+    for (let i = 0; i < 3; i += 1) {
+      await pacer.wait();
+      t += 300;
+    }
+    expect(deps.sleeps).toEqual([800, 800]);
+  });
+
+  it('does not sleep once the interval has passed', async () => {
+    let t = now.getTime();
+    const deps = testDeps({ now: () => new Date(t) });
+    const pacer = new Pacer(1000, deps);
+    await pacer.wait();
+    t += 5000;
+    await pacer.wait();
+    expect(deps.sleeps).toEqual([]);
+  });
+});
+
+describe('sendWithRetry', () => {
+  it('waits out retry-after then returns the 200', async () => {
+    const { fetch, calls } = fakeFetch({
+      [key]: [
+        jsonReply(429, {}, { 'retry-after': '2' }),
+        jsonReply(200, { ok: true }),
+      ],
+    });
+    const deps = testDeps({ fetch });
+    const res = await sendWithRetry(deps, url, {}, policy);
+    expect(res.status).toBe(200);
+    expect(deps.sleeps).toEqual([2000]);
+    expect(calls).toHaveLength(2);
+  });
+
+  it('throws RateLimitedError after six 429s', async () => {
+    const { fetch } = fakeFetch({ [key]: jsonReply(429, {}) });
+    const deps = testDeps({ fetch });
+    const error = await sendWithRetry(deps, url, {}, {
+      maxAttempts: 6,
+      retryOn403: false,
+    }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(RateLimitedError);
+    expect(error).toMatchObject({
+      host: 'api.short.io',
+      status: 429,
+      attempts: 6,
+      message:
+        'api.short.io kept answering 429 after 6 attempts. Wait, then run the same command again to resume.',
+    });
+    expect(deps.sleeps).toHaveLength(5);
+  });
+
+  it('returns a 403 at once without retryOn403', async () => {
+    const { fetch, calls } = fakeFetch({ [key]: jsonReply(403, {}) });
+    const res = await sendWithRetry(testDeps({ fetch }), url, {}, policy);
+    expect(res.status).toBe(403);
+    expect(calls).toHaveLength(1);
+  });
+
+  it('retries a 403 with retryOn403', async () => {
+    const { fetch, calls } = fakeFetch({
+      [key]: [jsonReply(403, {}), jsonReply(403, {}), jsonReply(200, {})],
+    });
+    const deps = testDeps({ fetch });
+    const res = await sendWithRetry(deps, url, {}, {
+      maxAttempts: 3,
+      retryOn403: true,
+    });
+    expect(res.status).toBe(200);
+    expect(calls).toHaveLength(3);
+    expect(deps.sleeps).toEqual([30000, 60000]);
+  });
+
+  it('throws RateLimitedError for an exhausted 403', async () => {
+    const { fetch } = fakeFetch({ [key]: jsonReply(403, {}) });
+    const error = await sendWithRetry(testDeps({ fetch }), url, {}, {
+      maxAttempts: 2,
+      retryOn403: true,
+    }).catch((e: unknown) => e);
+    expect(error).toMatchObject({ status: 403, attempts: 2 });
+  });
+
+  it('retries a 503 with the server backoff', async () => {
+    const { fetch } = fakeFetch({
+      [key]: [jsonReply(503, {}), jsonReply(200, {})],
+    });
+    const deps = testDeps({ fetch });
+    const res = await sendWithRetry(deps, url, {}, policy);
+    expect(res.status).toBe(200);
+    expect(deps.sleeps).toEqual([2000]);
+  });
+
+  it('throws HttpError naming only the host for an exhausted 503', async () => {
+    const { fetch } = fakeFetch({ [key]: jsonReply(503, {}) });
+    const error = await sendWithRetry(testDeps({ fetch }), url, {}, policy).catch(
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(HttpError);
+    expect(error).toMatchObject({
+      status: 503,
+      message: 'api.short.io answered 503',
+    });
+  });
+
+  it('ignores a body that cannot be cancelled', async () => {
+    const stuck = (): Response =>
+      new Response(
+        new ReadableStream({
+          cancel() {
+            throw new Error('stuck');
+          },
+        }),
+        { status: 503 },
+      );
+    const { fetch } = fakeFetch({ [key]: [stuck, jsonReply(200, {})] });
+    const res = await sendWithRetry(testDeps({ fetch }), url, {}, policy);
+    expect(res.status).toBe(200);
+  });
+
+  it('does not retry a 404', async () => {
+    const { fetch, calls } = fakeFetch({ [key]: jsonReply(404, {}) });
+    const res = await sendWithRetry(testDeps({ fetch }), url, {}, policy);
+    expect(res.status).toBe(404);
+    expect(calls).toHaveLength(1);
+  });
+
+  it('reports a network failure with status 0 and no query', async () => {
+    let calls = 0;
+    const deps = testDeps({
+      fetch: () => {
+        calls += 1;
+        return Promise.reject(new Error('boom key=hidden'));
+      },
+    });
+    const error = await sendWithRetry(deps, url, {}, policy).catch(
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(HttpError);
+    expect(error).toMatchObject({
+      status: 0,
+      message: 'could not reach api.short.io',
+    });
+    expect(calls).toBe(3);
+  });
+
+  it('retries a timeout like a network error', async () => {
+    let calls = 0;
+    const deps = testDeps({
+      fetch: () => {
+        calls += 1;
+        return calls === 1
+          ? Promise.reject(new DOMException('timed out', 'TimeoutError'))
+          : Promise.resolve(jsonReply(200, {}));
+      },
+    });
+    const res = await sendWithRetry(deps, url, {}, policy);
+    expect(res.status).toBe(200);
+    expect(deps.sleeps).toEqual([2000]);
+  });
+
+  it('adds a timeout signal when the caller gave none', async () => {
+    expect(REQUEST_TIMEOUT_MS).toBe(30000);
+    const seen: (AbortSignal | null | undefined)[] = [];
+    const deps = testDeps({
+      fetch: (_input, init) => {
+        seen.push(init?.signal);
+        return Promise.resolve(jsonReply(200, {}));
+      },
+    });
+    await sendWithRetry(deps, url, { method: 'GET' }, policy);
+    expect(seen[0]).toBeInstanceOf(AbortSignal);
+  });
+
+  it('keeps the signal the caller gave', async () => {
+    const own = new AbortController().signal;
+    const seen: (AbortSignal | null | undefined)[] = [];
+    const deps = testDeps({
+      fetch: (_input, init) => {
+        seen.push(init?.signal);
+        return Promise.resolve(jsonReply(200, {}));
+      },
+    });
+    await sendWithRetry(deps, url, { signal: own }, policy);
+    expect(seen[0]).toBe(own);
+  });
+
+  it('paces before every attempt', async () => {
+    const { fetch } = fakeFetch({
+      [key]: [jsonReply(503, {}), jsonReply(200, {})],
+    });
+    const deps = testDeps({ fetch });
+    const waits: number[] = [];
+    const pacer = {
+      wait: () => {
+        waits.push(waits.length);
+        return Promise.resolve();
+      },
+    } as unknown as Pacer;
+    await sendWithRetry(deps, url, {}, policy, pacer);
+    expect(waits).toHaveLength(2);
+  });
+});
+
+describe('readJson', () => {
+  it('parses a JSON body', async () => {
+    expect(await readJson(jsonReply(200, { a: 1 }))).toEqual({ a: 1 });
+  });
+
+  it('wraps invalid JSON in an HttpError that names the host', async () => {
+    const res = new Response('<html>', { status: 200 });
+    Object.defineProperty(res, 'url', { value: url });
+    const error = await readJson(res).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(HttpError);
+    expect(error).toMatchObject({
+      status: 200,
+      message: 'api.short.io sent a response that is not JSON',
+    });
+  });
+
+  it('falls back to a generic host when the response has no url', async () => {
+    const error = await readJson(new Response('x')).catch((e: unknown) => e);
+    expect(error).toMatchObject({
+      message: 'the server sent a response that is not JSON',
+    });
+  });
+});

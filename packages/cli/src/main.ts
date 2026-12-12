@@ -1,3 +1,4 @@
+import { whoami } from './commands/whoami.ts';
 import { EXIT, UsageError } from './config.ts';
 import type { Deps } from './deps.ts';
 import { VERSION } from './version.ts';
@@ -7,11 +8,12 @@ export { EXIT };
 export type Command = (args: string[], deps: Deps) => Promise<number>;
 
 // Each command task adds its entry here and its line to USAGE.
-export const COMMANDS: Record<string, Command> = {};
+export const COMMANDS: Record<string, Command> = { whoami };
 
 export const USAGE = `Usage: slingshot <command> [options]
 
 Commands:
+  whoami      Check the API token and show the account
   help        Show this help
   --version   Print the version`;
 

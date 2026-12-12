@@ -42,6 +42,37 @@ describe('readSetting', () => {
     ).toBe('https://f.test');
   });
 
+  it('trims the flag and the environment value', () => {
+    const deps = testDeps({ env: { SLINGSHOT_API_URL: ' https://e.test ' } });
+    expect(
+      readSetting(deps, ' https://f.test ', 'SLINGSHOT_API_URL', 'api-url'),
+    ).toBe('https://f.test');
+    expect(readSetting(deps, undefined, 'SLINGSHOT_API_URL', 'api-url')).toBe(
+      'https://e.test',
+    );
+  });
+
+  it.each(['', '   '])('treats the flag %j as absent', (flag) => {
+    const deps = testDeps({ env: { SLINGSHOT_API_URL: 'https://e.test' } });
+    expect(readSetting(deps, flag, 'SLINGSHOT_API_URL', 'api-url')).toBe(
+      'https://e.test',
+    );
+  });
+
+  it.each(['', '  '])('refuses a blank flag %j with no environment', (flag) => {
+    const deps = testDeps();
+    expect(() =>
+      readSetting(deps, flag, 'SLINGSHOT_API_URL', 'api-url'),
+    ).toThrow(new UsageError('Pass --api-url or set SLINGSHOT_API_URL.'));
+  });
+
+  it.each(['', '   '])('refuses a blank environment value %j', (value) => {
+    const deps = testDeps({ env: { SLINGSHOT_API_URL: value } });
+    expect(() =>
+      readSetting(deps, undefined, 'SLINGSHOT_API_URL', 'api-url'),
+    ).toThrow(new UsageError('Pass --api-url or set SLINGSHOT_API_URL.'));
+  });
+
   it('refuses when neither is set', () => {
     const deps = testDeps();
     expect(() =>

@@ -21,14 +21,21 @@ export function readSecret(deps: Deps, name: string): string {
   return value;
 }
 
-/** A setting: the flag wins, then the environment. */
+/**
+ * A setting: the flag wins, then the environment. Values are trimmed
+ * and a blank flag counts as absent.
+ */
 export function readSetting(
   deps: Deps,
   flag: string | undefined,
   envName: string,
   flagName: string,
 ): string {
-  const value = flag ?? deps.env[envName];
+  const fromFlag = flag?.trim();
+  const value =
+    fromFlag !== undefined && fromFlag !== ''
+      ? fromFlag
+      : deps.env[envName]?.trim();
   if (value === undefined || value === '') {
     throw new UsageError(`Pass --${flagName} or set ${envName}.`);
   }
