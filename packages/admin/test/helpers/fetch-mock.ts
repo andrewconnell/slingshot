@@ -1,4 +1,4 @@
-import { vi } from "vitest";
+import { vi } from 'vitest';
 
 type Route = (req: Request) => Response | Promise<Response>;
 
@@ -11,7 +11,7 @@ export function mockFetch(routes: Record<string, Route>): {
 } {
   const calls: Request[] = [];
   const unmatched: string[] = [];
-  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const req = new Request(input, init);
     calls.push(req);
     const url = new URL(req.url);
@@ -30,13 +30,13 @@ export function mockFetch(routes: Record<string, Route>): {
 // a secret inside an Error cannot hide from the assertions.
 function render(value: unknown): string {
   if (value instanceof Error) {
-    const parts = [`${value.name}: ${value.message}`, value.stack ?? ""];
+    const parts = [`${value.name}: ${value.message}`, value.stack ?? ''];
     if (value.cause !== undefined) {
       parts.push(`cause: ${render(value.cause)}`);
     }
-    return parts.join("\n");
+    return parts.join('\n');
   }
-  if (typeof value === "string") {
+  if (typeof value === 'string') {
     return value;
   }
   try {
@@ -49,10 +49,10 @@ function render(value: unknown): string {
 // Everything the code under test logged, as one string.
 export function captureLogs(): { text(): string } {
   const lines: string[] = [];
-  for (const method of ["log", "info", "warn", "error", "debug"] as const) {
+  for (const method of ['log', 'info', 'warn', 'error', 'debug'] as const) {
     vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
-      lines.push(args.map(render).join(" "));
+      lines.push(args.map(render).join(' '));
     });
   }
-  return { text: () => lines.join("\n") };
+  return { text: () => lines.join('\n') };
 }

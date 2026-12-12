@@ -1,4 +1,4 @@
-import { base64url } from "../encoding";
+import { base64url } from '../encoding';
 
 // 32 random bytes as base64url: 43 characters.
 export function randomToken(): string {
@@ -12,7 +12,7 @@ export async function pkcePair(): Promise<{
 }> {
   const verifier = randomToken();
   const digest = await crypto.subtle.digest(
-    "SHA-256",
+    'SHA-256',
     new TextEncoder().encode(verifier),
   );
   return { verifier, challenge: base64url(new Uint8Array(digest)) };

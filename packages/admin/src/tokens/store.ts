@@ -1,4 +1,4 @@
-import { generateApiToken, hashApiToken, isApiTokenFormat } from "./token";
+import { generateApiToken, hashApiToken, isApiTokenFormat } from './token';
 
 export interface TokenSummary {
   id: string;
@@ -16,22 +16,22 @@ function column(row: unknown, name: string, nullable: true): string | null;
 function column(row: unknown, name: string, nullable?: false): string;
 function column(row: unknown, name: string, nullable = false): string | null {
   const value =
-    typeof row === "object" && row !== null
+    typeof row === 'object' && row !== null
       ? (row as Record<string, unknown>)[name]
       : undefined;
-  if (typeof value === "string" || (nullable && value === null)) {
+  if (typeof value === 'string' || (nullable && value === null)) {
     return value;
   }
-  throw new Error("api_token row has an unexpected shape");
+  throw new Error('api_token row has an unexpected shape');
 }
 
 function summaryFromRow(row: unknown): TokenSummary {
   return {
-    id: column(row, "id"),
-    name: column(row, "name"),
-    createdAt: column(row, "created_at"),
-    lastUsedAt: column(row, "last_used_at", true),
-    revokedAt: column(row, "revoked_at", true),
+    id: column(row, 'id'),
+    name: column(row, 'name'),
+    createdAt: column(row, 'created_at'),
+    lastUsedAt: column(row, 'last_used_at', true),
+    revokedAt: column(row, 'revoked_at', true),
   };
 }
 
@@ -47,7 +47,7 @@ export async function createApiToken(
   const createdAt = now.toISOString();
   await db
     .prepare(
-      "INSERT INTO api_token (id, account_id, name, token_hash, created_at) VALUES (?, ?, ?, ?, ?)",
+      'INSERT INTO api_token (id, account_id, name, token_hash, created_at) VALUES (?, ?, ?, ?, ?)',
     )
     .bind(id, accountId, name, await hashApiToken(token), createdAt)
     .run();
@@ -80,7 +80,7 @@ export async function revokeApiToken(
 ): Promise<boolean> {
   const result = await db
     .prepare(
-      "UPDATE api_token SET revoked_at = COALESCE(revoked_at, ?) WHERE id = ? AND account_id = ?",
+      'UPDATE api_token SET revoked_at = COALESCE(revoked_at, ?) WHERE id = ? AND account_id = ?',
     )
     .bind(now.toISOString(), id, accountId)
     .run();
@@ -97,18 +97,18 @@ export async function resolveApiToken(
   }
   const row = await db
     .prepare(
-      "SELECT id, account_id FROM api_token WHERE token_hash = ? AND revoked_at IS NULL",
+      'SELECT id, account_id FROM api_token WHERE token_hash = ? AND revoked_at IS NULL',
     )
     .bind(await hashApiToken(token))
     .first();
   if (row === null) {
     return null;
   }
-  const tokenId = column(row, "id");
-  const accountId = column(row, "account_id");
+  const tokenId = column(row, 'id');
+  const accountId = column(row, 'account_id');
   await db
     .prepare(
-      "UPDATE api_token SET last_used_at = ? WHERE id = ? AND revoked_at IS NULL AND (last_used_at IS NULL OR last_used_at < ?)",
+      'UPDATE api_token SET last_used_at = ? WHERE id = ? AND revoked_at IS NULL AND (last_used_at IS NULL OR last_used_at < ?)',
     )
     .bind(
       now.toISOString(),
