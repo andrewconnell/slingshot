@@ -3,6 +3,7 @@ import type { Context, Hono } from 'hono';
 import type { AuthProps } from '../auth/props';
 import { ensureIdentity } from '../auth/identity';
 import { oauthApi } from '../auth/oauth-api';
+import { GRANTED_SCOPES } from '../auth/scopes';
 import { adminOrigin, isAllowed } from '../config';
 import { UpstreamError, type UpstreamIdentity } from '../upstream/errors';
 import { githubAuthorizeUrl, githubIdentity } from '../upstream/github';
@@ -92,7 +93,7 @@ async function answerConsent(c: Context<WebEnv>): Promise<Response> {
   if (!isProvider(provider)) {
     return htmlPage('Sign-in failed', '<p>Choose GitHub or Microsoft.</p>', 400);
   }
-  const approved = await api.approveConsent(c.req.raw, handle, { scope: ['admin'] });
+  const approved = await api.approveConsent(c.req.raw, handle, { scope: GRANTED_SCOPES });
   const { verifier, challenge } = await pkcePair();
   const nonce = randomToken();
   const data: UpstreamData = { provider, verifier, nonce };
@@ -220,7 +221,7 @@ async function finishSignIn(c: Context<WebEnv>, provider: Provider): Promise<Res
     request: original,
     userId: identityId,
     metadata: {},
-    scope: ['admin'],
+    scope: GRANTED_SCOPES,
     props,
   });
   return redirect(redirectTo, headers);

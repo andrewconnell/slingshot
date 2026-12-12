@@ -99,6 +99,18 @@ describe('POST /api/tokens', () => {
     expect(await me.json()).toEqual({ accountId: DEFAULT_ACCOUNT_ID, via: 'api_token' });
   });
 
+  it('ignores extra body fields', async () => {
+    const res = await call('POST', '/api/tokens', await oauthToken(), {
+      body: '{"name":"x","admin":true}',
+      contentType: 'application/json',
+    });
+    expect(res.status).toBe(201);
+    const created = (await res.json()) as Created;
+    expect(created.name).toBe('x');
+    expect(Object.keys(created).sort()).toEqual(['createdAt', 'id', 'name', 'token']);
+    expect(await tokenCount()).toBe(1);
+  });
+
   it('trims the name', async () => {
     const res = await createToken(await oauthToken(), '  ci  ');
     expect(((await res.json()) as Created).name).toBe('ci');

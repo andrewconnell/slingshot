@@ -7,6 +7,7 @@ import {
 import { createApiApp } from './api/app';
 import { guardApi } from './auth/guard';
 import { parseAuthProps, type AuthProps } from './auth/props';
+import { GRANTED_SCOPES } from './auth/scopes';
 import { isAllowed } from './config';
 import { mcpPlaceholder } from './mcp';
 import { resolveApiToken } from './tokens/store';
@@ -51,8 +52,8 @@ export function buildProvider(origin: string): OAuthProvider<Env> {
     authorizeEndpoint: '/authorize',
     tokenEndpoint: '/oauth/token',
     clientRegistrationEndpoint: '/oauth/register',
-    scopesSupported: ['admin'],
-    requiredScopes: ['admin'],
+    scopesSupported: GRANTED_SCOPES,
+    requiredScopes: GRANTED_SCOPES,
     resourceMetadata: { resource: origin, resource_name: 'Slingshot admin API and MCP server' },
     clientIdMetadataDocumentEnabled: true,
     // Called for bearer tokens that are not the provider's own. A

@@ -1,9 +1,6 @@
 import type { ConsentDescription } from '@cloudflare/workers-oauth-provider';
+import { GRANTED_SCOPES } from '../auth/scopes';
 import { escapeHtml } from './html';
-
-// What approval grants (see approveConsent in sign-in.ts), whatever
-// scopes the client asked for.
-const GRANTED_SCOPES = ['admin'];
 
 // The consent page body. Every string in `d` may come from the client
 // (DCR or a CIMD document), so all of it is escaped. The form carries
