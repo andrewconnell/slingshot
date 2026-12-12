@@ -13,7 +13,8 @@ import { z } from '@hono/zod-openapi';
 // fetcher) produce URL values, and only IsoDateTime (and toD1Time)
 // produce date values, so everything written to D1 is normalized.
 
-const CONTROL = /[\u0000-\u001f\u007f]/;
+// Control characters, refused in tag names and breakdown values.
+export const CONTROL = /[\u0000-\u001f\u007f]/;
 
 // An http or https URL, stored and returned as its href (printable
 // ASCII). Control characters and surrounding spaces are refused before

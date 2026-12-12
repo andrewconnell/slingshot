@@ -3,6 +3,7 @@ import { findAccountLink, linkNotFound } from '../links/read';
 import type { ServiceContext } from '../service/context';
 import { rethrowAs } from '../service/d1-errors';
 import { ApiFailure } from '../service/errors';
+import { CONTROL } from '../service/schemas';
 
 // The click_breakdown.dimension CHECK values.
 export const BREAKDOWN_DIMENSIONS = [
@@ -34,7 +35,16 @@ export const HistoryBody = z
       .array(
         z.strictObject({
           dimension: z.enum(BREAKDOWN_DIMENSIONS),
-          value: z.string().trim().min(1).max(200),
+          // no control characters, as in tag names: their JSON escapes
+          // would grow the batch's string past D1's limit
+          value: z
+            .string()
+            .trim()
+            .min(1)
+            .max(200)
+            .refine((v) => !CONTROL.test(v), {
+              message: 'must not contain control characters',
+            }),
           clicks: Count,
         }),
       )

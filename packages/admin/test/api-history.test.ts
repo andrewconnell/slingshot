@@ -1,4 +1,4 @@
-import { env } from 'cloudflare:workers';
+import { env, exports } from 'cloudflare:workers';
 import { kvLinkKey } from '@andrewconnell/slingshot-core';
 import { describe, expect, it } from 'vitest';
 import {
@@ -9,6 +9,7 @@ import {
   racingDb,
 } from './helpers/api';
 import { captureLogs } from './helpers/fetch-mock';
+import { ORIGIN } from './helpers/oauth';
 
 const BODY = {
   source: 'shortio',
@@ -240,11 +241,38 @@ describe('PUT /api/links/{id}/history', () => {
     ['source edge', { ...BODY, source: 'edge' }],
     ['an unknown top-level key', { ...BODY, extra: true }],
     [
-      'too many daily entries',
+      'more than 10000 daily entries',
       {
         ...BODY,
-        daily: Array.from({ length: 10_001 }, () => ({ date: '2024-01-02', clicks: 1 })),
+        // distinct days, so only the size limit can refuse it
+        daily: Array.from({ length: 10_001 }, (_, i) => ({
+          date: new Date(Date.UTC(1990, 0, 1) + i * 86_400_000).toISOString().slice(0, 10),
+          clicks: 1,
+        })),
       },
+    ],
+    [
+      'more than 2000 breakdowns',
+      {
+        ...BODY,
+        breakdowns: Array.from({ length: 2001 }, (_, i) => ({
+          dimension: 'referrer_host',
+          value: `r${i}.example.com`,
+          clicks: 1,
+        })),
+      },
+    ],
+    [
+      'a breakdown value with a control character',
+      { ...BODY, breakdowns: [{ dimension: 'browser', value: 'Chr\u0000ome', clicks: 1 }] },
+    ],
+    [
+      'a breakdown value with a newline',
+      { ...BODY, breakdowns: [{ dimension: 'browser', value: 'Chr\nome', clicks: 1 }] },
+    ],
+    [
+      'a breakdown value with DEL',
+      { ...BODY, breakdowns: [{ dimension: 'browser', value: 'Chrome\u007f', clicks: 1 }] },
     ],
   ];
   it.each(invalid)('answers 400 for %s and writes nothing', async (_name, body) => {
@@ -269,7 +297,18 @@ describe('PUT /api/links/{id}/history', () => {
     expect(pair.body.error.message).toBe('Each dimension and value may appear once.');
   });
 
-  it('answers 401 without a token', async () => {
+  it('answers 401 without an authorization header', async () => {
+    const { link } = await setup();
+    const res = await exports.default.fetch(`${ORIGIN}/api/links/${link.id}/history`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(BODY),
+    });
+    expect(res.status).toBe(401);
+    expect(await totalRows(link.id)).toBe(0);
+  });
+
+  it('answers 401 for an unknown token', async () => {
     const { link } = await setup();
     const res = await callApi('slt_nope', 'PUT', `/links/${link.id}/history`, BODY);
     expect(res.status).toBe(401);
