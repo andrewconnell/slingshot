@@ -108,7 +108,7 @@ export async function resolveApiToken(
   const accountId = column(row, "account_id");
   await db
     .prepare(
-      "UPDATE api_token SET last_used_at = ? WHERE id = ? AND (last_used_at IS NULL OR last_used_at < ?)",
+      "UPDATE api_token SET last_used_at = ? WHERE id = ? AND revoked_at IS NULL AND (last_used_at IS NULL OR last_used_at < ?)",
     )
     .bind(
       now.toISOString(),

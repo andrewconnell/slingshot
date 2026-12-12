@@ -148,6 +148,7 @@ describe("API token store", () => {
       NOW,
     );
     expect(await revokeApiToken(env.DB, otherId, summary.id, NOW)).toBe(false);
+    expect(await resolveApiToken(env.DB, token, NOW)).not.toBeNull();
     expect(
       await revokeApiToken(env.DB, accountId, crypto.randomUUID(), NOW),
     ).toBe(false);
@@ -179,21 +180,21 @@ describe("row narrowing", () => {
   function stubDb(stmt: object): D1Database {
     return { prepare: () => ({ bind: () => stmt }) } as unknown as D1Database;
   }
-  const message = "api_token row has an unexpected shape";
+  const message = /^api_token row has an unexpected shape$/;
 
   it("rejects a column of the wrong type", async () => {
     const db = stubDb({ all: async () => ({ results: [{ id: 1 }] }) });
-    await expect(listApiTokens(db, "a")).rejects.toThrow(message);
+    await expect(listApiTokens(db, "a")).rejects.toThrowError(message);
   });
 
   it("rejects a non-object row", async () => {
     const db = stubDb({ all: async () => ({ results: [null] }) });
-    await expect(listApiTokens(db, "a")).rejects.toThrow(message);
+    await expect(listApiTokens(db, "a")).rejects.toThrowError(message);
   });
 
   it("rejects a bad row when resolving", async () => {
     const db = stubDb({ first: async () => ({ id: "x", account_id: 2 }) });
-    await expect(resolveApiToken(db, generateApiToken(), NOW)).rejects.toThrow(
+    await expect(resolveApiToken(db, generateApiToken(), NOW)).rejects.toThrowError(
       message,
     );
   });
