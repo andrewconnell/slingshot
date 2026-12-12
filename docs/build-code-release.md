@@ -1,0 +1,160 @@
+# Build, code & release
+
+**This is the master reference for how a change gets from a pull request to a release and a deploy.** It covers commit conventions, versioning, the release gate, deploy targets, skip markers, and recovery from the failure modes a release train can fall into.
+
+Related docs: [`CLAUDE.md`](../CLAUDE.md) for architecture and commands, [`docs/adrs/`](adrs/) for the decisions behind all of it.
+
+## The whole flow
+
+Every push to `main` starts two independent things: release-please works out whether a version should be cut, and the deploy workflows ask whether they are allowed to deploy. The **release gate** keeps those two in step, so nothing reaches production ahead of the version that describes it.
+
+```mermaid
+flowchart TD
+    A["Open a PR<br/>Conventional Commit title"] --> B["version-advisor comments<br/>the predicted bump"]
+    C["Squash-merge to main<br/>title becomes the commit"]
+    B --> C
+    C --> D{"Is the title a<br/>bumping type?"}
+    D -->|"chore · docs · refactor<br/>style · test · ci · build"| E["No version change"]
+    D -->|"feat · fix · perf<br/>revert · !"| F["release-please opens<br/>the release PR"]
+    E --> G["Gate: nothing pending<br/>→ deploy immediately"]
+    F --> H["Gate: bump pending<br/>→ deploy is HELD"]
+    H --> I["You merge the release PR"]
+    I --> J["Release commit:<br/>package.json version field changes"]
+    J --> K["release-please cuts the<br/>tag + GitHub Release"]
+    J --> L["Gate rule 1 fires<br/>→ deploy at the new version"]
+    G --> M(["Live"])
+    L --> M
+```
+
+The consequence worth internalising: **merging a release PR is a prerequisite for shipping, not bookkeeping.** While the product has a pending bump, nothing deploys.
+
+## 1. Code
+
+Conventional Commits.
+
+- Title is at most 50 characters, with no Gitmoji and no emoji: `build: set up npm workspace root`
+- Body as bullets: short statements, lowercase first character, lines at most 72 characters
+- Footer trailers link work items: `closes #123` (task), `fixes #123` (bug), `related #123` (contributes to)
+
+The **title decides the version**, because merges are squashed and release-please reads the squash commit. The repo allows squash merges only, takes the squash title from the PR title, deletes the branch on merge, and gives workflows a read-only default token. A refactor that changes observable behavior must be titled `fix:` or `feat:`. Titled `refactor:`, it ships silently unversioned.
+
+## 2. Versioning
+
+The whole product is one release unit (ADR [0002](adrs/0002-one-release-unit-for-the-product.md)): component `slingshot`, root `.`, tags `slingshot@x.y.z`. The packages `core`, `redirect`, `admin` and `cli` ship together and share one version. release-please runs in manifest mode, so there is one standing release PR.
+
+| Commit type | Bump |
+| --- | --- |
+| `feat` | minor |
+| `fix`, `perf`, `revert` | patch |
+| `!` suffix or `BREAKING CHANGE:` footer | major |
+| `chore`, `docs`, `refactor`, `style`, `test`, `ci`, `build` | **none** |
+
+A commit set containing only non-bumping types produces **no release at all**, not a patch.
+
+**What counts toward the release** is decided by path, then filtered by commit type. `exclude-paths` removes `docs/`, `.claude/` and `.superpowers/` from the release. The commit type decides the bump, and `exclude-paths` only subtracts: a path being listed is not what causes a bump, and a `docs:` change under a listed path still bumps nothing.
+
+Exclusion is **directory-prefix only**. release-please matches `<path>/`, never file equality, so a root-level file like `README.md` cannot be path-excluded. What keeps a docs-only edit to it from cutting a release is the commit type.
+
+Preview a bump locally:
+
+```bash
+node scripts/which-units.mts --base origin/main --head HEAD --title "fix: handle empty slug"
+node scripts/which-units.mts --check-paths   # every configured path still exists
+```
+
+Use `origin/main`, not a local `main`. A stale local ref moves the merge-base and pulls unrelated commits into the diff.
+
+## 3. The release gate
+
+Every deploy workflow runs the [`check-pending-release`](../.github/actions/check-pending-release/action.yml) composite action after checkout (ADR [0003](adrs/0003-release-gated-deploys.md)).
+
+```mermaid
+flowchart TD
+    S["Deploy workflow triggers"] --> F{"force: true<br/>via workflow_dispatch?"}
+    F -->|yes| D(["DEPLOY"])
+    F -->|no| S1{"1 · Did this push change the<br/>version field in package.json?"}
+    S1 -->|"yes — this is the release commit"| D
+    S1 -->|no| S2{"2 · Does the<br/>slingshot@version tag exist?"}
+    S2 -->|no| X(["FAIL THE JOB<br/>versioned but never released"])
+    S2 -->|yes| S3{"3 · Any bumping commits<br/>since that tag?"}
+    S3 -->|yes| K(["SKIP<br/>merge the release PR to unblock"])
+    S3 -->|no| D
+```
+
+**Rule 1 runs first, and that ordering is the design.** On the release commit, `release-please.yml` runs concurrently off the same push, so the new tag may not exist yet. A tag-based check is untrustworthy on precisely the one commit that must always deploy. Rule 1 is a pure two-tree diff of one JSON field and depends on nothing external. It keys on the version **field**, not the file, because a feature commit can touch `package.json` to add a dependency.
+
+**Rule 3 asks "is a bump pending?", not "did this push bump?"** The weaker question leaks: a bumping commit followed by a non-bumping one would let the second ship the first at the old version.
+
+**A missing tag fails the job on purpose.** Deploying would forfeit the invariant, and silently skipping would wedge production with no signal.
+
+Gated checkouts use `fetch-depth: 0` with `filter: blob:none`, because the gate walks a tag-to-HEAD range, which a shallow checkout cannot see.
+
+## 4. Deploy targets
+
+Deploy workflows and npm publishing arrive with issues #2 to #5. Each will run the gate above.
+
+| Unit | Workflow | Target | Gated | Status |
+| --- | --- | --- | --- | --- |
+| `redirect` | `deploy-slingshot-redirect.yml` | Cloudflare Worker `slingshot-redirect`, the shortlink domains | yes | arrives with issues #2 to #5 |
+| `admin` | `deploy-slingshot-admin.yml` | Cloudflare Worker `slingshot-admin`, REST API, MCP, OAuth (+ D1 migrations) | yes | arrives with issues #2 to #5 |
+| `cli` | not applicable | npm publish of `@andrewconnell/slingshot-cli` | yes | arrives with issues #2 to #5 |
+
+Deploy workflows are path-gated to their package and `core`, with a `!**/*.md` negation, so documentation edits alone do not redeploy. The tests and builds are **never** gated. Only the deploy step and the jobs downstream of it wait, so `main` stays validated even while a deploy is held. Tests gate pull requests, never deploys (ADR [0006](adrs/0006-tests-gate-prs-not-deploys.md)).
+
+## 5. Skip markers
+
+| Marker | Skips | Where it's valid |
+| --- | --- | --- |
+| `[skip ci]` | everything | Hand-written commits. **Never** on a release PR or commit: it would skip release-please's own release job, so no tag and no GitHub Release. |
+
+**A release PR title carries no bracket group:** `chore: release${component} ${version}`. release-please re-parses its own generated title on merge to recover the version to tag, and the parser shipped in every published action (v4 to v5) escapes only the *first* `[` and `]`. A second group compiles as a regex character class and the anchored pattern can never match. `scripts/release-title-pattern.test.mts` round-trips the configured pattern through the shipped parser as a regression guard.
+
+## 6. Runbook
+
+**Ship a change.** Open a PR with a Conventional Commit title, read the version-advisor comment, squash-merge, and if it bumped, merge the release PR that appears. The release commit deploys.
+
+**Deploy something the gate is holding.** Merge the release PR. That is the intended path.
+
+**Force a deploy anyway.** `gh workflow run deploy-slingshot-admin.yml -f force=true`. Dispatch respects the gate by default, and `force` is unavailable to automatic triggers.
+
+**Check what the gate would decide.**
+
+```bash
+node scripts/which-units.mts --pending --unit .
+# exit 0 + JSON  → answered; read .pending
+# exit 2         → cannot answer (usually a missing tag)
+```
+
+**Check what merging the release PR would close.** release-please renders `related #N` trailers as `closes #N` in the release PR body. Before merging, run `gh pr view <n> --json closingIssuesReferences` so the merge does not close an issue that is not done.
+
+**Rotate the release-please App key.** Generate a new key on the App's settings page, run `gh secret set CI_RELEASE_PLEASE_APP_PRIVATE_KEY < key.pem`, then delete the old key.
+
+## 7. Failure modes
+
+**A release train stalls silently.** Symptom: the release PR merged, `.release-please-manifest.json` and the changelog updated, but there is no git tag and no GitHub Release, the PR is stuck on `autorelease: pending`, and the workflow still reports `success`. Cause: release-please could not re-parse the merged PR's title, either through a title pattern with two bracket groups or through **hand-editing a release PR title before merging**. Don't retitle release PRs. Recovery: push the missing tag by hand on the merged release commit (`git tag slingshot@X.Y.Z <release-commit> && git push origin slingshot@X.Y.Z`), then create the GitHub Release for it (`gh release create slingshot@X.Y.Z --generate-notes`).
+
+**A deploy job fails with "tag does not exist".** The product is versioned on `main` but was never released: the stall above, or a manifest version whose release was never cut. This is the gate working. Cut the missing release; don't bypass it.
+
+**A release deploy was cancelled or flaked, and now nothing deploys.** The gate skips every subsequent push, because rule 1 sees no version change and rule 3 finds the newer pending bump. Deploy jobs run with `cancel-in-progress: false` to make this rare, but a transient failure can still cause it. Recovery: a `force` dispatch.
+
+**Nothing is deploying.** Check whether there is an open release PR. A pending bump holds every deploy. Merge it.
+
+**release-please fails at the token step.** The job authenticates as a GitHub App, so a failure at `Create the release-please App token` means the App or its settings are wrong, and no release PR or tag gets made until it is fixed. The App needs **Contents** and **Pull requests** read and write, must be installed on this repo, and its client ID and private key live in `CI_RELEASE_PLEASE_APP_CLIENT_ID` and `CI_RELEASE_PLEASE_APP_PRIVATE_KEY`. The token step requests only those two scopes. Requesting a scope the App lacks fails token creation outright.
+
+## Reference
+
+| Thing | Where |
+| --- | --- |
+| Release config | [`release-please-config.json`](../release-please-config.json), [`.release-please-manifest.json`](../.release-please-manifest.json) |
+| Gate action | [`.github/actions/check-pending-release/`](../.github/actions/check-pending-release/) |
+| Bump resolver | [`scripts/which-units.mts`](../scripts/which-units.mts) |
+| Title-pattern guard | [`scripts/release-title-pattern.test.mts`](../scripts/release-title-pattern.test.mts) |
+| Release orchestration | [`.github/workflows/release-please.yml`](../.github/workflows/release-please.yml) |
+| PR version advisor | [`.github/workflows/version-advisor.yml`](../.github/workflows/version-advisor.yml) |
+| scripts/ tests | [`.github/workflows/test-scripts.yml`](../.github/workflows/test-scripts.yml) (PRs and pushes to `main`) |
+| package tests | [`.github/workflows/test-packages.yml`](../.github/workflows/test-packages.yml) (PRs and pushes to `main`; never gates a deploy) |
+| Run the script tests | `npm run test:scripts` |
+| Run the package tests | `npm test` |
+| Lint the workflows | `npm run lint:workflows` (needs `brew install actionlint`) |
+
+**Decisions:** ADR [0002](adrs/0002-one-release-unit-for-the-product.md) (one release unit) · [0003](adrs/0003-release-gated-deploys.md) (release-gated deploys) · [0006](adrs/0006-tests-gate-prs-not-deploys.md) (tests gate PRs) · [0007](adrs/0007-least-privilege-workflows-and-zizmor.md) (least privilege) · [0008](adrs/0008-workflow-dependencies-are-locked-in-actions-lock.md) (`actions.lock`)

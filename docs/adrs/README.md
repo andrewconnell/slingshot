@@ -1,0 +1,44 @@
+# ADR Index & Summary
+
+> **Purpose**: Quick reference for locating Architecture Decision Records without reading every document.
+
+Architecture decisions for Slingshot. Use the [template](0000-adr-template.md) for new records. Name files `####-description.md`, all lowercase, dashes between words. Next number is the highest existing plus one.
+
+---
+
+## Architecture
+
+| ADR | Title | Status | Keywords |
+| --- | --- | --- | --- |
+| [0001](0001-cloudflare-only-architecture.md) | Cloudflare-only architecture: two Workers, D1 source of truth, KV read-through cache | Accepted | redirect Worker, admin Worker, D1, KV, Analytics Engine, no containers, no Azure |
+
+## Build & release
+
+| ADR | Title | Status | Keywords |
+| --- | --- | --- | --- |
+| [0002](0002-one-release-unit-for-the-product.md) | One release unit for the product | Accepted | release-please manifest mode, component `slingshot`, `slingshot@x.y.z`, GitHub App token, not per-package |
+| [0003](0003-release-gated-deploys.md) | Release-gated deploys: nothing pending a version bump reaches production | Accepted | version field changed, pending bump, missing tag, `force` dispatch, release commit |
+| [0006](0006-tests-gate-prs-not-deploys.md) | Tests gate pull requests, not deploys | Accepted | `test-packages.yml`, coverage, required check, release commit |
+
+## Conventions
+
+| ADR | Title | Status | Keywords |
+| --- | --- | --- | --- |
+| [0004](0004-superpowers-plans-never-reach-main.md) | Superpowers plans never reach `main` | Accepted | plans, specs, `/squash-merge`, link the PR |
+| [0005](0005-repository-code-is-typescript-only.md) | Repository code is TypeScript only | Accepted | `.mts`, Node type stripping, `erasableSyntaxOnly`, `typescript-only.mts` guard |
+| [0009](0009-naming-conventions.md) | Naming: folder, npm package, Worker and workflow | Accepted | `packages/<name>`, `@andrewconnell/slingshot-<name>`, `slingshot-<name>`, `deploy-slingshot-<name>.yml`, migrations, slug rules |
+
+## Security
+
+| ADR | Title | Status | Keywords |
+| --- | --- | --- | --- |
+| [0007](0007-least-privilege-workflows-and-zizmor.md) | Workflows get least privilege per job, and zizmor gates every change | Accepted | `permissions`, `persist-credentials`, `env:` indirection, zizmor, App token scopes |
+| [0008](0008-workflow-dependencies-are-locked-in-actions-lock.md) | Workflow dependencies are locked in `actions.lock`, beside the SHA pins | Accepted | `actions.lock`, `gh actions-lock`, `--no-narrow`, `lock-local-deps`, SHA pins |
+
+---
+
+## References
+
+- Design: [`docs/superpowers/specs/issue-1066-20261212-slingshot-shortlinks-design.md`](../superpowers/specs/issue-1066-20261212-slingshot-shortlinks-design.md)
+- Release process: [`docs/build-code-release.md`](../build-code-release.md)
+- ADR rules: [`.claude/rules/ADR.md`](../../.claude/rules/ADR.md)
