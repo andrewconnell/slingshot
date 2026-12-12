@@ -91,15 +91,26 @@ Gated checkouts use `fetch-depth: 0` with `filter: blob:none`, because the gate 
 
 ## 4. Deploy targets
 
-Deploy workflows and npm publishing arrive with issues #2 to #5. Each will run the gate above.
+The redirect deploy exists. The admin deploy and CLI publishing arrive with issues #4 and #5. Each runs the gate above.
 
 | Unit | Workflow | Target | Gated | Status |
 | --- | --- | --- | --- | --- |
-| `redirect` | `deploy-slingshot-redirect.yml` | Cloudflare Worker `slingshot-redirect`, the shortlink domains | yes | arrives with issues #2 to #5 |
-| `admin` | `deploy-slingshot-admin.yml` | Cloudflare Worker `slingshot-admin`, REST API, MCP, OAuth (+ D1 migrations) | yes | arrives with issues #2 to #5 |
-| `cli` | not applicable | npm publish of `@andrewconnell/slingshot-cli` | yes | arrives with issues #2 to #5 |
+| `redirect` | `deploy-slingshot-redirect.yml` | Cloudflare Worker `slingshot-redirect`, the shortlink domains | yes | active |
+| `admin` | `deploy-slingshot-admin.yml` | Cloudflare Worker `slingshot-admin`, REST API, MCP, OAuth (+ D1 migrations) | yes | arrives with issue #4 |
+| `cli` | not applicable | npm publish of `@andrewconnell/slingshot-cli` | yes | arrives with issue #5 |
 
-Deploy workflows are path-gated to their package and `core`, with a `!**/*.md` negation, so documentation edits alone do not redeploy. The tests and builds are **never** gated. Only the deploy step and the jobs downstream of it wait, so `main` stays validated even while a deploy is held. Tests gate pull requests, never deploys (ADR [0006](adrs/0006-tests-gate-prs-not-deploys.md)).
+The redirect deploy never applies D1 migrations: the admin deploy owns them, so the redirect Worker answers 503 on D1 misses until the schema exists. The job skips unless the variable `CI_DEPLOY_ENABLED` is `true`, so forks and an instance that is not bootstrapped yet do not fail. The deploy attaches no hostnames: the CLI adds them as Custom Domains. It fills the D1 and KV ids into `wrangler.toml` at deploy time with `scripts/fill-instance-ids.mts`, because the committed file keeps placeholders.
+
+| Setting | Kind | What it is |
+| --- | --- | --- |
+| `CI_DEPLOY_ENABLED` | variable | Set to `true` to let the deploy workflows run. Optional: unset skips the deploy job. |
+| `CLOUDFLARE_ACCOUNT_ID` | variable | The Cloudflare account that hosts the Workers. |
+| `CLOUDFLARE_API_TOKEN` | secret | API token from the Edit Cloudflare Workers template, scoped to the instance account. The admin deploy also needs D1 Edit. |
+| `CLOUDFLARE_D1_DATABASE_ID` | variable | The id of the D1 database, filled into `wrangler.toml` at deploy time. |
+| `CLOUDFLARE_KV_LINKS_NAMESPACE_ID` | variable | The id of the `LINKS` KV namespace, filled into `wrangler.toml` at deploy time. |
+| `CLOUDFLARE_WORKER_ADMIN_HOSTNAME` | variable | The admin Worker's hostname, passed to the redirect Worker with `wrangler deploy --var`. |
+
+Deploy workflows are path-gated to their package and `core`, the root `package.json` and `package-lock.json` (the release commit changes only those, so leaving them out would mean a release never deploys), and the workflow file itself, with a `!**/*.md` negation, so documentation edits alone do not redeploy. The tests and builds are **never** gated. Only the deploy step and the jobs downstream of it wait, so `main` stays validated even while a deploy is held. Tests gate pull requests, never deploys (ADR [0006](adrs/0006-tests-gate-prs-not-deploys.md)).
 
 ## 5. Skip markers
 
@@ -117,7 +128,7 @@ Deploy workflows are path-gated to their package and `core`, with a `!**/*.md` n
 
 **Deploy something the gate is holding.** Merge the release PR. That is the intended path.
 
-**Force a deploy anyway.** `gh workflow run deploy-slingshot-admin.yml -f force=true`. Dispatch respects the gate by default, and `force` is unavailable to automatic triggers.
+**Force a deploy anyway.** `gh workflow run deploy-slingshot-redirect.yml -f force=true`. Dispatch respects the gate by default, and `force` is unavailable to automatic triggers.
 
 **Check what the gate would decide.**
 

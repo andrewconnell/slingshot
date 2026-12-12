@@ -1,10 +1,11 @@
 // The no-committed-ids guard. This repo is public, so no Cloudflare
 // instance value may sit in a tracked packages/*/wrangler.* file: no
 // account_id, no routes, no zone_name, and D1 and KV ids (preview ids
-// too) stay PLACEHOLDER_SET_BY_BOOTSTRAP. The bootstrap script fills
-// them in on the owner's machine. scripts/no-committed-ids.test.mts runs the
-// guard under `npm run test:scripts`; `node scripts/no-committed-ids.mts`
-// runs it alone.
+// too) stay PLACEHOLDER_SET_BY_BOOTSTRAP. CI fills them in at deploy
+// time with scripts/fill-instance-ids.mts.
+// scripts/no-committed-ids.test.mts runs the guard under
+// `npm run test:scripts`; `node scripts/no-committed-ids.mts` runs it
+// alone.
 //
 // Line scanner on purpose: no TOML parser dependency. It reads TOML
 // (wrangler.toml) and JSONC (wrangler.jsonc, wrangler.json) keys.

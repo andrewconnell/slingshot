@@ -1,0 +1,90 @@
+name: Deploy slingshot-redirect
+
+# Deploys the redirect Worker through the release gate (ADR 0003).
+# Tests are not re-run: they gate PRs, not deploys (ADR 0006). D1
+# migrations are applied only by the admin deploy; this workflow
+# never touches the schema.
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  push:
+    branches: [main]
+    # the release commit changes only package.json and
+    # package-lock.json, so both must trigger or a release never
+    # deploys
+    paths:
+      - 'packages/redirect/**'
+      - 'packages/core/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/deploy-slingshot-redirect.yml'
+      - '!**/*.md'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Deploy even when a version bump is pending (bypasses the release gate).
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: 22.x
+
+jobs:
+  deploy:
+    name: Deploy slingshot-redirect
+    # unset on forks and before the instance is bootstrapped, so the
+    # job skips instead of failing
+    if: vars.CI_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repo codebase
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          # the gate reads old blobs on demand, which needs the token
+          filter: blob:none # zizmor: ignore[artipacked]
+
+      # no npm cache: a deploy must not restore a cache a PR run wrote
+      - name: 🔧  Setup Node v${{ env.NODE_VERSION }}
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: 🔖  Check pending release
+        id: gate
+        uses: ./.github/actions/check-pending-release
+        with:
+          unit: .
+          before: ${{ github.event.before }}
+          force: ${{ github.event_name == 'workflow_dispatch' && inputs.force && 'true' || 'false' }}
+
+      - name: ⬇️  Install workspace dependencies
+        if: steps.gate.outputs.deploy == 'true'
+        run: npm ci
+
+      - name: 🧩  Fill instance ids into wrangler.toml
+        if: steps.gate.outputs.deploy == 'true'
+        env:
+          CLOUDFLARE_D1_DATABASE_ID: ${{ vars.CLOUDFLARE_D1_DATABASE_ID }}
+          CLOUDFLARE_KV_LINKS_NAMESPACE_ID: ${{ vars.CLOUDFLARE_KV_LINKS_NAMESPACE_ID }}
+        run: node scripts/fill-instance-ids.mts packages/redirect/wrangler.toml
+
+      - name: 🚀  Deploy the Worker
+        if: steps.gate.outputs.deploy == 'true'
+        working-directory: packages/redirect
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_WORKER_ADMIN_HOSTNAME: ${{ vars.CLOUDFLARE_WORKER_ADMIN_HOSTNAME }}
+        run: npx wrangler deploy --var "CLOUDFLARE_WORKER_ADMIN_HOSTNAME:$CLOUDFLARE_WORKER_ADMIN_HOSTNAME"
