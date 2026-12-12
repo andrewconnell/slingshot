@@ -112,6 +112,7 @@ describe('link', () => {
     await seedLink({ hostname: host, slug: '7YpFM7', destination: DEST });
     const { res } = await call(`https://${host}/7YpFM7`, { method: 'HEAD' });
     expect(res.status).toBe(302);
+    expect(await res.text()).toBe('');
   });
 
   it('falls back for a case variant of the slug', async () => {
@@ -187,6 +188,7 @@ describe('scheduling and expiry', () => {
       expiresAt: new Date(Date.now() - HOUR).toISOString(),
     });
     const { res } = await call(`https://${host}/old?a=1`);
+    expect(res.status).toBe(302);
     expect(res.headers.get('location')).toBe(FALLBACK);
   });
 });
@@ -233,6 +235,21 @@ describe('fallback', () => {
   });
 });
 
+describe('unservable destination', () => {
+  it.each(['https://example.com/a b', 'https://example.com/a\nb'])(
+    'falls back instead of failing for %j',
+    async (destination) => {
+      const host = freshHost();
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      await seedDomain({ hostname: host, fallbackUrl: FALLBACK });
+      await seedLink({ hostname: host, slug: 'bad', destination });
+      const { res } = await call(`https://${host}/bad`);
+      expect(res.status).toBe(302);
+      expect(res.headers.get('location')).toBe(FALLBACK);
+    },
+  );
+});
+
 describe('lookup failure', () => {
   it('answers 503 with retry-after and a fixed log message', async () => {
     const host = freshHost();
@@ -265,6 +282,8 @@ describe('unexpected errors', () => {
   it('rethrows an error that is not a lookup failure', async () => {
     const host = freshHost();
     await seedDomain({ hostname: host });
+    // seedLink writes only to D1, so the lookup reaches waitUntil to
+    // write the KV record
     await seedLink({ hostname: host, slug: 'abc', destination: DEST });
     const ctx = createExecutionContext();
     ctx.waitUntil = () => {

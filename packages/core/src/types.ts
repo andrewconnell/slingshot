@@ -57,8 +57,13 @@ function isRecord(x: unknown): x is Record<string, unknown> {
   return typeof x === 'object' && x !== null && !Array.isArray(x);
 }
 
+// Writers store the normalized href (`new URL(x).href`). Anything with a
+// character outside printable ASCII is rejected: it would be sent raw in
+// a Location header, and the URL parser silently drops tab, CR and LF.
+const PRINTABLE_ASCII = /^[\x21-\x7E]+$/;
+
 function isHttpUrl(x: unknown): x is string {
-  if (typeof x !== 'string') return false;
+  if (typeof x !== 'string' || !PRINTABLE_ASCII.test(x)) return false;
   try {
     const { protocol } = new URL(x);
     return protocol === 'http:' || protocol === 'https:';

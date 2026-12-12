@@ -2,9 +2,10 @@ import {
   API_CATALOG_CONTENT_TYPE,
   apiCatalog,
   isHostname,
+  normalizeHostname,
   parsePath,
 } from '@andrewconnell/slingshot-core';
-import { normalizeHostname } from '@andrewconnell/slingshot-core';
+import type { DomainRecord } from '@andrewconnell/slingshot-core';
 import { mergeQuery, resolveLink } from './resolve';
 import {
   json,
@@ -39,18 +40,21 @@ interface Served {
 }
 
 // The domain's fallback: a redirect to its URL, or a plain 404.
+function fallbackFor(domain: DomainRecord | null, linkId?: string): Served {
+  const response =
+    domain?.fallback.kind === 'redirect'
+      ? redirect(domain.fallback.url, 302)
+      : notFound();
+  return { response, linkId, outcome: 'not-found' };
+}
+
 async function fallback(
   env: Env,
   ctx: ExecutionContext,
   host: string,
   linkId?: string,
 ): Promise<Served> {
-  const domain = await getDomain(env, ctx, host);
-  const response =
-    domain?.fallback.kind === 'redirect'
-      ? redirect(domain.fallback.url, 302)
-      : notFound();
-  return { response, linkId, outcome: 'not-found' };
+  return fallbackFor(await getDomain(env, ctx, host), linkId);
 }
 
 async function root(
@@ -60,7 +64,7 @@ async function root(
 ): Promise<Response> {
   const domain = await getDomain(env, ctx, host);
   if (domain?.rootDestination) return redirect(domain.rootDestination, 302);
-  return (await fallback(env, ctx, host)).response;
+  return fallbackFor(domain).response;
 }
 
 async function link(

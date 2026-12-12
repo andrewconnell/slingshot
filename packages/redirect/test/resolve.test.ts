@@ -58,6 +58,15 @@ describe('resolveLink', () => {
   });
 });
 
+describe('resolveLink with an offset', () => {
+  it('reads +02:00 as local time', () => {
+    const record = { ...base, startsAt: '2026-06-01T02:00:00+02:00' };
+    const utc = Date.parse('2026-06-01T00:00:00Z');
+    expect(resolveLink(record, utc - 1)).toEqual({ kind: 'unavailable' });
+    expect(resolveLink(record, utc)).toEqual({ kind: 'active' });
+  });
+});
+
 describe('mergeQuery', () => {
   it.each([
     [

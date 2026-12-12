@@ -28,7 +28,12 @@ describe('parseLinkRecord', () => {
       startsAt: '2026-01-01T00:00:00Z',
       expiresAt: '2026-12-31T23:59:59.000+01:00',
       expiredDestination: 'http://example.com/gone',
-      og: { title: 'T', description: 'D', image: 'https://x.test/i.png', siteName: 'S' },
+      og: {
+        title: 'T',
+        description: 'D',
+        image: 'https://x.test/i.png',
+        siteName: 'S',
+      },
     };
     const out = parseLinkRecord(input);
     expect(out).toEqual(input);
@@ -51,6 +56,11 @@ describe('parseLinkRecord', () => {
     ['numeric id', { id: 5 }],
     ['missing destination', { destination: undefined }],
     ['ftp destination', { destination: 'ftp://example.com/' }],
+    ['newline in destination', { destination: 'https://example.com/a\nb' }],
+    ['tab in destination', { destination: 'https://example.com/a\tb' }],
+    ['space in destination', { destination: 'https://example.com/a b' }],
+    ['sharp s in destination', { destination: 'https://example.com/ß' }],
+    ['CJK in destination', { destination: 'https://example.com/日本' }],
     ['javascript destination', { destination: 'javascript:alert(1)' }],
     ['relative destination', { destination: '/x' }],
     ['non-string destination', { destination: 5 }],
