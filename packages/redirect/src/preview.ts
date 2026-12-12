@@ -15,9 +15,12 @@ export interface PreviewData {
   qrUrl: string;
 }
 
-/** True only when JSON is the one media type the client asks for. */
+/** True when Accept names `application/json` and not `text/html`. */
 export function wantsJson(accept: string | null): boolean {
-  return accept?.trim().toLowerCase() === 'application/json';
+  const types = (accept ?? '')
+    .split(',')
+    .map((part) => part.split(';')[0]!.trim().toLowerCase());
+  return types.includes('application/json') && !types.includes('text/html');
 }
 
 export function previewData(

@@ -46,6 +46,11 @@ describe('wantsJson', () => {
     ['*/*', false],
     [null, false],
     ['application/json, text/html', false],
+    ['application/json, text/plain, */*', true],
+    ['application/json;q=0.9', true],
+    ['application/json; charset=utf-8', true],
+    ['Application/JSON', true],
+    ['application/json, text/html;q=0.9', false],
   ])('%j gives %j', (accept, expected) => {
     expect(wantsJson(accept)).toBe(expected);
   });
@@ -69,6 +74,16 @@ describe('preview page', () => {
       qrUrl: `https://${host}/7YpFM7+qr`,
     });
     expect(points).toHaveLength(0);
+  });
+
+  it('answers JSON to an axios-style Accept header', async () => {
+    const host = await seeded();
+    const { res } = await call(`https://${host}/7YpFM7+`, {
+      headers: { accept: 'application/json, text/plain, */*' },
+    });
+    expect(res.headers.get('content-type')).toContain('application/json');
+    expect(res.headers.get('vary')).toBe('Accept');
+    expect(((await res.json()) as PreviewData).title).toBe('Title');
   });
 
   it('applies the link UTMs to the previewed destination', async () => {
@@ -142,6 +157,7 @@ describe('preview page', () => {
     const host = await seeded(opts, opts ? '7YpFM7' : 'other');
     const { res, points } = await call(`https://${host}/7YpFM7+`);
     expect(res.status).toBe(404);
+    expect(res.headers.get('cache-control')).toBe('no-store');
     expect(points).toHaveLength(0);
   });
 });
@@ -223,7 +239,9 @@ describe('QR code', () => {
 
   it('answers 404 for an unknown or unavailable link', async () => {
     const host = await seeded({ startsAt: '2999-01-01T00:00:00Z' });
-    expect((await call(`https://${host}/7YpFM7+qr`)).res.status).toBe(404);
+    const scheduled = (await call(`https://${host}/7YpFM7+qr`)).res;
+    expect(scheduled.status).toBe(404);
+    expect(scheduled.headers.get('cache-control')).toBe('no-store');
     expect((await call(`https://${host}/nope+qr`)).res.status).toBe(404);
   });
 });
