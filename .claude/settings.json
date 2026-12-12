@@ -14,8 +14,14 @@
       "Bash(find *)"
     ],
     "deny": [
-      "Bash(npx wrangler deploy*)",
-      "Bash(wrangler deploy*)",
+      "Bash(*wrangler deploy*)",
+      "Bash(*wrangler versions deploy*)",
+      "Bash(*wrangler versions upload*)",
+      "Bash(*wrangler rollback*)",
+      "Bash(*wrangler delete*)",
+      "Bash(*wrangler secret put*)",
+      "Bash(*wrangler secret bulk*)",
+      "Bash(*wrangler secret delete*)",
       "Bash(* --remote*)"
     ]
   },
