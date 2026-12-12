@@ -267,6 +267,24 @@ describe('domain attach', () => {
     expect(count(calls, 'PUT')).toBe(1);
   });
 
+  it('refuses a Slingshot domain as the verify hostname when the API token is set', async () => {
+    const { deps, calls } = setup();
+    expect(await domainAttach(['aconn.me', '--verification-host'], deps)).toBe(1);
+    expect(deps.stderr).toEqual([
+      'aconn.me is a Slingshot domain, so it cannot be the verify hostname: its visitors would get 404 for every slug.',
+    ]);
+    expect(calls.map((c) => c.url)).toEqual([`${API}/api/domains/aconn.me`]);
+  });
+
+  it('attaches a verify hostname that Slingshot does not have', async () => {
+    const { deps, calls } = setup({
+      [domainRoute]: jsonReply(404, { error: { code: 'not_found', message: 'No such domain.' } }),
+    });
+    expect(await domainAttach(['aconn.me', '--verification-host'], deps)).toBe(0);
+    expect(calls[0]?.url).toBe(`${API}/api/domains/aconn.me`);
+    expect(count(calls, 'PUT')).toBe(1);
+  });
+
   it('exits 1 when no zone holds the hostname', async () => {
     const { deps, calls } = setup({
       [zoneRoute]: ok([]),

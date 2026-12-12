@@ -116,7 +116,7 @@ Run this once per domain, except the steps marked "once for all domains". Run `i
 1. Once for all domains: set the verify hostname.
    1. Set the GitHub secret `CLOUDFLARE_WORKER_REDIRECT_VERIFY_HOSTNAME` to a hostname you control that is not a shortlink domain, for example `verify.example.test`: `gh secret set CLOUDFLARE_WORKER_REDIRECT_VERIFY_HOSTNAME`.
    1. Run a redirect deploy on `main`: `gh workflow run deploy-slingshot-redirect.yml -f force=true`. The secret reaches the Worker only through a deploy.
-   1. `slingshot domain attach verify.example.test --verification-host`.
+   1. `slingshot domain attach verify.example.test --verification-host`. With `SLINGSHOT_API_TOKEN` set, it refuses a hostname that is a Slingshot domain.
 1. `slingshot verify --domain b.example.test --via verify.example.test` until it reports no mismatch. Run `--via` only before DNS moves.
 1. Right before cutover, run `import-links` again, then `verify --via` once more. The second run refreshes `verify-expected.json` with the newest links. Cut over only when `import-links` exits `0`, or after you have handled every skipped and failed link by hand: `verify --via` reports each of them as a mismatch. Optionally run `import-history --refresh` to top up counts.
 1. `slingshot domain attach b.example.test --replace-records`. This is the cutover. It saves the address records it deletes and restores them itself if the attach fails.

@@ -113,7 +113,9 @@ export function domain(args: string[], deps: Deps): Promise<number> {
  * Attaches a hostname to the redirect Worker as a Workers Custom
  * Domain, with the operator's own Cloudflare token. Existing address
  * records block the attach unless `--replace-records`, which saves
- * them first and puts them back if the attach fails.
+ * them first and puts them back if the attach fails. With
+ * `--verification-host` the hostname must not be a Slingshot domain,
+ * checked when `SLINGSHOT_API_TOKEN` is set.
  */
 export async function domainAttach(
   args: string[],
@@ -138,16 +140,29 @@ export async function domainAttach(
   const replace = values['replace-records'] === true;
   const archive = new Archive(archiveDir(deps, values['archive-dir']));
   const cloudflare = cloudflareFromEnv(deps, values['account-id']);
-  const slingshot =
-    values['verification-host'] === true
-      ? null
-      : slingshotFromEnv(deps, values['api-url']);
+  const verificationHost = values['verification-host'] === true;
+  // the verify hostname needs no Slingshot domain, but when the API is
+  // configured it is checked not to be one
+  const checkSlingshot =
+    !verificationHost || (deps.env.SLINGSHOT_API_TOKEN?.trim() ?? '') !== '';
+  const slingshot = checkSlingshot
+    ? slingshotFromEnv(deps, values['api-url'])
+    : null;
 
-  if (slingshot !== null && (await slingshot.getDomain(host)) === null) {
-    deps.err(
-      `${host} is not a Slingshot domain. Create it first, or pass --verification-host for the verify hostname.`,
-    );
-    return EXIT.problems;
+  if (slingshot !== null) {
+    const known = (await slingshot.getDomain(host)) !== null;
+    if (verificationHost && known) {
+      deps.err(
+        `${host} is a Slingshot domain, so it cannot be the verify hostname: its visitors would get 404 for every slug.`,
+      );
+      return EXIT.problems;
+    }
+    if (!verificationHost && !known) {
+      deps.err(
+        `${host} is not a Slingshot domain. Create it first, or pass --verification-host for the verify hostname.`,
+      );
+      return EXIT.problems;
+    }
   }
 
   const zone = await cloudflare.findZone(host);
