@@ -29,6 +29,7 @@ const meRoute = createRoute({
 export function registerMeRoutes(app: OpenAPIHono<ApiEnv>): void {
   app.openapi(meRoute, (c) => {
     const { accountId, via } = c.var.auth;
+    c.header('Cache-Control', 'no-store');
     return c.json({ accountId, via }, 200);
   });
 }

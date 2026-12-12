@@ -20,7 +20,8 @@ export default {
         { status: 500 },
       );
     }
-    if (new URL(request.url).host !== env.CLOUDFLARE_WORKER_ADMIN_HOSTNAME) {
+    // scheme and host: http://<admin host> is not the admin origin
+    if (new URL(request.url).origin !== origin) {
       return new Response('Misdirected Request', { status: 421 });
     }
     let provider = providers.get(origin);

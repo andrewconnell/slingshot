@@ -99,6 +99,7 @@ describe('protected routes', () => {
     const { token, id } = await newApiToken();
     const ok = await get('/api/me', token);
     expect(ok.status).toBe(200);
+    expect(ok.headers.get('Cache-Control')).toBe('no-store');
     expect(await ok.json()).toEqual({ accountId: DEFAULT_ACCOUNT_ID, via: 'api_token' });
 
     expect(await revokeApiToken(env.DB, DEFAULT_ACCOUNT_ID, id, new Date())).toBe(true);

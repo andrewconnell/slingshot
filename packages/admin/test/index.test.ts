@@ -11,6 +11,16 @@ describe('fetch', () => {
     expect(await res.text()).toBe('Misdirected Request');
   });
 
+  it.each([
+    ['GET', 'http://example.test/.well-known/oauth-authorization-server'],
+    ['GET', 'https://other.test/.well-known/oauth-authorization-server'],
+    ['POST', 'https://other.test/oauth/register'],
+  ])('answers 421 for %s %s before the OAuth routes', async (method, url) => {
+    const res = await exports.default.fetch(url, { method });
+    expect(res.status).toBe(421);
+    expect(await res.text()).toBe('Misdirected Request');
+  });
+
   it.each(['', 'Not A Hostname'])('answers 500 when the hostname is %j', async (hostname) => {
     const logs = captureLogs();
     const res = await worker.fetch(
