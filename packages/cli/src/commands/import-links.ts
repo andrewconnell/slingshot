@@ -43,7 +43,8 @@ function describeFailure(error: HttpError): string {
 /**
  * Creates or updates Slingshot links from a domain's short.io links,
  * keyed by short.io id, so running it again writes only what changed.
- * short.io's raw export is archived before any write.
+ * short.io's raw export is archived before any write. It refuses once
+ * the domain has a live verify report, that is after cutover.
  */
 export async function importLinks(
   args: string[],
@@ -65,6 +66,15 @@ export async function importLinks(
   const slingshot = slingshotFromEnv(deps, values['api-url']);
   const shortio = shortioFromEnv(deps);
   const archive = new Archive(archiveDir(deps, values['archive-dir']));
+
+  // after cutover Slingshot holds the newer edits, and short.io's
+  // stale values would overwrite them
+  const liveReport = [host, 'verify-report-live.json'];
+  if ((await archive.readJson(liveReport)) !== null) {
+    throw new UsageError(
+      `short.io links can't be imported after cutover, because a live report exists and an import would undo edits made in Slingshot; delete ${archive.path(...liveReport)} to import them again on purpose.`,
+    );
+  }
 
   if ((await slingshot.getDomain(host)) === null) {
     throw new UsageError(

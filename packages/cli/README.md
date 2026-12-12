@@ -146,6 +146,7 @@ A link with a `redirectType` Slingshot does not support (`redirect-type-unsuppor
 - `verify --via` refuses once a live report exists, because after cutover the domain answers from Slingshot and a new recording would hold Slingshot's own answers. Delete `<host>/verify-report-live.json` to record again on purpose.
 - `--via` checks every slug short.io lists for the domain as well as every imported slug. A short.io slug without an imported Slingshot link (skipped, failed, created on short.io after the import, or held by a link created in Slingshot) is a mismatch with the hint `no imported Slingshot link`, even when both answers agree. A short.io link that cannot be parsed or has no slug is reported and exits `1`. The recording holds every slug checked, so `--live` checks them too.
 - The compare is strict: status and the raw `Location`. A mismatch that differs only in query order or percent-encoding gets a hint and still counts.
+- `import-links` also refuses once a live report exists (exit `2`): after cutover Slingshot holds the newer edits, and an import would overwrite them with short.io's stale values. Delete `<host>/verify-report-live.json` to import again on purpose.
 - `--live` reports a slug that has no recorded answer as `not recorded`. Check it by hand against short.io.
 
 ### Rollback

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { importLinks } from '../src/commands/import-links.ts';
@@ -402,6 +402,19 @@ describe('import-links', () => {
     const { deps } = setup({ shortio: [shortioLink({ path: null })] });
     await importLinks(['--domain', 'aconn.me'], deps);
     expect(deps.stdout[0]).toBe('skipped (no slug) (lnk_1): no-slug');
+  });
+
+  it('refuses after cutover, before any request', async () => {
+    const { deps, calls } = setup();
+    const file = join(deps.cwd, 'slingshot-archive', 'aconn.me', 'verify-report-live.json');
+    mkdirSync(join(file, '..'), { recursive: true });
+    writeFileSync(file, JSON.stringify({ version: 1, mode: 'live' }));
+    expect(await main(['import-links', '--domain', 'aconn.me'], deps)).toBe(2);
+    expect(deps.stderr[0]).toBe(
+      `short.io links can't be imported after cutover, because a live report exists and an import would undo edits made in Slingshot; delete ${file} to import them again on purpose.`,
+    );
+    expect(calls).toEqual([]);
+    expect(existsSync(join(deps.cwd, 'slingshot-archive', 'aconn.me', 'import-report.json'))).toBe(false);
   });
 
   it('refuses a domain Slingshot does not have, before calling short.io', async () => {
