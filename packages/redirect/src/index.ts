@@ -5,7 +5,8 @@ import {
   normalizeHostname,
   parsePath,
 } from '@andrewconnell/slingshot-core';
-import type { DomainRecord } from '@andrewconnell/slingshot-core';
+import type { ClickOutcome, DomainRecord } from '@andrewconnell/slingshot-core';
+import { clickEvent, recordEvent } from './events';
 import { mergeQuery, resolveLink } from './resolve';
 import {
   json,
@@ -15,6 +16,7 @@ import {
   serviceUnavailable,
 } from './responses';
 import { getDomain, getLink, LookupError } from './store';
+import { classifyUserAgent } from './ua';
 
 function wellKnown(url: URL, env: Env): Response {
   const parsed = parsePath(url.pathname);
@@ -31,12 +33,12 @@ function wellKnown(url: URL, env: Env): Response {
   return notFound();
 }
 
-/** What a request resolved to; Task 6 turns it into an event. */
+/** What a request resolved to; the event is built from it. */
 interface Served {
   response: Response;
   /** The matched link, also for a scheduled or expired one. */
   linkId?: string;
-  outcome: 'redirect' | 'expired' | 'not-found';
+  outcome: ClickOutcome;
 }
 
 // The domain's fallback: a redirect to its URL, or a plain 404.
@@ -97,6 +99,29 @@ async function link(
   };
 }
 
+// Builds the event for a served request, records it, and returns the
+// response.
+function served(
+  request: Request,
+  env: Env,
+  host: string,
+  path: string,
+  result: Served,
+): Response {
+  recordEvent(
+    env,
+    clickEvent({
+      request,
+      hostname: host,
+      path,
+      linkId: result.linkId ?? null,
+      outcome: result.outcome,
+      ua: classifyUserAgent(request.headers.get('user-agent')),
+    }),
+  );
+  return result.response;
+}
+
 async function route(
   request: Request,
   env: Env,
@@ -115,9 +140,21 @@ async function route(
     case 'root':
       return root(env, ctx, host);
     case 'link':
-      return (await link(env, ctx, host, parsed.slug, url.search)).response;
+      return served(
+        request,
+        env,
+        host,
+        parsed.slug,
+        await link(env, ctx, host, parsed.slug, url.search),
+      );
     case 'invalid':
-      return (await fallback(env, ctx, host)).response;
+      return served(
+        request,
+        env,
+        host,
+        url.pathname.slice(1),
+        await fallback(env, ctx, host),
+      );
     default:
       // Placeholder until the preview and QR routes land.
       return new Response('Not Implemented', { status: 501 });

@@ -4,6 +4,8 @@ export {
   apiCatalog,
   isHostname,
 } from './discovery';
+export { EVENT_BLOBS, toDataPoint } from './events';
+export type { BotClass, ClickEvent, ClickOutcome, DeviceClass } from './events';
 export {
   domainRecordFromRow,
   findDomainRow,
