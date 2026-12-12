@@ -279,12 +279,31 @@ describe('readBreakdowns', () => {
       os: [
         { os: 'A', score: 1.5 },
         { os: 'B', score: -1 },
-        { os: 'C', score: '3' },
+        { os: 'C', score: '3.0' },
         { os: 'D' },
         { os: 'E', score: 0 },
+        { os: 'F', score: ' 3' },
+        { os: 'G', score: '-3' },
+        { os: 'H', score: '' },
+        { os: 'I', score: '0' },
+        { os: 'J', score: null },
       ],
     });
     expect(readBreakdowns(lists)).toEqual({ rows: [], dropped: 0 });
+  });
+
+  it('takes a score that is a string of digits as that number', () => {
+    const lists = withLists({
+      os: [
+        { os: 'Linux', score: '3' },
+        { os: 'Linux', score: 2 },
+        { os: 'Mac', score: '012' },
+      ],
+    });
+    expect(readBreakdowns(lists).rows).toEqual([
+      { dimension: 'os', value: 'Linux', clicks: 5 },
+      { dimension: 'os', value: 'Mac', clicks: 12 },
+    ]);
   });
 
   it('sums repeated values, including ones that differ only in spaces', () => {

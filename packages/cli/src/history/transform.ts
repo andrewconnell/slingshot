@@ -161,11 +161,11 @@ function byRank(a: BreakdownRow, b: BreakdownRow): number {
 
 /**
  * The whole-period breakdowns the history endpoint takes. An item
- * without a usable value or whose `score` is not a whole number is
- * skipped; values equal after the cut are summed; rows without
- * clicks are left out. Past 2000 rows, the 2000 with the most clicks
- * are kept and `dropped` counts the rest, which stay in the archived
- * stats file.
+ * without a usable value or whose `score` is not a whole number (or a
+ * string of digits) is skipped; values equal after the cut are summed;
+ * rows without clicks are left out. Past 2000 rows, the 2000 with the
+ * most clicks are kept and `dropped` counts the rest, which stay in
+ * the archived stats file.
  */
 export function readBreakdowns(stats: unknown): {
   rows: BreakdownRow[];
@@ -178,9 +178,9 @@ export function readBreakdowns(stats: unknown): {
     for (const item of items as unknown[]) {
       if (!isObj(item)) continue;
       const value = valueOf(item, list);
-      const score = item.score;
-      if (value === null || typeof score !== 'number') continue;
-      if (!Number.isSafeInteger(score) || score <= 0) continue;
+      // a whole number, or a string of digits, as short.io's counts
+      const score = readCount(item.score);
+      if (value === null || score === null || score === 0) continue;
       const key = `${dimension}\u0000${value}`;
       const row = summed.get(key) ?? { dimension, value, clicks: 0 };
       // the endpoint's largest count; short.io's are far below it
