@@ -22,7 +22,21 @@ export {
 export { parsePath } from './path';
 export type { ParsedPath } from './path';
 export { isValidSlug, randomSlug, SLUG_ALPHABET } from './slug';
-export { parseDomainRecord, parseLinkRecord } from './types';
+export {
+  addIsoDuration,
+  expandSlugPattern,
+  isValidSlugPattern,
+  parseIsoDuration,
+  SLUG_VARIABLE,
+  slugPatternVariables,
+} from './template';
+export type { IsoDuration } from './template';
+export {
+  isHttpUrl,
+  isIsoDate as isIsoDateTime,
+  parseDomainRecord,
+  parseLinkRecord,
+} from './types';
 export type {
   DomainRecord,
   LinkOg,

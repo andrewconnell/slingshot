@@ -11,3 +11,8 @@ export const ErrorSchema = z
     }),
   })
   .openapi('Error');
+
+// A route's error response: the description and the Error envelope.
+export function errorResponse(description: string) {
+  return { description, content: { 'application/json': { schema: ErrorSchema } } };
+}

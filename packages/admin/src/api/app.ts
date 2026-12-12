@@ -4,7 +4,12 @@ import { HTTPException } from 'hono/http-exception';
 import { parseAuthProps, type AuthProps } from '../auth/props';
 import { adminOrigin } from '../config';
 import { apiError, unauthorized } from '../http';
+import { ApiFailure } from '../service/errors';
+import { registerDomainRoutes } from './domains';
+import { registerLinkRoutes } from './links';
 import { registerMeRoutes } from './me';
+import { registerTagRoutes } from './tags';
+import { registerTemplateRoutes } from './templates';
 import { registerTokenRoutes } from './tokens';
 
 export type ApiEnv = { Bindings: Env; Variables: { auth: AuthProps } };
@@ -35,10 +40,14 @@ export function createApiApp(): OpenAPIHono<ApiEnv> {
   }).basePath('/api');
   app.use('*', requireAuth);
   app.notFound(() => apiError('not_found', 'No such API route.', 404));
-  // Hono passes only Error instances here. Its JSON validator throws a
-  // 400 for an unparsable body; zod-openapi's media-type gate throws a
-  // 415 for a body that is not JSON.
+  // Hono passes only Error instances here. A service refuses a request
+  // by throwing an ApiFailure, answered as is and not logged. Hono's
+  // JSON validator throws a 400 for an unparsable body; zod-openapi's
+  // media-type gate throws a 415 for a body that is not JSON.
   app.onError((err) => {
+    if (err instanceof ApiFailure) {
+      return apiError(err.code, err.message, err.status);
+    }
     if (err instanceof HTTPException && err.status === 400) {
       return apiError('invalid_request', 'The request body could not be parsed.', 400);
     }
@@ -50,5 +59,9 @@ export function createApiApp(): OpenAPIHono<ApiEnv> {
   });
   registerMeRoutes(app);
   registerTokenRoutes(app);
+  registerDomainRoutes(app);
+  registerTemplateRoutes(app);
+  registerLinkRoutes(app);
+  registerTagRoutes(app);
   return app;
 }

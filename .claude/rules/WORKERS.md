@@ -33,6 +33,13 @@ Neither Worker may persist invocation logs (Workers Logs `invocation_logs` stays
 
 The redirect Worker reads D1 with an explicit column list (`LINK_SQL` and `DOMAIN_SQL` in `packages/core/src/d1.ts`) while the admin deploy applies the migrations, and both deploy from one release with no ordering. Never rename or drop a column those queries read in the same release that stops reading it: add the new column first, switch the readers in a release, and remove the old column in a later release. See ADR [0010](../../docs/adrs/0010-kv-link-records-are-a-versioned-disposable-cache.md).
 
+## Link, domain and template writes go through the admin services
+
+Only the services in `packages/admin/src/links/`, `src/domains/`, `src/templates/` and `src/tags/` write the `link`, `link_tag`, `tag`, `domain` and `template` tables. They keep KV, `change_log`, the delayed reconcile and the cross-row rules in step: for example, a domain's default template must be on that domain, which the services enforce and no trigger or foreign key does. MCP tools and CSV apply call these services, never raw SQL.
+
+- Store every URL as `new URL(x).href` (the `HttpUrl` schema) and every date as `toISOString()` within the years 0000 to 9999 (the `IsoDateTime` schema or `toD1Time()`). Core's readers fail a record closed otherwise, so the redirect Worker would not serve it.
+- Every link or domain update or delete keeps its awaited KV write and also schedules the delayed KV reconcile (`scheduleLinkReconcile` or `scheduleDomainReconcile`), which undoes a late redirect Worker write-back. Only `src/service/kv-sync.ts` touches `env.LINKS`. See ADR [0014](../../docs/adrs/0014-admin-writes-go-through-services-with-kv-write-through-and-reconcile.md).
+
 ## Generated binding types
 
 Each Worker package commits `worker-configuration.d.ts`. After any change to a binding or var in its `wrangler.toml`, regenerate it with `npm run types -w packages/<p>`. The package's `typecheck` script runs `types:check` first, so `npm run typecheck` and CI fail when the file is stale.
