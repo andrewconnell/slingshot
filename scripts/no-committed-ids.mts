@@ -28,30 +28,44 @@ export interface Violation {
 
 export const PLACEHOLDER = 'PLACEHOLDER_SET_BY_BOOTSTRAP';
 
-// A key at the start of a TOML line (`key =`) or a JSONC line
-// (`"key":`), capturing the key and the rest of the line.
-const KEY = /^\s*"?([A-Za-z_][A-Za-z0-9_]*)"?\s*[=:]\s*(.*)$/;
-const TABLE = /^\s*\[\[?\s*([A-Za-z0-9_.-]+)\s*\]\]?\s*$/;
+// A TOML table header, with an optional trailing comment. Dotted names
+// cover env-scoped tables such as [[env.production.kv_namespaces]].
+const TABLE =
+  /^\s*\[\[?\s*([A-Za-z0-9_."-]+)\s*\]\]?\s*(?:#.*)?$/;
+// A watched key anywhere on a line (TOML `key =`, JSON `"key":`, and
+// keys inside inline tables or minified JSON), with its value token.
+const KEY =
+  /"?\b(account_id|database_id|zone_name|zone_id|routes|route|id)\b"?\s*[=:]\s*("[^"]*"|[^,}\s]*)/g;
+// Start of an inline kv_namespaces array: `kv_namespaces = [` or
+// `"kv_namespaces": [`.
+const KV_ARRAY = /"?\bkv_namespaces\b"?\s*[=:]\s*\[/;
 
-function isPlaceholder(rest: string): boolean {
-  const m = rest.match(/^"([^"]*)"/);
-  return m !== null && m[1] === PLACEHOLDER;
+function isPlaceholder(value: string): boolean {
+  return value === `"${PLACEHOLDER}"`;
 }
 
-function depthChange(s: string): number {
-  let d = 0;
-  for (const ch of s) {
-    if (ch === '[') d++;
-    else if (ch === ']') d--;
+/**
+ * Walks `text` from `from` at bracket `depth` and returns where the
+ * kv_namespaces array ends on this line (`end`, text.length if it
+ * stays open) and the depth left at the end of the line.
+ */
+function walkBrackets(
+  text: string,
+  from: number,
+  depth: number,
+): { end: number; depth: number } {
+  for (let i = from; i < text.length; i++) {
+    if (text[i] === '[') depth++;
+    else if (text[i] === ']' && --depth === 0) return { end: i, depth };
   }
-  return d;
+  return { end: text.length, depth };
 }
 
 export function scanText(file: string, text: string): Violation[] {
   const out: Violation[] = [];
-  // TOML: the current [table] or [[table]] header.
-  let table = '';
-  // JSONC: bracket depth inside the "kv_namespaces" array, 0 outside.
+  // TOML: dotted segments of the current [table] or [[table]] header.
+  let segments: string[] = [];
+  // Bracket depth inside a kv_namespaces array value, 0 outside.
   let kvDepth = 0;
   text.split('\n').forEach((raw, i) => {
     const line = i + 1;
@@ -61,35 +75,38 @@ export function scanText(file: string, text: string): Violation[] {
 
     const t = raw.match(TABLE);
     if (t) {
-      table = t[1] as string;
-      if (table === 'routes' || table.startsWith('routes.')) add('routes');
+      segments = (t[1] as string).replaceAll('"', '').split('.');
+      if (segments.includes('routes')) add('routes');
       return;
     }
 
-    const k = raw.match(KEY);
-    if (!k) {
-      if (kvDepth > 0) kvDepth += depthChange(raw);
-      return;
-    }
-    const key = k[1] as string;
-    const rest = (k[2] as string).trim();
-    const inKv = table === 'kv_namespaces' || kvDepth > 0;
-
-    if (key === 'account_id') add('account_id');
-    else if (key === 'routes' || key === 'route') add('routes');
-    else if (key === 'zone_name') add('zone_name');
-    else if (key === 'database_id' && !isPlaceholder(rest)) add('database_id');
-    else if (key === 'id' && inKv && !isPlaceholder(rest)) add('kv_id');
-
-    if (kvDepth > 0) kvDepth += depthChange(raw);
-    else if (key === 'kv_namespaces' && rest.startsWith('[')) {
-      kvDepth = Math.max(depthChange(rest), 0);
-      // `"kv_namespaces": [{ "id": "..." }]` on one line.
-      if (kvDepth === 0 && /"id"\s*:/.test(rest)) {
-        for (const m of rest.matchAll(/"id"\s*:\s*"([^"]*)"/g)) {
-          if (m[1] !== PLACEHOLDER) add('kv_id');
-        }
+    const inKvTable = segments.includes('kv_namespaces');
+    // Span of this line that is inside a kv_namespaces array value.
+    let kvFrom = -1;
+    let kvTo = -1;
+    if (kvDepth > 0) {
+      const w = walkBrackets(raw, 0, kvDepth);
+      [kvFrom, kvTo, kvDepth] = [0, w.end, w.depth];
+    } else {
+      const start = raw.match(KV_ARRAY);
+      if (start) {
+        kvFrom = (start.index as number) + start[0].length;
+        const w = walkBrackets(raw, kvFrom, 1);
+        [kvTo, kvDepth] = [w.end, w.depth];
       }
+    }
+
+    for (const m of raw.matchAll(KEY)) {
+      const key = m[1] as string;
+      const value = m[2] as string;
+      const at = m.index as number;
+      const inKv = inKvTable || (kvFrom >= 0 && at >= kvFrom && at < kvTo);
+      if (key === 'account_id') add('account_id');
+      else if (key === 'routes' || key === 'route') add('routes');
+      else if (key === 'zone_name' || key === 'zone_id') add('zone_name');
+      else if (key === 'database_id' && !isPlaceholder(value)) {
+        add('database_id');
+      } else if (key === 'id' && inKv && !isPlaceholder(value)) add('kv_id');
     }
   });
   return out;

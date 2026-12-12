@@ -116,6 +116,82 @@ test('commented-out keys are ignored', () => {
   assert.deepEqual(check('# account_id = "abc"\n'), []);
 });
 
+const v = (line: number, reason: string, file = 'wrangler.toml') => ({
+  file,
+  line,
+  reason,
+});
+
+test('env-scoped routes tables are flagged', () => {
+  assert.deepEqual(check('[[env.production.routes]]\npattern = "a/*"\n'), [
+    v(1, 'routes'),
+  ]);
+  assert.deepEqual(check('[env.production]\n[env.production.routes]\n'), [
+    v(2, 'routes'),
+  ]);
+});
+
+test('env-scoped kv_namespaces ids are checked', () => {
+  const real = '[[env.production.kv_namespaces]]\nid = "realid"\n';
+  assert.deepEqual(check(real), [v(2, 'kv_id')]);
+  const ok = real.replace('realid', 'PLACEHOLDER_SET_BY_BOOTSTRAP');
+  assert.deepEqual(check(ok), []);
+});
+
+test('a trailing comment on a table header does not hide it', () => {
+  assert.deepEqual(check('[[kv_namespaces]] # kv\nid = "real"\n'), [
+    v(2, 'kv_id'),
+  ]);
+  assert.deepEqual(check('[[routes]] # r\n'), [v(1, 'routes')]);
+});
+
+test('TOML inline tables are scanned', () => {
+  assert.deepEqual(
+    check('kv_namespaces = [{ binding = "A", id = "real" }]\n'),
+    [v(1, 'kv_id')],
+  );
+  assert.deepEqual(
+    check(
+      'kv_namespaces = [{ binding = "A", id = "PLACEHOLDER_SET_BY_BOOTSTRAP" }]\n',
+    ),
+    [],
+  );
+  assert.deepEqual(
+    check('d1_databases = [{ binding = "DB", database_id = "real" }]\n'),
+    [v(1, 'database_id')],
+  );
+});
+
+test('minified and one-line JSON entries are scanned', () => {
+  const f = 'wrangler.json';
+  assert.deepEqual(check('{"account_id":"abc"}', f), [
+    v(1, 'account_id', f),
+  ]);
+  const multi =
+    '{\n  "kv_namespaces": [\n    { "binding": "A", "id": "real" }\n  ],\n  "vars": { "id": "x" }\n}\n';
+  assert.deepEqual(check(multi, f), [v(3, 'kv_id', f)]);
+  assert.deepEqual(
+    check('{"kv_namespaces":[{"binding":"A","id":"real"}],"vars":{"id":"x"}}', f),
+    [v(1, 'kv_id', f)],
+  );
+});
+
+test('zone_id, singular route and inline routes are flagged', () => {
+  assert.deepEqual(check('[[routes]]\nzone_id = "z"\n'), [
+    v(1, 'routes'),
+    v(2, 'zone_name'),
+  ]);
+  assert.deepEqual(check('route = "a.example.com/*"\n'), [v(1, 'routes')]);
+  assert.deepEqual(check('routes = ["a.example.com/*"]\n'), [
+    v(1, 'routes'),
+  ]);
+});
+
+test('observability tables, migrations_dir and comments stay clean', () => {
+  const body = `[observability]\nenabled = true\n[observability.logs]\nenabled = true\n\n[[d1_databases]] # d1\nbinding = "DB"\ndatabase_id = "PLACEHOLDER_SET_BY_BOOTSTRAP"\nmigrations_dir = "../core/migrations"\n\n# routes = []\n[vars]\nid = "x"\n`;
+  assert.deepEqual(check(body), []);
+});
+
 test('tracked packages/*/wrangler.* files hold no instance ids', () => {
   assert.deepEqual(findCommittedIds(trackedWranglerFiles()), []);
 });
