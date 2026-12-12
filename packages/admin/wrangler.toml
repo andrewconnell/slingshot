@@ -8,6 +8,10 @@ compatibility_date = "2026-12-08"
 workers_dev = false
 preview_urls = false
 
+# CIMD fetches client metadata documents; outbound fetch may reach only
+# public addresses.
+compatibility_flags = ["global_fetch_strictly_public"]
+
 [observability]
 enabled = true
 
@@ -16,8 +20,9 @@ enabled = true
 [observability.logs]
 invocation_logs = false
 
-# automatic tracing would capture request URLs, and OAuth codes ride in
-# query strings, so traces stay off (ADR 0012)
+# Automatic tracing would capture request URLs, which carry OAuth codes,
+# once a newer compatibility_date turns it on, so pin it off (ADR 0012),
+# as packages/redirect/wrangler.toml does.
 [observability.traces]
 enabled = false
 
@@ -31,6 +36,29 @@ migrations_dir = "../core/migrations"
 binding = "LINKS"
 id = "PLACEHOLDER_SET_BY_BOOTSTRAP"
 
+# OAuth grants, tokens (hashed) and clients, owned by
+# workers-oauth-provider.
+[[kv_namespaces]]
+binding = "OAUTH_KV"
+id = "PLACEHOLDER_SET_BY_BOOTSTRAP"
+
 [[analytics_engine_datasets]]
 binding = "EVENTS"
 dataset = "slingshot_events"
+
+# Instance values, set by the deploy workflow with `--var`. Empty means
+# the Worker refuses to serve or sign anyone in.
+[vars]
+CLOUDFLARE_WORKER_ADMIN_HOSTNAME = ""
+OAUTH_GITHUB_CLIENT_ID = ""
+OAUTH_MICROSOFT_CLIENT_ID = ""
+
+# Uploaded by the deploy workflow with `--secrets-file`. The allow-list
+# is a secret because Wrangler prints plain-text vars in the deploy log,
+# truncated, where masking cannot hide them.
+[secrets]
+required = [
+  "CLOUDFLARE_WORKER_ADMIN_ALLOWED_IDENTITIES",
+  "OAUTH_GITHUB_CLIENT_SECRET",
+  "OAUTH_MICROSOFT_CLIENT_SECRET",
+]
