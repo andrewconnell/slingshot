@@ -1,4 +1,10 @@
 export {
+  ADMIN_PATHS,
+  API_CATALOG_CONTENT_TYPE,
+  apiCatalog,
+  isHostname,
+} from './discovery';
+export {
   domainRecordFromRow,
   findDomainRow,
   findLinkRow,

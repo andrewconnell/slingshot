@@ -11,6 +11,11 @@ preview_urls = false
 [observability]
 enabled = true
 
+# Invocation logs store request headers, which carry the client IP and
+# the full user agent.
+[observability.logs]
+invocation_logs = false
+
 [[d1_databases]]
 binding = "DB"
 database_name = "slingshot"
@@ -24,3 +29,8 @@ id = "PLACEHOLDER_SET_BY_BOOTSTRAP"
 [[analytics_engine_datasets]]
 binding = "EVENTS"
 dataset = "slingshot_events"
+
+# CI sets this with `wrangler deploy --var`. The api-catalog answers 404
+# while it is empty.
+[vars]
+CLOUDFLARE_WORKER_ADMIN_HOSTNAME = ""
