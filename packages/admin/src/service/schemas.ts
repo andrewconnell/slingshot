@@ -96,9 +96,10 @@ export const UtmSchema = z
 // A hostname as a caller types it (Unicode allowed), normalized to
 // lowercase punycode with no trailing dot, or null. IP addresses,
 // single labels and anything with a path, query, fragment, user or
-// port are refused.
+// port are refused. A backslash is refused too: new URL reads it as a
+// slash.
 export function parseHostnameInput(input: string): string | null {
-  if (input === '' || /[/?#@:\s]/.test(input)) {
+  if (input === '' || /[/\\?#@:\s]/.test(input)) {
     return null;
   }
   let hostname: string;

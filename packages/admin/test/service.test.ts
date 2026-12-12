@@ -109,6 +109,14 @@ function flakyKv(failures: number): {
   return { kv: { put, delete: del } as unknown as KVNamespace, put, del };
 }
 
+// The one sleep ran after the first call and before the second.
+function expectBetween(call: ReturnType<typeof vi.fn>, sleep: unknown): void {
+  const [first, second] = call.mock.invocationCallOrder;
+  const [slept] = vi.mocked(sleep as () => Promise<void>).mock.invocationCallOrder;
+  expect(first).toBeLessThan(slept!);
+  expect(slept).toBeLessThan(second!);
+}
+
 function withLinks(kv: KVNamespace): Env {
   return { ...env, LINKS: kv };
 }
@@ -219,6 +227,8 @@ describe('parseHostnameInput', () => {
     'user@aconn.me',
     'aconn.me:8080',
     'a b.com',
+    // new URL reads a backslash as a slash
+    'aconn.me\\evil',
     'localhost',
     '1.2.3.4',
     // both make new URL throw
@@ -431,6 +441,7 @@ describe('link KV sync', () => {
     expect(await syncLinkKv(withLinks(kv), 'aconn.me', 'Ab', row)).toBe(false);
     expect(put).toHaveBeenCalledTimes(2);
     expect(kvTiming.sleep).toHaveBeenCalledWith(KV_RETRY_DELAY_MS);
+    expectBetween(put, kvTiming.sleep);
     expect(logs.text()).toContain('kv sync failed');
     expect(logs.text()).toContain(row.id);
     expect(logs.text()).not.toContain('secret.example');
@@ -487,6 +498,7 @@ describe('domain KV sync', () => {
     expect(await syncDomainKv(withLinks(kv), 'aconn.me', row)).toBe(false);
     expect(put).toHaveBeenCalledTimes(2);
     expect(kvTiming.sleep).toHaveBeenCalledWith(KV_RETRY_DELAY_MS);
+    expectBetween(put, kvTiming.sleep);
     expect(logs.text()).toContain('kv sync failed');
     expect(logs.text()).toContain(row.id);
     expect(logs.text()).not.toContain('secret.example');
@@ -552,10 +564,16 @@ describe('delayed reconcile', () => {
 
     it('rewrites a stale record from D1 after the delay', async () => {
       await putStale();
+      // D1 changes during the delay: the reconcile must read it after
+      vi.spyOn(kvTiming, 'sleep').mockImplementation(async () => {
+        await env.DB.prepare("UPDATE link SET destination = 'https://after.test/' WHERE id = ?")
+          .bind(linkId)
+          .run();
+      });
       await reconcileLinkKv(env, linkId, keys);
       expect(kvTiming.sleep).toHaveBeenCalledWith(KV_RECONCILE_DELAY_MS);
       expect(await env.LINKS.get(key, 'json')).toEqual(
-        linkRecordFromRow(linkRow({ id: linkId })),
+        linkRecordFromRow(linkRow({ id: linkId, destination: 'https://after.test/' })),
       );
     });
 
@@ -595,10 +613,18 @@ describe('delayed reconcile', () => {
 
     it('rewrites a stale record from D1 after the delay', async () => {
       await putStale();
+      // D1 changes during the delay: the reconcile must read it after
+      vi.spyOn(kvTiming, 'sleep').mockImplementation(async () => {
+        await env.DB.prepare(
+          "UPDATE domain SET root_destination = 'https://after.test/' WHERE id = ?",
+        )
+          .bind(domainId)
+          .run();
+      });
       await reconcileDomainKv(env, domainId, 'aconn.me');
       expect(kvTiming.sleep).toHaveBeenCalledWith(KV_RECONCILE_DELAY_MS);
       expect(await env.LINKS.get(key, 'json')).toEqual(
-        domainRecordFromRow(domainRow({ id: domainId })),
+        domainRecordFromRow(domainRow({ id: domainId, root_destination: 'https://after.test/' })),
       );
     });
 
@@ -776,5 +802,13 @@ describe('API test helpers', () => {
     ]);
     expect(result!.results).toEqual([{ n: 1 }]);
     await env.DB.prepare('DELETE FROM account WHERE id = ?').bind(id).run();
+  });
+
+  it('racingDb runs the race on the first batch only', async () => {
+    const race = vi.fn(async () => {});
+    const db = racingDb(race);
+    await db.batch([db.prepare('SELECT 1')]);
+    await db.batch([db.prepare('SELECT 1')]);
+    expect(race).toHaveBeenCalledTimes(1);
   });
 });

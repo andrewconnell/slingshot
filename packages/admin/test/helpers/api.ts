@@ -58,14 +58,19 @@ export async function callApi(
   return { status: res.status, body: text === '' ? null : JSON.parse(text), headers: res.headers };
 }
 
-// A DB whose batch() first awaits `race` (a concurrent change landing
+// A DB whose first batch() awaits `race` (a concurrent change landing
 // between a service's read and its write), then runs the batch. Every
-// service write goes through batch(), so this reaches all of them.
+// service write goes through batch(), so this reaches all of them. The
+// race runs once, on the first batch only; later batches run plain.
 export function racingDb(race: (db: D1Database) => Promise<void>): D1Database {
+  let raced = false;
   return {
     prepare: (query: string) => env.DB.prepare(query),
     batch: async (statements: D1PreparedStatement[]) => {
-      await race(env.DB);
+      if (!raced) {
+        raced = true;
+        await race(env.DB);
+      }
       return env.DB.batch(statements);
     },
   } as unknown as D1Database;

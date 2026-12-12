@@ -4,7 +4,11 @@ import { ApiFailure } from './errors';
 type ConstraintKind = 'UNIQUE' | 'FOREIGN KEY';
 
 // True for a D1 error about a failed constraint of this kind, and,
-// when given, on this target (for example `link.shortio_id`).
+// when given, on this target (for example `link.shortio_id`). SQLite
+// names the table and column only for UNIQUE; a FOREIGN KEY message
+// never does, so a FOREIGN KEY check is by kind alone.
+export function isConstraintError(err: unknown, kind: 'UNIQUE', target?: string): boolean;
+export function isConstraintError(err: unknown, kind: 'FOREIGN KEY'): boolean;
 export function isConstraintError(err: unknown, kind: ConstraintKind, target?: string): boolean {
   return (
     err instanceof Error &&
@@ -13,15 +17,21 @@ export function isConstraintError(err: unknown, kind: ConstraintKind, target?: s
   );
 }
 
+// A rule's target exists for UNIQUE only (see isConstraintError).
+type ConstraintRule =
+  | { kind: 'UNIQUE'; target?: string; failure: () => ApiFailure }
+  | { kind: 'FOREIGN KEY'; failure: () => ApiFailure };
+
 // Every service catch around a D1 write is exactly
 // `catch (err) { rethrowAs(err, [...]) }`: the first matching rule's
 // failure is thrown, anything else is rethrown unchanged.
-export function rethrowAs(
-  err: unknown,
-  rules: ReadonlyArray<{ kind: ConstraintKind; target?: string; failure: () => ApiFailure }>,
-): never {
+export function rethrowAs(err: unknown, rules: ReadonlyArray<ConstraintRule>): never {
   for (const rule of rules) {
-    if (isConstraintError(err, rule.kind, rule.target)) {
+    const matches =
+      rule.kind === 'UNIQUE'
+        ? isConstraintError(err, 'UNIQUE', rule.target)
+        : isConstraintError(err, 'FOREIGN KEY');
+    if (matches) {
       throw rule.failure();
     }
   }
