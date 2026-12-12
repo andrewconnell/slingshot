@@ -1,8 +1,8 @@
 ---
 number: "0012"
 title: No persisted invocation logs on either Worker
-status: Accepted
-approval_date: 2026-12-12
+status: Proposed
+approval_date:
 ---
 
 # No persisted invocation logs on either Worker
@@ -33,7 +33,7 @@ Workers Logs can persist an invocation log for every request, with the request U
 
 **Option 1: invocation logs off on both Workers, application logs on (chosen).**
 
-- Summary: `[observability.logs] invocation_logs = false` in both `wrangler.toml` files; `observability.enabled` stays `true`.
+- Summary: `[observability.logs] invocation_logs = false` and `[observability.traces] enabled = false` in both `wrangler.toml` files; `observability.enabled` stays `true`.
 - Pros: nothing sensitive is persisted by the platform; diagnosis still works.
 - Cons: no per-request trail for debugging.
 
@@ -56,9 +56,9 @@ Workers Logs can persist an invocation log for every request, with the request U
 | Chosen Solution | Option 1 |
 | Rationale | The privacy promise covers platform logs as much as the event dataset |
 | Rejected Alternatives | Option 2 (stores IP and user agent); Option 3 (no error visibility) |
-| Key Assumptions | `invocation_logs = false` stops persistence of request URLs and headers |
-| Implementation Outline | Both `wrangler.toml` files set it; code logs only fixed messages and link or domain ids; the rule is in `.claude/rules/WORKERS.md` |
-| Approval | 2026-12-12 |
+| Key Assumptions | `invocation_logs = false` stops persistence of request URLs and headers; Cloudflare documents that `observability.enabled = true` starts enabling automatic tracing with a future `compatibility_date`, and trace spans capture URLs and query strings, so tracing is pinned off |
+| Implementation Outline | Both `wrangler.toml` files set `invocation_logs = false` and `[observability.traces] enabled = false`; code logs only fixed messages and link or domain ids; the rule is in `.claude/rules/WORKERS.md` |
+| Approval | Pending |
 
 ## Consequences
 

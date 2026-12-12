@@ -1,8 +1,8 @@
 ---
 number: "0010"
 title: KV link records are a disposable cache with a versioned shape
-status: Accepted
-approval_date: 2026-12-12
+status: Proposed
+approval_date:
 ---
 
 # KV link records are a disposable cache with a versioned shape
@@ -58,14 +58,15 @@ Both Workers touch the KV link and domain records: the admin Worker writes them 
 | Rationale | KV can always be rebuilt from D1, so a record that cannot be read is a cache miss, not an error |
 | Rejected Alternatives | Option 2 (a mixed deploy breaks redirects); Option 3 (a change of meaning goes unnoticed) |
 | Key Assumptions | D1 holds every field a record is built from; the admin Worker writes records with core's `linkRecordFromRow` and `domainRecordFromRow` |
-| Implementation Outline | Rules in core `types.ts` and `records.ts`; read and write-back in `packages/redirect/src/store.ts` |
-| Approval | 2026-12-12 |
+| Implementation Outline | Rules in core `types.ts` and `d1.ts`; read and write-back in `packages/redirect/src/store.ts` |
+| Approval | Pending |
 
 The rules:
 
 - **Adding an optional field keeps `v: 1`.** Readers drop unknown keys, also inside `utm` and `og`, and omit `utm` or `og` when nothing known is left. A known key with a value of the wrong type still rejects the record.
 - **Removing or renaming a field, or changing its meaning, bumps `v`.** Readers treat an unknown `v` as a miss.
-- **The redirect Worker deploys first** when `v` is bumped, because it also writes records and must understand a new `v` before the admin Worker writes one.
+- **Reader support ships in an earlier release than any writer change that needs it.** Both Workers deploy from one release push with no ordering between them, so deploy order cannot protect a bump of `v`. The release that teaches the redirect Worker a new `v` ships first; the release that makes the admin Worker write that `v` ships later. Until then, a reader that sees an unknown `v` treats it as a miss.
+- **D1 columns the redirect Worker reads follow expand/contract.** The redirect Worker reads D1 directly with an explicit column list (`LINK_SQL` and `DOMAIN_SQL` in core `d1.ts`), and the admin deploy owns the migrations, so a column rename or drop would make every KV miss fail until the redirect Worker redeploys. Never rename or drop such a column in the same release that stops reading it: add the new column first, switch the readers in a release, and remove the old column in a later one.
 - **An unparseable record is a miss,** rebuilt from D1.
 - **A rebuilt record is written to KV only if `parseLinkRecord` accepts it.** A D1 row that cannot produce a valid record is served as not-found, logged once per miss with its link id, cached in the Cache API not-found cache, and never written to KV, so the next request costs one KV read and one cache read.
 - **Records are written with a 14-day expiry** (`LINK_KV_TTL_SECONDS`), so a stale record ages out.
@@ -75,7 +76,7 @@ The rules:
 
 Positive Impacts:
 
-- A mixed or half-finished deploy never takes redirects down.
+- A mixed or half-finished deploy never takes redirects down, provided the reader-first release rule and the expand/contract rule for D1 columns are followed.
 - A bad row cannot exhaust KV writes or hammer D1.
 
 Trade-Offs:
@@ -85,6 +86,7 @@ Trade-Offs:
 
 Risks & Mitigations:
 
+- A migration or a writer change ships in the same release as the reader change it depends on → redirects fail on KV misses until both Workers are deployed; the two rules above make the sequence span releases, and issue #4 follows them for the first migrations.
 - A writer stores a non-normalized destination → the record is unservable and logged by link id; the admin Worker (issue #4) and the importer (issue #5) normalize before writing.
 
 Follow-Up Actions:

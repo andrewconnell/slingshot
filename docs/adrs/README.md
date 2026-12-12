@@ -11,8 +11,8 @@ Architecture decisions for Slingshot. Use the [template](0000-adr-template.md) f
 | ADR | Title | Status | Keywords |
 | --- | --- | --- | --- |
 | [0001](0001-cloudflare-only-architecture.md) | Cloudflare-only architecture: two Workers, D1 source of truth, KV read-through cache | Accepted | redirect Worker, admin Worker, D1, KV, Analytics Engine, no containers, no Azure |
-| [0010](0010-kv-link-records-are-a-versioned-disposable-cache.md) | KV link records are a disposable cache with a versioned shape | Accepted | `v`, unknown `v` is a miss, never rewrite an unservable record, `LINK_KV_TTL_SECONDS`, deploy redirect first |
-| [0011](0011-shortlink-hostnames-are-custom-domains-outside-wrangler-config.md) | Shortlink hostnames are Workers Custom Domains attached outside Wrangler config | Accepted | Custom Domains, no `routes`, `workers_dev = false`, CLI attaches, verify at first cutover |
+| [0010](0010-kv-link-records-are-a-versioned-disposable-cache.md) | KV link records are a disposable cache with a versioned shape | Proposed | `v`, unknown `v` is a miss, never rewrite an unservable record, `LINK_KV_TTL_SECONDS`, reader support ships first, expand/contract D1 columns |
+| [0011](0011-shortlink-hostnames-are-custom-domains-outside-wrangler-config.md) | Shortlink hostnames are Workers Custom Domains attached outside Wrangler config | Proposed | Custom Domains, no `routes`, `workers_dev = false`, CLI attaches, verify at first cutover |
 
 ## Build & release
 
@@ -36,7 +36,7 @@ Architecture decisions for Slingshot. Use the [template](0000-adr-template.md) f
 | --- | --- | --- | --- |
 | [0007](0007-least-privilege-workflows-and-zizmor.md) | Workflows get least privilege per job, and zizmor gates every change | Accepted | `permissions`, `persist-credentials`, `env:` indirection, zizmor, App token scopes |
 | [0008](0008-workflow-dependencies-are-locked-in-actions-lock.md) | Workflow dependencies are locked in `actions.lock`, beside the SHA pins | Accepted | `actions.lock`, `gh actions-lock`, `--no-narrow`, `lock-local-deps`, SHA pins |
-| [0012](0012-no-invocation-logs-on-either-worker.md) | No persisted invocation logs on either Worker | Accepted | `invocation_logs = false`, OAuth codes, client IP, user agent, application logs |
+| [0012](0012-no-invocation-logs-on-either-worker.md) | No persisted invocation logs on either Worker | Proposed | `invocation_logs = false`, OAuth codes, client IP, user agent, application logs |
 
 ---
 

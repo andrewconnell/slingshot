@@ -21,6 +21,10 @@ In a cron expression, write weekdays by name (`SUN`, `MON`), never by number. Cl
 
 Neither Worker may persist invocation logs (Workers Logs `invocation_logs` stays `false` in both `wrangler.toml` files; application logs and OpenTelemetry export are fine). The admin Worker's requests carry OAuth authorization codes and tokens in query strings, and the redirect Worker's carry the client IP and full user agent in headers, so persisted invocation logs would store them. Keep logging in code explicit and free of request URLs, query strings, and headers. See ADR [0012](../../docs/adrs/0012-no-invocation-logs-on-either-worker.md).
 
+## D1 migrations are expand/contract for the redirect Worker
+
+The redirect Worker reads D1 with an explicit column list (`LINK_SQL` and `DOMAIN_SQL` in `packages/core/src/d1.ts`) while the admin deploy applies the migrations, and both deploy from one release with no ordering. Never rename or drop a column those queries read in the same release that stops reading it: add the new column first, switch the readers in a release, and remove the old column in a later release. See ADR [0010](../../docs/adrs/0010-kv-link-records-are-a-versioned-disposable-cache.md).
+
 ## Generated binding types
 
 Each Worker package commits `worker-configuration.d.ts`. After any change to a binding or var in its `wrangler.toml`, regenerate it with `npm run types -w packages/<p>`. The package's `typecheck` script runs `types:check` first, so `npm run typecheck` and CI fail when the file is stale.

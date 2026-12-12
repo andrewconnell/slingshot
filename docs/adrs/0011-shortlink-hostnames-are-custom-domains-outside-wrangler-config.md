@@ -1,8 +1,8 @@
 ---
 number: "0011"
 title: Shortlink hostnames are Workers Custom Domains attached outside Wrangler config
-status: Accepted
-approval_date: 2026-12-12
+status: Proposed
+approval_date:
 ---
 
 # Shortlink hostnames are Workers Custom Domains attached outside Wrangler config
@@ -59,7 +59,7 @@ The redirect Worker must answer on every shortlink domain an operator adds, and 
 | Rejected Alternatives | Option 2 (puts instance values in CI and ties domains to deploys); Option 3 (not automatable) |
 | Key Assumptions | A deploy with no `routes` in its config leaves Custom Domains attached through the API alone, as Cloudflare documents for routes managed outside Wrangler |
 | Implementation Outline | No `route`, `routes` or `zone_name` in either `wrangler.toml`; the CLI (issue #5) attaches and detaches hostnames; the Worker answers by `domain` row |
-| Approval | 2026-12-12 |
+| Approval | Pending |
 
 The assumption has not been exercised against a real account. Verify it at the first cutover (issue #5): deploy the Worker again after a hostname is attached and confirm the hostname still resolves to it.
 
