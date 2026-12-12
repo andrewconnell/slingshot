@@ -135,7 +135,8 @@ A link with a `redirectType` Slingshot does not support (`redirect-type-unsuppor
 
 ### History
 
-- Never delete `<host>/history-checkpoint.json` after a full import. A later `--breakdowns-only` run would `PUT` empty daily series over links that have them.
+- `--breakdowns-only` sends no daily series, so the API keeps a link's imported daily clicks, with or without the checkpoint.
+- `<host>/history-checkpoint.json` is how a stopped run resumes and where the report's per-link lists come from. Without it, the next run starts again from the first link.
 - `--refresh` imports finished links again: the top-up before cutover. An interrupted `--refresh` starts again from the first link.
 - A permanent `403` from short.io statistics on one link stops that domain at that link.
 - `--breakdowns-only --refresh` skips links that were imported with daily clicks.

@@ -312,8 +312,8 @@ export async function importHistory(
     const entry =
       isObj(previous) && previous.linkId === link.id ? previous : null;
     const full = entry !== null && entry.mode !== 'breakdowns-only';
-    // a breakdowns-only run, even a refresh, never sends empty daily
-    // history over a link whose daily series was imported
+    // a breakdowns-only refresh skips a link whose daily series was
+    // imported, so its checkpoint entry and report line stay full
     let skip: boolean;
     if (breakdownsOnly) skip = refresh ? full : entry !== null;
     else skip = !refresh && full;
@@ -338,11 +338,14 @@ export async function importHistory(
           ? capDays(series.daily)
           : { daily: [], dropped: 0 };
       const breakdowns = readBreakdowns(stats);
-      const result = await slingshot.putHistory(link.id, {
-        source: 'shortio',
-        daily: days.daily,
-        breakdowns: breakdowns.rows,
-      });
+      // without a daily key the API keeps the link's daily rows, so a
+      // breakdowns-only run cannot wipe them, checkpoint or not
+      const result = await slingshot.putHistory(
+        link.id,
+        breakdownsOnly
+          ? { source: 'shortio', breakdowns: breakdowns.rows }
+          : { source: 'shortio', daily: days.daily, breakdowns: breakdowns.rows },
+      );
       const entry: DoneEntry = {
         linkId: link.id,
         days: result.days,

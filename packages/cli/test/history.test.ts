@@ -52,10 +52,12 @@ type Json = any;
 /** The admin API's answer to a history PUT, from the body sent. */
 function historyAnswer(id: string, body: string | null): Response {
   const sent = JSON.parse(body ?? '{}') as Json;
+  // an absent daily key writes no daily rows
+  const daily: Json[] = sent.daily ?? [];
   return jsonReply(200, {
     linkId: id,
-    days: sent.daily.length,
-    clicks: sent.daily.reduce((sum: number, d: Json) => sum + d.clicks, 0),
+    days: daily.length,
+    clicks: daily.reduce((sum: number, d: Json) => sum + d.clicks, 0),
     breakdowns: sent.breakdowns.length,
   });
 }
@@ -423,7 +425,8 @@ describe('import-history', () => {
     const sent = puts(calls);
     expect(sent).toHaveLength(3);
     for (const { body } of sent) {
-      expect(body.daily).toEqual([]);
+      // no daily key, so the API keeps any daily rows the link has
+      expect(Object.keys(body)).toEqual(['source', 'breakdowns']);
       expect(body.breakdowns).toEqual(readBreakdowns(statsResponse()).rows);
     }
     const report = readArchive(deps, 'aconn.me', 'history-report.json');
@@ -433,6 +436,26 @@ describe('import-history', () => {
       [1, 2, 3].map((n) => ({ shortioId: `lnk_${n}`, totalClicks: 7, seriesClicks: null })),
     );
     expect(deps.stdout[0]).toBe('[1/3] s1: 0 days, 0 clicks');
+  });
+
+  it('sends no daily key in --breakdowns-only when the checkpoint is not found', async () => {
+    const { deps, calls } = setup();
+    // a full import's checkpoint in the default archive, and a run
+    // pointed at another directory that has none
+    writeArchive(deps, ['aconn.me', 'history-checkpoint.json'], {
+      version: 1,
+      domain: 'aconn.me',
+      done: { lnk_1: { linkId: 'id-1', mode: 'full', days: 2, clicks: 7, breakdowns: 6 } },
+    });
+    expect(
+      await importHistory(
+        ['--domain', 'aconn.me', '--breakdowns-only', '--archive-dir', 'elsewhere'],
+        deps,
+      ),
+    ).toBe(0);
+    const sent = puts(calls);
+    expect(sent).toHaveLength(3);
+    for (const { body } of sent) expect(body).not.toHaveProperty('daily');
   });
 
   it('imports the daily series in a full run after a breakdowns-only run', async () => {
@@ -557,7 +580,7 @@ describe('import-history', () => {
     ).toBe(0);
     const sent = puts(calls);
     expect(sent.map((p) => p.url)).toEqual([`${API}/api/links/id-2/history`]);
-    expect(sent[0]!.body.daily).toEqual([]);
+    expect(Object.keys(sent[0]!.body)).toEqual(['source', 'breakdowns']);
     expect(sent[0]!.body.breakdowns).toEqual(readBreakdowns(statsResponse()).rows);
     expect(readArchive(deps, 'aconn.me', 'history-checkpoint.json').done.lnk_2).toMatchObject({
       mode: 'breakdowns-only',

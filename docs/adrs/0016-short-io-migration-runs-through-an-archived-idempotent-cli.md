@@ -73,8 +73,8 @@ The rules:
 - **Archive before use.** Raw short.io responses are written before anything reads them, atomically, with directories `0700` and files `0600`. The archive can hold link passwords and the owner's email, is in `.gitignore`, and is never shared.
 - **Probe-gated history.** `import-history` needs a `history-probe.json` with `ok: true`, written by `probe-history` for one link, unless `--breakdowns-only`. Daily points need a UTC-midnight `x`, distinct dates and a non-negative integer count. Breakdown values are trimmed, cut to 200 characters and summed on duplicates.
 - **Resumable and rate-limit aware.** A checkpoint per host is written after each link, so a re-run skips finished links. Statistics requests are paced (`--interval-ms`, default 1100). Retries use `retry-after` or exponential backoff, six attempts for short.io. An exhausted `429` or `403` exits `3` and keeps progress. `--refresh` imports finished links again before cutover.
-- **Breakdowns-only fallback.** When the probe finds no daily series, `--breakdowns-only` writes breakdowns and leaves totals in the archive and the report, because `click_daily` has no row for an undated total and inventing a date would corrupt charts. A breakdowns-only run never sends empty daily history over a link whose daily series was imported.
-- **One writer for imported history.** `PUT /api/links/{id}/history` replaces a link's `source = 'shortio'` rows in one `db.batch`, never touches `edge` rows, and accepts only links with `source = 'shortio-import'`.
+- **Breakdowns-only fallback.** When the probe finds no daily series, `--breakdowns-only` writes breakdowns and leaves totals in the archive and the report, because `click_daily` has no row for an undated total and inventing a date would corrupt charts. A breakdowns-only run sends no `daily` key, so the API keeps a link's imported daily rows whether or not the checkpoint is found.
+- **One writer for imported history.** `PUT /api/links/{id}/history` replaces a link's `source = 'shortio'` rows in one `db.batch`, never touches `edge` rows, and accepts only links with `source = 'shortio-import'`. A body without `daily` leaves the daily rows as they are and replaces only the breakdowns; `daily: []` removes them.
 
 ## Consequences
 
@@ -93,7 +93,7 @@ Trade-Offs:
 Risks & Mitigations:
 
 - The archive leaks a link password or an email → files are `0600`, directories `0700`, the directory is gitignored, and the README says never to share it.
-- Deleting `history-checkpoint.json` after a full import, then running `--breakdowns-only`, would replace daily series with empty ones → the runbook says never to delete it.
+- A `--breakdowns-only` run that does not find the checkpoint (another directory, another `--archive-dir`) could wipe imported daily series → it sends no `daily` key, and the API then leaves the daily rows alone.
 
 Follow-Up Actions:
 
