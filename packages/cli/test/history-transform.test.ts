@@ -246,6 +246,19 @@ describe('readBreakdowns', () => {
     ]);
   });
 
+  it('drops a value with a lone surrogate and keeps a whole pair', () => {
+    const lists = withLists({
+      os: [
+        { os: 'Lin\uD800ux', score: 1 },
+        { os: '\uDC00Mac', score: 1 },
+        { os: 'Win \u{1F600}', score: 2 },
+      ],
+    });
+    expect(readBreakdowns(lists).rows).toEqual([
+      { dimension: 'os', value: 'Win \u{1F600}', clicks: 2 },
+    ]);
+  });
+
   it('still drops a long value with a control character', () => {
     const value = `${'d'.repeat(250)}\u0007`;
     expect(readBreakdowns(withLists({ os: [{ os: value, score: 1 }] })).rows).toEqual([]);

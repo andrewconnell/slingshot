@@ -9,6 +9,8 @@ export const MAX_VALUE = 200;
 export const MAX_COUNT = 2147483647;
 
 const CONTROL = /[\u0000-\u001f\u007f]/;
+// an unpaired surrogate; with the u flag a whole pair does not match
+const LONE_SURROGATE = /\p{Cs}/u;
 
 export interface Day {
   date: string;
@@ -134,7 +136,8 @@ function cutValue(value: string): string {
 /**
  * The item's property named like its list, else its first other
  * string property; trimmed and cut to 200 characters, and null when
- * it is empty or holds a control character.
+ * it is empty or holds a control character or a lone surrogate (the
+ * endpoint refuses both).
  */
 function valueOf(item: Obj, list: string): string | null {
   const own = item[list];
@@ -144,7 +147,9 @@ function valueOf(item: Obj, list: string): string | null {
       : Object.values(item).find((v) => typeof v === 'string');
   if (typeof raw !== 'string') return null;
   const value = raw.trim();
-  return value === '' || CONTROL.test(value) ? null : cutValue(value);
+  return value === '' || CONTROL.test(value) || LONE_SURROGATE.test(value)
+    ? null
+    : cutValue(value);
 }
 
 /** Most clicks first, then by dimension, then by value. */
