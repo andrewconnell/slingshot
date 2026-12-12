@@ -26,6 +26,9 @@ describe('passthroughPage', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toBe('text/html; charset=utf-8');
     expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(res.headers.get('content-security-policy')).toBe(
+      "default-src 'none'",
+    );
     expect(res.headers.get('x-robots-tag')).toBe('noindex');
     const html = await res.text();
     expect(html).toContain('<meta property="og:title" content="T">');

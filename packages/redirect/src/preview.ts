@@ -38,7 +38,7 @@ export function previewData(
       : resolution.url,
     title: record.title ?? null,
     description: (active && record.og?.description) || null,
-    image: (active && record.og?.image) || null,
+    image: (active && httpUrlOrNull(record.og?.image)) || null,
     createdAt: record.createdAt ?? null,
     qrUrl: `${shortUrl}+qr`,
   };

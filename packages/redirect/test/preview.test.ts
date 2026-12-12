@@ -76,6 +76,12 @@ describe('preview page', () => {
     expect(points).toHaveLength(0);
   });
 
+  it('drops a non-http image from the JSON body', async () => {
+    const host = await seeded({ og: { image: 'javascript:alert(1)' } });
+    const { res } = await call(`https://${host}/7YpFM7+`, JSON_ACCEPT);
+    expect(((await res.json()) as { image: unknown }).image).toBeNull();
+  });
+
   it('answers JSON to an axios-style Accept header', async () => {
     const host = await seeded();
     const { res } = await call(`https://${host}/7YpFM7+`, {

@@ -69,6 +69,7 @@ export function passthroughPage(
     headers: {
       'content-type': 'text/html; charset=utf-8',
       'cache-control': 'no-store',
+      'content-security-policy': "default-src 'none'",
       'x-robots-tag': 'noindex',
     },
   });
