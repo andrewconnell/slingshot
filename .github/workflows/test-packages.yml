@@ -19,6 +19,9 @@ on:
     paths:
       - 'packages/**'
       - 'package-lock.json'
+      - 'package.json'
+      - 'tsconfig.base.json'
+      - '.nvmrc'
       - '.github/workflows/test-packages.yml'
   workflow_dispatch:
 
@@ -68,9 +71,11 @@ jobs:
       # its patterns. under the default `some`, a `!…/*.md` negation
       # matches every other file in the repo and marks every package
       # changed. for the same reason a filter cannot also list
-      # `packages/core/**`: no file matches both folders. `workflow`
-      # and `lockfile` are not packages, and every package imports
-      # core; the split step below expands all three.
+      # `packages/core/**`: no file matches both folders, and `root`
+      # names its three files in one brace pattern. `workflow`,
+      # `lockfile` and `root` (the workspace manifest, the tsconfig
+      # every package extends, the Node pin) are not packages, and
+      # every package imports core; the split step expands all four.
       - name: 🔍  Filter changed packages
         if: github.event_name != 'workflow_dispatch'
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
@@ -92,10 +97,13 @@ jobs:
               - '!packages/cli/**/*.md'
             lockfile:
               - 'package-lock.json'
+            root:
+              - '{.nvmrc,package.json,tsconfig.base.json}'
             workflow:
               - '.github/workflows/test-packages.yml'
 
-      # a workflow, lockfile or core change re-tests every package.
+      # a workflow, lockfile, root or core change re-tests every
+      # package.
       # keep only names that are packages.
       - name: 🧮  Expand changed packages
         id: split
@@ -106,7 +114,7 @@ jobs:
           set -euo pipefail
           if [ "$EVENT" = workflow_dispatch ]; then changes='["workflow"]'; else changes="${CHANGES:-[]}"; fi
           packages=$(jq -c --argjson all "$ALL_PACKAGES" '
-            (if (index("workflow") or index("lockfile") or index("core")) then $all else . end)
+            (if (index("workflow") or index("lockfile") or index("root") or index("core")) then $all else . end)
             | unique | map(select(. as $p | $all | index($p)))' <<<"$changes")
           echo "packages=$packages" >> "$GITHUB_OUTPUT"
           echo "packages: $packages"

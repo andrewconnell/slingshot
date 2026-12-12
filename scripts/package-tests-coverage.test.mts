@@ -26,7 +26,10 @@ interface Step {
 }
 
 interface Workflow {
-  on: { pull_request: { paths?: string[] } | null };
+  on: {
+    pull_request: { paths?: string[] } | null;
+    push: { paths?: string[] } | null;
+  };
   env: { ALL_PACKAGES: string };
   jobs: { 'detect-changes': { steps: Step[] } };
 }
@@ -81,9 +84,17 @@ function loadWorkflow(): Loaded {
   };
 }
 
-// The filters that are not packages: the workflow itself and the root
-// lockfile both re-test every package.
-const SHARED = ['lockfile', 'workflow'];
+// The filters that are not packages: the workflow itself, the root
+// lockfile and the root build inputs all re-test every package.
+const SHARED = ['lockfile', 'root', 'workflow'];
+
+// Root files every package builds or tests with: the workspace
+// manifest, the tsconfig every package extends, and the Node version
+// pin. package-lock.json has its own `lockfile` filter.
+const ROOT_FILES = ['.nvmrc', 'package.json', 'tsconfig.base.json'];
+// Under `every` a filter's patterns must all match one file, so the
+// root files share one brace pattern instead of a pattern each.
+const ROOT_PATTERN = `{${ROOT_FILES.join(',')}}`;
 
 function packageFilters(filters: Filters): Filters {
   return Object.fromEntries(
@@ -132,6 +143,16 @@ test('the package filters name exactly ALL_PACKAGES, plus the shared filters', (
   assert.deepEqual(Object.keys(packageFilters(filters)).sort(), [...all].sort());
   assert.deepEqual(filters.workflow, [WORKFLOW]);
   assert.deepEqual(filters.lockfile, ['package-lock.json']);
+  assert.deepEqual(filters.root, [ROOT_PATTERN]);
+});
+
+// A push to main that changes only a root build input must still
+// re-test every package, so the push trigger's paths name each one.
+test('the push trigger paths cover the lockfile, the root files and the workflow', () => {
+  const paths = loadWorkflow().wf.on.push?.paths ?? [];
+  for (const p of ['packages/**', 'package-lock.json', WORKFLOW, ...ROOT_FILES]) {
+    assert.ok(paths.includes(p), `push paths miss ${p}`);
+  }
 });
 
 // dorny/paths-filter's default quantifier is `some`, under which a
@@ -171,9 +192,11 @@ test('split: a core change runs every package', () => {
   assert.deepEqual(runSplit('pull_request', ['core']), [...all].sort());
 });
 
-test('split: a workflow change, a lockfile change or a dispatch runs every package', () => {
+test('split: a workflow, lockfile or root change, or a dispatch, runs every package', () => {
   const expected = [...loadWorkflow().all].sort();
   assert.deepEqual(runSplit('pull_request', ['workflow']), expected);
   assert.deepEqual(runSplit('push', ['lockfile']), expected);
+  assert.deepEqual(runSplit('pull_request', ['root']), expected);
+  assert.deepEqual(runSplit('push', ['root']), expected);
   assert.deepEqual(runSplit('workflow_dispatch', []), expected);
 });
