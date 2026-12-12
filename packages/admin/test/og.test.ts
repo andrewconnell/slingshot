@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   EMPTY_OG,
   fetchOpenGraph,
@@ -115,6 +115,16 @@ describe('isFetchableUrl', () => {
     'http://10-0-0-1.sslip.io/',
     'http://app-192.168.1.1.nip.io/',
     'http://example.123/',
+    'http://127.1/',
+    'http://0x7f.1/',
+    'http://[fe80::1]/',
+    'http://localhost../',
+    'http://localhost%2e%2e/',
+    'http://localhost\uff0e\uff0e/',
+    'http://printer.local../',
+    'http://metadata.google.internal../',
+    'http://foo.localhost../',
+    'http://foo..bar.com/',
   ])('refuses %s', (url) => {
     expect(isFetchableUrl(url)).toBe(false);
   });
@@ -353,6 +363,14 @@ describe('fetchOpenGraph', () => {
     'http://127.0.0.1.nip.io/',
     'http://169.254.169.254/latest/meta-data',
     'http://[',
+    'http://localhost../',
+    'http://localhost%2e%2e/',
+    // fullwidth dots, percent-encoded: a header value must be Latin-1
+    'http://localhost%EF%BC%8E%EF%BC%8E/',
+    'http://printer.local../',
+    'http://metadata.google.internal../',
+    'http://foo.localhost../',
+    'http://foo..bar.com/',
   ])('refuses a redirect to %s without fetching it', async (location) => {
     const fetched = mockFetch({ [`GET ${PAGE}`]: () => redirect(location) });
     const result = await fetchOpenGraph(PAGE);
@@ -467,6 +485,21 @@ describe('fetchOpenGraph', () => {
       failure: 'timeout',
     });
     expect(fetched.calls[0].signal.aborted).toBe(true);
+  });
+
+  it('times out on a stalled body and cancels it', async () => {
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>({
+      cancel() {
+        cancelled = true;
+      },
+    });
+    mockFetch({ [`GET ${PAGE}`]: () => html(body) });
+    expect(await fetchOpenGraph(PAGE, { timeoutMs: 50 })).toEqual({
+      og: EMPTY_OG,
+      failure: 'timeout',
+    });
+    await vi.waitFor(() => expect(cancelled).toBe(true));
   });
 
   it('stops reading at the byte cap', async () => {

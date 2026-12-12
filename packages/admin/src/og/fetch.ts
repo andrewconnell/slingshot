@@ -21,7 +21,7 @@ export type OgFailure =
   | 'not_html'
   | 'too_many_redirects';
 
-export const EMPTY_OG: OgData = Object.freeze({
+export const EMPTY_OG: Readonly<OgData> = Object.freeze({
   title: null,
   description: null,
   image: null,
@@ -70,8 +70,12 @@ export function isFetchableUrl(url: string): boolean {
   if (parsed.port !== '' && parsed.port !== '80' && parsed.port !== '443') {
     return false;
   }
+  // normalizeHostname strips one trailing dot; any other empty label
+  // (localhost.., foo..bar.com) is refused, so a suffix check cannot be
+  // dodged with extra dots.
   const host = normalizeHostname(parsed.hostname);
   return !(
+    host.split('.').includes('') ||
     host.startsWith('[') ||
     IPV4.test(host) ||
     !host.includes('.') ||
@@ -214,20 +218,30 @@ function isHtml(res: Response): boolean {
   return type.startsWith('text/html') || type.startsWith('application/xhtml+xml');
 }
 
-// Reads at most OG_MAX_BYTES, then cancels the rest of the stream.
-async function readCapped(body: ReadableStream<Uint8Array>): Promise<string> {
+// Reads at most OG_MAX_BYTES, then cancels the rest of the stream. A
+// timeout cancels it too, so a stalled body holds no connection.
+async function readCapped(
+  body: ReadableStream<Uint8Array>,
+  signal: AbortSignal,
+): Promise<string> {
   const reader = body.getReader();
+  const onAbort = () => void reader.cancel();
+  signal.addEventListener('abort', onAbort, { once: true });
   const decoder = new TextDecoder('utf-8');
   let text = '';
   let received = 0;
-  while (received < OG_MAX_BYTES) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    const chunk = value.subarray(0, OG_MAX_BYTES - received);
-    received += chunk.byteLength;
-    text += decoder.decode(chunk, { stream: true });
+  try {
+    while (received < OG_MAX_BYTES) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const chunk = value.subarray(0, OG_MAX_BYTES - received);
+      received += chunk.byteLength;
+      text += decoder.decode(chunk, { stream: true });
+    }
+    await reader.cancel();
+  } finally {
+    signal.removeEventListener('abort', onAbort);
   }
-  await reader.cancel();
   return text + decoder.decode();
 }
 
@@ -266,7 +280,7 @@ async function follow(start: string, signal: AbortSignal): Promise<Outcome> {
         await discard(res);
         return 'not_html';
       }
-      const text = res.body === null ? '' : await readCapped(res.body);
+      const text = res.body === null ? '' : await readCapped(res.body, signal);
       return await parseOpenGraph(text, url);
     }
     return 'too_many_redirects';
