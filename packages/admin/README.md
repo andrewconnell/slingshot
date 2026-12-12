@@ -32,6 +32,8 @@ MCP clients register with DCR or a CIMD client id, send the user to `/authorize`
 
 The consent page lists the client and the one scope it is granted, `admin`. There is a single permission level in v1: full access to the account.
 
+An invalid authorization request (an unknown client, an unregistered redirect URI, an unsupported response type, a missing PKCE challenge, an unknown resource) gets a local `400` page. The Worker never redirects an error to the client's `redirect_uri`, even a registered one: registration is open, so anyone can register any redirect URI, and an automatic redirect would make the admin host an open redirector (RFC 9700 section 4.11.2). The Worker redirects to the client only after the user acts: when they choose Deny on the consent page, or when the provider reports the sign-in was cancelled or failed (`access_denied`).
+
 ### Allow-list
 
 Only identities on the allow-list can sign in. It is the Worker secret `CLOUDFLARE_WORKER_ADMIN_ALLOWED_IDENTITIES`: entries separated by commas or whitespace, case-insensitive.
@@ -42,10 +44,10 @@ Only identities on the allow-list can sign in. It is the Worker secret `CLOUDFLA
 | Microsoft | `microsoft:<tid>/<oid>` | the tenant id and object id from the ID token (`oid` is immutable) |
 
 ```text
-github:1234567,microsoft:11111111-2222-3333-4444-555555555555/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee
+github:<numeric user id>,microsoft:<tid>/<oid>
 ```
 
-An empty list is valid and lets nobody in. A malformed entry fails closed: nobody signs in, and the Worker answers `500` naming the setting, never its value.
+Replace each `<...>` with a real value; never copy an example id into the secret. An empty list is valid and lets nobody in. A malformed entry fails closed: nobody signs in, and the Worker answers `500` naming the setting, never its value.
 
 To find your own identity key, sign in once. The refusal page shows the key of the identity that signed in, so copy it into the allow-list secret and deploy again.
 
@@ -89,9 +91,10 @@ A token is `slt_` plus 43 base64url characters (32 random bytes). Only its SHA-2
 | --- | --- | --- |
 | `AuthProps` | `src/auth/props.ts` | The shape in `ctx.props`: `via: 'oauth'` (`accountId`, `identityId`, `identityKey`) or `via: 'api_token'` (`accountId`, `tokenId`). `parseAuthProps(x)` validates it and returns `null` for anything else. |
 | `guardApi(handler)` | `src/auth/guard.ts` | Wraps every `apiHandlers` entry. Rejects props that do not parse, and re-checks the allow-list for OAuth callers. |
+| `GRANTED_SCOPES` | `src/auth/scopes.ts` | The one scope list (`admin`), read-only. The provider advertises and requires it, consent and sign-in grant it, and the OpenAPI security requirement names it. Copy it (`[...GRANTED_SCOPES]`) where a mutable `string[]` is needed. |
 | `requireAuth`, `c.var.auth` | `src/api/app.ts` | Hono middleware that exposes the validated `AuthProps` to routes. |
 | `register<Resource>Routes(app)` | `src/api/*.ts` | One module per REST resource. It defines routes with `createRoute` (paths relative to `/api`), reads `c.var.auth.accountId`, and is called from `createApiApp()`. |
-| `apiHandlers['/mcp']` | `src/provider.ts` | Where the MCP handler goes. Tools read `parseAuthProps(getMcpAuthContext().props)`. |
+| `apiHandlers['/mcp']` | `src/provider.ts` | Where the MCP handler goes. Keep it wrapped as `guardApi(<handler>)`: without the wrapper the allow-list re-check is skipped silently. Tools read `parseAuthProps(getMcpAuthContext().props)`. |
 
 Scope every query by `accountId` from the props, never by anything in the request. Import `z` from `@hono/zod-openapi` so there is one zod copy. Return errors with `apiError()` from `src/http.ts`. The allow-list check is `isAllowed()` in `src/config.ts`; nothing else parses the list.
 
@@ -138,6 +141,32 @@ The Worker never holds a Cloudflare API token. Only the deploy workflow does, as
 
 1. Run the `deploy-slingshot-admin.yml` workflow (`Deploy slingshot-admin`). It applies the D1 migrations, then deploys the Worker.
 1. In the Cloudflare dashboard, attach the admin hostname to `slingshot-admin` as a Workers Custom Domain. The deploy never attaches domains.
+1. Rate-limit the public endpoints. In the Cloudflare dashboard, open the zone of the admin hostname, go to **Security** > **Security rules**, and create a rate limiting rule. Rate limiting rules are available on every plan (the Free plan includes one). Match the admin hostname and these paths:
+
+    | Path | Methods | Why |
+    | --- | --- | --- |
+    | `/oauth/register` | `POST` | Each call stores a client record in `OAUTH_KV` for 90 days |
+    | `/authorize` | `GET`, `POST` | Each consent page and each answer writes to `OAUTH_KV` |
+    | `/oauth/token` | `POST` | Each code exchange and refresh writes to `OAUTH_KV` |
+    | `/oauth/callback/github`, `/oauth/callback/microsoft` | `GET` | Each callback consumes its state and stores the grant in `OAUTH_KV` |
+
+    Use this expression, with your admin hostname:
+
+    ```text
+    http.host eq "<admin host>" and http.request.uri.path in {"/oauth/register" "/authorize" "/oauth/token" "/oauth/callback/github" "/oauth/callback/microsoft"}
+    ```
+
+    Count by IP and choose **Block**. Suggested thresholds:
+
+    | Plan | Requests | Period | Block for |
+    | --- | --- | --- | --- |
+    | Free | 10 | 10 seconds | 10 seconds (the only period and duration the Free plan offers) |
+    | Pro and above | 20 | 1 minute | 10 minutes |
+
+    One person signing in sends about 5 of these requests (register, consent page, consent answer, callback, token exchange), spread over the time the person takes to click and sign in, so the limits do not get in the way. Raise them if several clients sign in at once from the same IP.
+
+    These endpoints need no sign-in, so without a limit anyone who finds the hostname can script them, and every call writes to KV. On the Workers Free plan, the account has 1,000 KV writes a day, shared with `LINKS`: a flood of these calls locks out sign-in, token refresh and link changes until the daily limit resets. On Workers Paid, KV writes over the included amount are billed. The rule limits the rate per IP; it does not cap the daily total, so it slows abuse rather than prevents it. A Workers rate-limiting binding in the Worker itself is a possible follow-up.
+
 1. Sign in once from an MCP client. The Worker answers with the 403 "Sign-in refused" page, which shows your own identity key. Put that key in `CLOUDFLARE_WORKER_ADMIN_ALLOWED_IDENTITIES` and deploy again.
 
 The allow-list secret is set in step 4, before you know your key, and it must not be empty, because the deploy's settings check fails on an empty value. Use this placeholder for the first deploy. It parses, but Entra never issues a nil tenant or object id, so the Worker denies everyone:

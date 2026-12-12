@@ -81,6 +81,8 @@ Risks & Mitigations:
 - A misconfigured allow-list locks everyone out → fails closed with a `500` naming the setting (never its value); API tokens keep working, so the operator can still reach the API.
 - KV deletes are eventually consistent, so a revoked grant can answer briefly after revocation → accepted for one operator.
 - A Microsoft ID token for another tenant or app → issuer, `tid`, audience, expiry and signing key are validated.
+- Open registration lets anyone register any redirect URI, so an automatic error redirect would make the admin host an open redirector (RFC 9700 section 4.11.2) → every invalid authorization request gets a local `400` page; the Worker redirects to a client only after the user acts (Deny on the consent page, or `access_denied` from the provider).
+- The unauthenticated endpoints (`/oauth/register`, `/authorize`, `/oauth/token`, the sign-in callbacks) write to KV on every call, so a stranger can run up cost or exhaust the Free plan's daily KV writes, which `LINKS` shares → the operator adds a Cloudflare WAF rate limiting rule on the admin hostname (`packages/admin/README.md` > "Deploy your instance"); a Workers rate-limiting binding is a possible follow-up.
 
 Follow-Up Actions:
 
