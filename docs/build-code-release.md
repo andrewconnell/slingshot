@@ -91,19 +91,22 @@ Gated checkouts use `fetch-depth: 0` with `filter: blob:none`, because the gate 
 
 ## 4. Deploy targets
 
-The redirect and admin deploys exist. CLI publishing arrives with issue #5. Each runs the gate above.
+The redirect and admin deploys and the CLI publish exist. The deploys run the gate above; the publish runs only for a published `slingshot@` release.
 
 | Unit | Workflow | Target | Gated | Status |
 | --- | --- | --- | --- | --- |
 | `redirect` | `deploy-slingshot-redirect.yml` | Cloudflare Worker `slingshot-redirect`, the shortlink domains | yes | active |
 | `admin` | `deploy-slingshot-admin.yml` | Cloudflare Worker `slingshot-admin`, REST API, MCP, OAuth (+ D1 migrations) | yes | active |
-| `cli` | not applicable | npm publish of `@andrewconnell/slingshot-cli` | yes | arrives with issue #5 |
+| `cli` | `publish-slingshot-cli.yml` | npm publish of `@andrewconnell/slingshot-cli` | yes (release event) | active |
+
+The CLI publish runs only for a published `slingshot@` release whose tag is on `main`, with `CI_NPM_PUBLISH_ENABLED=true`. It installs with `npm ci --ignore-scripts`, so no dependency's install script runs while the job can mint the OIDC token. It stamps the tag's version into `packages/cli/package.json` (the repo copy stays `0.0.0`) and publishes with npm trusted publishing and provenance: no npm token exists. It needs the one-time trusted-publisher setup on npmjs.com: package `@andrewconnell/slingshot-cli`, repository `andrewconnell/slingshot`, workflow `publish-slingshot-cli.yml`. A new configuration must complete its first publish within 2 days, so set it up just before the first release. Afterwards, set the package to "Require two-factor authentication and disallow tokens". First publish: see issue #5. Claude never runs `npm publish`; a local deny rule enforces it.
 
 The redirect deploy never applies D1 migrations: `deploy-slingshot-admin.yml` owns them, so the redirect Worker answers 503 on D1 misses until the schema exists. The job skips unless the variable `CI_DEPLOY_ENABLED` is `true`, so forks and an instance that is not bootstrapped yet do not fail. Neither deploy attaches hostnames: the CLI adds them as Custom Domains, and the operator attaches the admin hostname. The admin deploy applies D1 migrations first, then deploys, so new admin code never meets an old schema. Every migration is expand/contract, because the redirect Worker deploys from the same release with no ordering (`.claude/rules/WORKERS.md`). Each deploy fills the D1 and KV ids into `wrangler.toml` at deploy time with `scripts/fill-instance-ids.mts`, because the committed file keeps placeholders.
 
 | Setting | Kind | What it is |
 | --- | --- | --- |
 | `CI_DEPLOY_ENABLED` | variable | Set to `true` to let the deploy workflows run. Optional: unset skips the deploy job. |
+| `CI_NPM_PUBLISH_ENABLED` | variable | Set to `true` to let the CLI publish workflow run. Optional: unset skips the publish job. Set it once the npm trusted publisher is configured. |
 | `CLOUDFLARE_ACCOUNT_ID` | secret | The Cloudflare account that hosts the Workers. |
 | `CLOUDFLARE_API_TOKEN` | secret | API token from the Edit Cloudflare Workers template, scoped to the instance account. The admin deploy also needs D1 Edit. |
 | `CLOUDFLARE_D1_DATABASE_ID` | secret | The id of the D1 database, filled into `wrangler.toml` at deploy time. |
@@ -138,6 +141,8 @@ Deploy workflows are path-gated to their package and `core`, the root `package.j
 **Deploy something the gate is holding.** Merge the release PR. That is the intended path.
 
 **Force a deploy anyway.** `gh workflow run deploy-slingshot-redirect.yml -f force=true` for the redirect Worker, and `gh workflow run deploy-slingshot-admin.yml -f force=true` for the admin Worker. Dispatch respects the gate by default, and `force` is unavailable to automatic triggers.
+
+**Check a CLI publish.** `gh release view slingshot@<x.y.z>` shows the release, and the `Publish slingshot-cli` workflow's run page shows the publish. To retry a failed publish, re-run the failed run: the release event cannot be re-dispatched by hand.
 
 **Bootstrap the admin Worker.** Follow `packages/admin/README.md` > "Deploy your instance".
 

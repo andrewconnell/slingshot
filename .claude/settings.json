@@ -27,6 +27,7 @@
       "Bash(*wrangler versions secret put*)",
       "Bash(*wrangler versions secret bulk*)",
       "Bash(*wrangler versions secret delete*)",
+      "Bash(*npm publish*)",
       "Bash(* --remote*)"
     ]
   },
