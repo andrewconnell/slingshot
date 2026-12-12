@@ -200,7 +200,7 @@ export function renderComment(plan: Plan): string {
       '',
       `⛔ This PR changes versionable paths (**${plan.affected.join('**, **')}**) but the title is not a Conventional Commit, so release-please would cut **nothing**.`,
       '',
-      'Retitle as `type(scope): subject` — e.g. `fix(theme): 🐛 …`.',
+      'Retitle as `type(scope): subject` — e.g. `fix(redirect): handle trailing slash`.',
     ].join('\n');
   }
   if (plan.affected.length === 0) {
@@ -272,7 +272,7 @@ export function checkManifestParity(units: Unit[], manifest: Manifest): string[]
 /**
  * The release tag for a unit at its currently-released version. Shape follows
  * release-please-config.json: `include-component-in-tag`, `tag-separator: "@"`,
- * `include-v-in-tag: false` → `cf-cspsink@1.0.1`.
+ * `include-v-in-tag: false` → `slingshot@1.0.1`.
  *
  * `unitPath` is the value `loadUnits` produces — '' for the root unit, which
  * maps back to the manifest's '.' key.
@@ -411,8 +411,9 @@ function main(): void {
       // (it has two parents, so a plain diff is ambiguous) — a bumping merge
       // commit would silently resolve to zero affected units and the gate
       // would deploy when it should skip, the worst failure class here. This
-      // repo squash-merges by convention, but `main` contains at least one
-      // true merge, so the convention alone doesn't protect this walk.
+      // repo squash-merges by convention, but nothing stops a true merge
+      // from reaching `main`, so the convention alone doesn't protect this
+      // walk.
       // `diff-tree -m --first-parent` resolves a merge the same way a normal
       // commit resolves against its single parent — diffing against the
       // first parent only — while remaining a no-op reformulation of `show`
@@ -421,10 +422,10 @@ function main(): void {
       // default (porcelain), but `git diff-tree` does not (plumbing) —
       // without `-M` a renamed file would list under both its old and new
       // path instead of collapsing to one entry, changing which units a
-      // rename-only commit resolves to. Verified byte-for-byte identical
-      // (modulo ordering) against `git show --name-only --format=` across
-      // recent ordinary commits, including a large bulk-rename commit; a
-      // true merge commit is the case `git show` cannot handle at all.
+      // rename-only commit resolves to. For an ordinary commit the file
+      // list matches `git show --name-only --format=` (modulo ordering),
+      // renames included; a true merge commit is the case `git show`
+      // cannot handle at all.
       files: execFileSync(
         'git',
         ['diff-tree', '-r', '-m', '-M', '--first-parent', '--no-commit-id', '--name-only', sha],

@@ -192,6 +192,7 @@ test('renderComment reports the parse-error branch', () => {
   const comment = renderComment(bump('Update the components', ['packages/core/src/x.ts']));
   assert.match(comment, /is not a Conventional Commit/);
   assert.match(comment, /\*\*slingshot\*\*/);
+  assert.match(comment, /e\.g\. `fix\(redirect\): handle trailing slash`/);
 });
 
 test('checkManifestParity is clean against the real config + manifest', () => {
