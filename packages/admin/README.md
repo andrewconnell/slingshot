@@ -250,6 +250,8 @@ Pages are keyset-paged by `(createdAt, id)`, newest first. `nextCursor` is `null
 
 Scope every query by `accountId` from the props, never by anything in the request. Import `z` from `@hono/zod-openapi` so there is one zod copy. Return errors with `apiError()` from `src/http.ts`. The allow-list check is `isAllowed()` in `src/config.ts`; nothing else parses the list.
 
+MCP tools (issue [#6](https://github.com/andrewconnell/slingshot/issues/6)) and CSV apply (issue [#7](https://github.com/andrewconnell/slingshot/issues/7)) call the services in `src/{links,domains,templates,tags}/` in-process. A service trusts its input to be the output of the zod schema its REST route validates with: `CreateLinkBody` and `UpdateLinkBody` in `src/links/schemas.ts`, and the domain and template body schemas in `src/api/domains.ts` and `src/api/templates.ts`. Parse every input through that schema before the call, so URLs are stored as `href`, dates in UTC and tags trimmed. A key whose value is `undefined` means "not given", the same as an absent key. `null` clears a value.
+
 The test helpers are in `test/helpers/`:
 
 | Helper | What it does |
