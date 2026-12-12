@@ -16,7 +16,7 @@ import {
   type ImportReport,
   type ImportWarning,
 } from '../import/map.ts';
-import { shortioFromEnv } from '../shortio/client.ts';
+import { noShortioDomain, shortioFromEnv } from '../shortio/client.ts';
 import { slingshotFromEnv } from '../slingshot/client.ts';
 import type { ApiLink } from '../slingshot/types.ts';
 
@@ -73,13 +73,7 @@ export async function importLinks(
   }
   const listed = await shortio.listDomains();
   const domain = listed.domains.find((d) => d.hostname === host);
-  if (domain === undefined) {
-    throw new UsageError(
-      listed.unparsed > 0
-        ? `${host} may be one of the ${listed.unparsed} ${listed.unparsed === 1 ? 'domain' : 'domains'} that could not be parsed.`
-        : `short.io has no domain ${host}.`,
-    );
-  }
+  if (domain === undefined) throw noShortioDomain(host, listed.unparsed);
   const { raw, links, unparsed } = await shortio.listLinks(domain.id);
   await archive.writeJson([host, 'shortio-links.json'], raw);
 

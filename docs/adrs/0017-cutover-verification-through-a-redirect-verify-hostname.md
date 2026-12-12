@@ -11,7 +11,7 @@ approval_date:
 
 ### Problem
 
-Before a domain's DNS moves, the operator must prove that Slingshot answers every imported slug exactly as short.io does. The domain still points at short.io, and the redirect Worker has no `workers.dev` URL, so there is nothing to send the request to.
+Before a domain's DNS moves, the operator must prove that Slingshot answers every slug on short.io exactly as short.io does. The domain still points at short.io, and the redirect Worker has no `workers.dev` URL, so there is nothing to send the request to.
 
 ### Current State
 
@@ -22,7 +22,7 @@ Before a domain's DNS moves, the operator must prove that Slingshot answers ever
 
 ### Goals
 
-1. Compare status and `Location` for every imported slug before cutover.
+1. Compare status and `Location` for every slug on short.io and every imported slug before cutover.
 1. Leave real traffic, real caches and real analytics untouched by verification.
 1. Re-check the live domain after cutover against what short.io answered before.
 1. Leave the operator a safe way back if the attach goes wrong.
@@ -69,7 +69,8 @@ The rules:
 - **Target-keyed lookups, no events.** A request on the verify hostname with a valid `x-slingshot-host` is served as that domain. A missing or invalid header, or one naming the verify hostname, is a plain `404`. Every lookup (KV key, Cache API not-found key, D1 query, preview `shortUrl`) uses the target domain, the same keys a real request for it uses, so verification reads and writes nothing a real request would not. It records no Analytics Engine event.
 - **`no-store`.** Every verifying answer is `Cache-Control: no-store` with `Vary: x-slingshot-host`, the QR code included, so no cache can keep one domain's answer under the verify URL.
 - **Recorded expectations.** `verify --via <verify host>` probes short.io on the domain and Slingshot through the verify hostname, and records short.io's answers in `verify-expected.json` (the previous recording is kept as `verify-expected.previous.json`). `verify --live` after cutover compares the live domain with that record, because short.io is no longer reachable on the hostname. `--via` refuses once a live report exists, since a new recording would hold Slingshot's own answers. The last `--via` runs after the last `import-links`.
-- **Strict compare.** `GET` without following redirects, for every imported link. Status and the raw `Location` (or its absence) must match exactly. A mismatch that differs only in query order or percent-encoding carries a hint and still counts. Any mismatch or request error exits `1`. `--live` probes reach the redirect Worker and are recorded as bot (`other`) events.
+- **Every short.io slug.** `--via` also lists the domain's links on short.io (read-only, so it needs `SHORT_IO_API_KEY`) and checks the union of those slugs and the imported ones. A short.io slug without an imported Slingshot link (skipped, failed, created on short.io after the import, or held by a link created in Slingshot) is a mismatch even when both answers agree, because its destination is not the imported one. A short.io link that cannot be parsed or has no slug is reported and exits `1`. The recording holds the whole union, so `--live` checks it too.
+- **Strict compare.** `GET` without following redirects, for every slug checked. Status and the raw `Location` (or its absence) must match exactly. A mismatch that differs only in query order or percent-encoding carries a hint and still counts. Any mismatch or request error exits `1`. `--live` probes reach the redirect Worker and are recorded as bot (`other`) events.
 - **`domain attach` saves and restores.** `domain attach <host> --replace-records` first writes the address records it will delete to `dns-records-before-attach-<timestamp>.json` and prints the path. If the delete or the attach fails, it recreates the records at once and exits `1`, so a failed cutover leaves the hostname on short.io, not on nothing. A rate limit during the attach restores the records and exits `3`. A host already attached to the redirect Worker is a no-op; one attached to another Worker exits `1`.
 - **Detach and rollback are dashboard steps.** The CLI has no detach. Rollback deletes the Custom Domain in the dashboard and restores the records from the snapshots.
 - **Lifecycle.** The operator sets the secret and runs a redirect deploy before the first `--via`, and after the last cutover deletes the secret, deploys again and deletes the verify hostname's Custom Domain. The verify hostname must never be a live shortlink domain.
@@ -78,7 +79,7 @@ The rules:
 
 Positive Impacts:
 
-- Every imported slug is compared before any visitor is moved.
+- Every short.io slug and every imported slug is compared before any visitor is moved.
 - A failed attach leaves the domain serving from short.io.
 - The live re-check needs no access to short.io.
 

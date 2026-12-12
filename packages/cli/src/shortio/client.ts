@@ -1,4 +1,4 @@
-import { readSecret } from '../config.ts';
+import { plural, readSecret, UsageError } from '../config.ts';
 import type { Deps } from '../deps.ts';
 import { HttpError, Pacer, fetchJson, type RetryPolicy } from '../http.ts';
 import { isObj } from '../json.ts';
@@ -174,6 +174,15 @@ export class ShortioClient {
       this.pacer,
     );
   }
+}
+
+/** The exit-2 error for a hostname that short.io's domain list lacks. */
+export function noShortioDomain(host: string, unparsed: number): UsageError {
+  return new UsageError(
+    unparsed > 0
+      ? `${host} may be one of the ${unparsed} ${plural(unparsed, 'domain', 'domains')} that could not be parsed.`
+      : `short.io has no domain ${host}.`,
+  );
 }
 
 export function shortioFromEnv(

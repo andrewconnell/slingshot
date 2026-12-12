@@ -12,6 +12,7 @@ import {
 import type { Deps } from '../deps.ts';
 import { Pacer } from '../http.ts';
 import { isObj } from '../json.ts';
+import { noShortioDomain, shortioFromEnv } from '../shortio/client.ts';
 import { slingshotFromEnv } from '../slingshot/client.ts';
 import { VERSION } from '../version.ts';
 
@@ -45,6 +46,7 @@ const reportFile = (mode: 'via' | 'live') => `verify-report-${mode}.json`;
 const NOT_RECORDED = 'not recorded';
 const NOT_RECORDED_NOTE =
   'not recorded before cutover; check it by hand against short.io';
+const NOT_IMPORTED = 'no imported Slingshot link';
 
 /**
  * One GET without following redirects. A failure is an answer too
@@ -161,12 +163,14 @@ function readExpected(
 }
 
 /**
- * Compares, for every slug imported from short.io, the status and
- * Location short.io serves with what Slingshot serves. `--via` asks
- * short.io on the domain and Slingshot through the redirect Worker's
- * verify hostname (before DNS moves) and records short.io's answers;
- * `--live` re-checks the live domain against that record after
- * cutover. Any mismatch or failed request exits 1.
+ * Compares the status and Location short.io serves with what Slingshot
+ * serves. `--via` checks every slug short.io lists for the domain and
+ * every slug imported from short.io, asking short.io on the domain and
+ * Slingshot through the redirect Worker's verify hostname (before DNS
+ * moves), and records short.io's answers; a short.io slug without an
+ * imported Slingshot link is always a mismatch. `--live` re-checks the
+ * live domain against that record after cutover. Any mismatch, failed
+ * request or short.io link that cannot be checked exits 1.
  */
 export async function verify(args: string[], deps: Deps): Promise<number> {
   const { values } = parseOptions(args, {
@@ -193,6 +197,8 @@ export async function verify(args: string[], deps: Deps): Promise<number> {
   }
   const intervalMs = readInterval(values['interval-ms']) ?? 100;
   const archive = new Archive(archiveDir(deps, values['archive-dir']));
+  // only a recording reads short.io's own link list
+  const shortio = isLive ? null : shortioFromEnv(deps);
 
   if (!isLive) {
     // after cutover the domain answers from Slingshot, so a new
@@ -225,6 +231,27 @@ export async function verify(args: string[], deps: Deps): Promise<number> {
     return EXIT.problems;
   }
 
+  // a short.io link the import skipped or never saw, or whose slug
+  // another Slingshot link holds, still breaks at cutover
+  const imported = new Set(slugs);
+  let unparsed = 0;
+  let slugless = 0;
+  if (shortio !== null) {
+    const listed = await shortio.listDomains();
+    const domain = listed.domains.find((d) => d.hostname === host);
+    if (domain === undefined) throw noShortioDomain(host, listed.unparsed);
+    const found = await shortio.listLinks(domain.id);
+    unparsed = found.unparsed;
+    const union = new Set(slugs);
+    for (const link of found.links) {
+      if (link.slug === null) slugless += 1;
+      else if (!union.has(link.slug)) {
+        union.add(link.slug);
+        slugs.push(link.slug);
+      }
+    }
+  }
+
   const pacer = new Pacer(intervalMs, deps);
   const path = (slug: string) => `https://${host}/${encodeURIComponent(slug)}`;
   const mismatches: Mismatch[] = [];
@@ -249,7 +276,11 @@ export async function verify(args: string[], deps: Deps): Promise<number> {
       actual = await probeUrl(deps, path(slug));
     }
     const { match, hint } = compareObserved(expected, actual);
-    if (!match) mismatches.push({ slug, expected, actual, hint });
+    if (recorded === null && !imported.has(slug)) {
+      mismatches.push({ slug, expected, actual, hint: NOT_IMPORTED });
+    } else if (!match) {
+      mismatches.push({ slug, expected, actual, hint });
+    }
   }
   let total = checked.length;
   if (recorded !== null) {
@@ -293,8 +324,19 @@ export async function verify(args: string[], deps: Deps): Promise<number> {
       `MISMATCH ${m.slug}: short.io ${show(m.expected)} | slingshot ${show(m.actual)}${hint}`,
     );
   }
+  const kept = (n: number) => plural(n, 'link', 'links');
+  if (unparsed > 0) {
+    deps.out(`${unparsed} short.io ${kept(unparsed)} could not be parsed.`);
+  }
+  if (slugless > 0) {
+    deps.out(
+      `${slugless} short.io ${plural(slugless, 'link has', 'links have')} no slug and could not be checked.`,
+    );
+  }
   deps.out(
     `${host}: ${total} ${plural(total, 'slug', 'slugs')} checked, ${mismatches.length} ${plural(mismatches.length, 'mismatch', 'mismatches')}.`,
   );
-  return mismatches.length === 0 ? EXIT.ok : EXIT.problems;
+  return mismatches.length === 0 && unparsed === 0 && slugless === 0
+    ? EXIT.ok
+    : EXIT.problems;
 }

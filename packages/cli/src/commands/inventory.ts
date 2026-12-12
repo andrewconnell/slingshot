@@ -4,12 +4,11 @@ import {
   EXIT,
   parseHostnameArg,
   parseOptions,
-  UsageError,
 } from '../config.ts';
 import type { Deps } from '../deps.ts';
 import { isObj } from '../json.ts';
 import { buildInventory, type InventoryInput } from '../inventory/analyze.ts';
-import { shortioFromEnv } from '../shortio/client.ts';
+import { noShortioDomain, shortioFromEnv } from '../shortio/client.ts';
 import { parseShortioDomain } from '../shortio/types.ts';
 
 /**
@@ -29,11 +28,7 @@ export async function inventory(args: string[], deps: Deps): Promise<number> {
   await archive.writeJson(['shortio-domains.json'], listed.raw);
   for (const host of wanted) {
     if (!listed.domains.some((d) => d.hostname === host)) {
-      throw new UsageError(
-        listed.unparsed > 0
-          ? `${host} may be one of the ${listed.unparsed} ${listed.unparsed === 1 ? 'domain' : 'domains'} that could not be parsed.`
-          : `short.io has no domain ${host}.`,
-      );
+      throw noShortioDomain(host, listed.unparsed);
     }
   }
   const chosen =

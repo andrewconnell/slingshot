@@ -10,14 +10,24 @@ import {
   type Observed,
 } from '../src/commands/verify.ts';
 import { COMMANDS, main, USAGE } from '../src/main.ts';
+import { SHORTIO_API_ORIGIN } from '../src/shortio/client.ts';
 import { VERSION } from '../src/version.ts';
+import { shortioDomain, shortioLink } from './fixtures/shortio.ts';
 import { testDeps, type TestDeps } from './helpers/deps.ts';
 import { fakeFetch, jsonReply, type RecordedCall, type Reply } from './helpers/fetch.ts';
 
 const API = 'https://links.example.com';
 const VIA = 'verify.example.net';
-const env = { SLINGSHOT_API_URL: API, SLINGSHOT_API_TOKEN: 'slt_secret_value' };
+const env = {
+  SLINGSHOT_API_URL: API,
+  SLINGSHOT_API_TOKEN: 'slt_secret_value',
+  SHORT_IO_API_KEY: 'k_secret',
+};
+// --live needs no short.io key
+const noKey = { SLINGSHOT_API_URL: API, SLINGSHOT_API_TOKEN: 'slt_secret_value' };
 const slingLinks = `GET ${API}/api/links?domain=aconn.me&limit=200`;
+const shortioDomains = `GET ${SHORTIO_API_ORIGIN}/api/domains?limit=300&offset=0`;
+const shortioLinks = `GET ${SHORTIO_API_ORIGIN}/api/links?domain_id=101&limit=150`;
 const DEST = 'https://www.example.com/';
 
 // reason: JSON read back from the archive
@@ -46,6 +56,9 @@ function apiLink(slug: string, over: Record<string, unknown> = {}): Record<strin
 }
 
 const imported = [apiLink('a'), apiLink('b'), apiLink('c')];
+/** short.io's own list of the domain's links, by slug. */
+const onShortio = (...slugs: string[]) =>
+  slugs.map((slug) => shortioLink({ idString: `lnk_${slug}`, path: slug }));
 const withCreated = [...imported, apiLink('own', { source: 'created', shortioId: null })];
 
 function redirect(status: number, location: string | null, body = false): Response {
@@ -60,6 +73,7 @@ const viaUrl = (slug: string) => `GET https://${VIA}/${slug}`;
 
 interface Init {
   links?: unknown[];
+  shortio?: unknown[];
   routes?: Record<string, Reply | Reply[]>;
   deps?: TestDeps;
 }
@@ -69,6 +83,11 @@ function setup(over: Init = {}) {
   const links = over.links ?? withCreated;
   const routes: Record<string, Reply | Reply[]> = {
     [slingLinks]: jsonReply(200, { links, nextCursor: null }),
+    [shortioDomains]: jsonReply(200, [shortioDomain()]),
+    [shortioLinks]: jsonReply(200, {
+      links: over.shortio ?? onShortio('a', 'b', 'c'),
+      nextPageToken: null,
+    }),
   };
   for (const slug of ['a', 'b', 'c', 'own', 'd']) {
     routes[shortio(slug)] = () => redirect(301, DEST, true);
@@ -100,7 +119,8 @@ function writeArchive(deps: TestDeps, parts: string[], value: unknown): void {
 
 const via = ['--domain', 'aconn.me', '--via', VIA];
 const live = ['--domain', 'aconn.me', '--live'];
-const probes = (calls: RecordedCall[]) => calls.filter((c) => !c.url.startsWith(API));
+const probes = (calls: RecordedCall[]) =>
+  calls.filter((c) => !c.url.startsWith(API) && !c.url.startsWith(SHORTIO_API_ORIGIN));
 
 describe('verify --via', () => {
   it('passes when status and Location are equal on every imported slug', async () => {
@@ -163,8 +183,9 @@ describe('verify --via', () => {
         links: links.map((l) => ({ ...l, domain: 'xn--bcher-kva.example' })),
         nextCursor: null,
       }),
+      [shortioDomains]: jsonReply(200, [shortioDomain({ hostname: 'xn--bcher-kva.example' })]),
     };
-    const { deps: d, calls } = setup({ deps, links, routes });
+    const { deps: d, calls } = setup({ deps, links, routes, shortio: onShortio('a b') });
     expect(await verify(['--domain', 'Bücher.example', '--via', VIA], d)).toBe(0);
     const viaCall = calls.find((c) => c.url === `https://${VIA}/a%20b`);
     expect(viaCall?.headers.get('x-slingshot-host')).toBe('xn--bcher-kva.example');
@@ -260,7 +281,7 @@ describe('verify --via', () => {
       'GET https://aconn.me/__proto__': () => redirect(301, DEST),
       'GET https://verify.example.net/__proto__': () => redirect(301, DEST),
     };
-    const { deps } = setup({ links, routes });
+    const { deps } = setup({ links, routes, shortio: onShortio('__proto__', 'a') });
     expect(await verify(via, deps)).toBe(0);
     const text = readFileSync(archivePath(deps, 'aconn.me', 'verify-expected.json'), 'utf8');
     expect(Object.keys(JSON.parse(text).expected)).toEqual(['__proto__', 'a']);
@@ -310,6 +331,154 @@ describe('verify --via', () => {
     expect(await verify(via, deps)).toBe(1);
     expect(deps.stderr).toEqual(['No imported links on aconn.me. Run import-links first.']);
     expect(existsSync(archivePath(deps, 'aconn.me', 'verify-expected.json'))).toBe(false);
+  });
+
+  it('probes a short.io slug that the import skipped and reports it', async () => {
+    const { deps, calls } = setup({
+      shortio: onShortio('a', 'b', 'c', 'skip'),
+      routes: {
+        [shortio('skip')]: () => redirect(302, 'https://www.example.com/skip'),
+        [viaUrl('skip')]: () => redirect(404, null),
+      },
+    });
+    expect(await verify(via, deps)).toBe(1);
+    expect(deps.stdout).toEqual([
+      'MISMATCH skip: short.io 302 https://www.example.com/skip | slingshot 404 - (no imported Slingshot link)',
+      'aconn.me: 4 slugs checked, 1 mismatch.',
+    ]);
+    const sent = probes(calls).map((c) => c.url);
+    expect(sent).toContain('https://aconn.me/skip');
+    expect(sent).toContain(`https://${VIA}/skip`);
+    const listing = calls.filter((c) => c.url.startsWith(SHORTIO_API_ORIGIN));
+    expect(listing.every((c) => c.method === 'GET')).toBe(true);
+    expect(listing[0]?.headers.get('authorization')).toBe('k_secret');
+    const report = readArchive(deps, 'aconn.me', 'verify-report-via.json');
+    expect(report.checked).toBe(4);
+    expect(report.mismatches).toEqual([
+      {
+        slug: 'skip',
+        expected: { status: 302, location: 'https://www.example.com/skip' },
+        actual: { status: 404, location: null },
+        hint: 'no imported Slingshot link',
+      },
+    ]);
+  });
+
+  it('records a link created on short.io after the import, so --live checks it too', async () => {
+    const first = setup({
+      shortio: onShortio('a', 'b', 'c', 'late'),
+      routes: {
+        [shortio('late')]: () => redirect(301, 'https://www.example.com/late'),
+        [viaUrl('late')]: () => redirect(404, null),
+      },
+    });
+    expect(await verify(via, first.deps)).toBe(1);
+    expect(first.deps.stdout[0]).toBe(
+      'MISMATCH late: short.io 301 https://www.example.com/late | slingshot 404 - (no imported Slingshot link)',
+    );
+    expect(readArchive(first.deps, 'aconn.me', 'verify-expected.json').expected).toEqual({
+      a: { status: 301, location: DEST },
+      b: { status: 301, location: DEST },
+      c: { status: 301, location: DEST },
+      late: { status: 301, location: 'https://www.example.com/late' },
+    });
+    // after cutover the domain answers from Slingshot, which lacks it
+    const after = setup({
+      deps: testDeps({ env: noKey, cwd: first.deps.cwd }),
+      routes: { [shortio('late')]: () => redirect(404, null) },
+    });
+    expect(await verify(live, after.deps)).toBe(1);
+    expect(after.deps.stdout).toEqual([
+      'MISMATCH late: short.io 301 https://www.example.com/late | slingshot 404 - (Location missing on one side)',
+      'aconn.me: 4 slugs checked, 1 mismatch.',
+    ]);
+    expect(after.calls.some((c) => c.url.startsWith(SHORTIO_API_ORIGIN))).toBe(false);
+  });
+
+  it('reports a short.io slug held by a manual Slingshot link, even when the answers agree', async () => {
+    const { deps, calls } = setup({ shortio: onShortio('a', 'b', 'c', 'own') });
+    expect(await verify(via, deps)).toBe(1);
+    expect(deps.stdout).toEqual([
+      `MISMATCH own: short.io 301 ${DEST} | slingshot 301 ${DEST} (no imported Slingshot link)`,
+      'aconn.me: 4 slugs checked, 1 mismatch.',
+    ]);
+    expect(probes(calls).map((c) => c.url)).toContain(`https://${VIA}/own`);
+    expect(readArchive(deps, 'aconn.me', 'verify-expected.json').expected.own).toEqual({
+      status: 301,
+      location: DEST,
+    });
+  });
+
+  it('still checks an imported slug that short.io no longer lists', async () => {
+    const { deps, calls } = setup({ shortio: onShortio('a', 'b') });
+    expect(await verify(via, deps)).toBe(0);
+    expect(probes(calls).map((c) => c.url)).toContain('https://aconn.me/c');
+    expect(deps.stdout).toEqual(['aconn.me: 3 slugs checked, 0 mismatches.']);
+  });
+
+  it('reports short.io links it could not parse or that have no slug, and exits 1', async () => {
+    const { deps } = setup({
+      shortio: [...onShortio('a', 'b', 'c'), { junk: 1 }, shortioLink({ idString: 'lnk_n', path: null })],
+    });
+    expect(await verify(via, deps)).toBe(1);
+    expect(deps.stdout).toEqual([
+      '1 short.io link could not be parsed.',
+      '1 short.io link has no slug and could not be checked.',
+      'aconn.me: 3 slugs checked, 0 mismatches.',
+    ]);
+  });
+
+  it('says links when several could not be parsed or have no slug', async () => {
+    const { deps } = setup({
+      shortio: [
+        ...onShortio('a', 'b', 'c'),
+        { junk: 1 },
+        { junk: 2 },
+        shortioLink({ idString: 'lnk_n', path: null }),
+        shortioLink({ idString: 'lnk_m', path: null }),
+      ],
+    });
+    expect(await verify(via, deps)).toBe(1);
+    expect(deps.stdout.slice(0, 2)).toEqual([
+      '2 short.io links could not be parsed.',
+      '2 short.io links have no slug and could not be checked.',
+    ]);
+  });
+
+  it('needs SHORT_IO_API_KEY and sends nothing without it', async () => {
+    const { deps, calls } = setup({ deps: testDeps({ env: noKey }) });
+    expect(await main(['verify', ...via], deps)).toBe(2);
+    expect(deps.stderr[0]).toBe('Set SHORT_IO_API_KEY in the environment.');
+    expect(calls).toEqual([]);
+  });
+
+  it('exits 2 when short.io has no such domain', async () => {
+    const { deps } = setup({
+      routes: { [shortioDomains]: jsonReply(200, [shortioDomain({ hostname: 'other.example' })]) },
+    });
+    expect(await main(['verify', ...via], deps)).toBe(2);
+    expect(deps.stderr[0]).toBe('short.io has no domain aconn.me.');
+    expect(existsSync(archivePath(deps, 'aconn.me', 'verify-expected.json'))).toBe(false);
+  });
+
+  it('exits 2 when the domain may be one short.io could not parse', async () => {
+    const { deps } = setup({
+      routes: { [shortioDomains]: jsonReply(200, [{ id: -1, hostname: 'aconn.me' }]) },
+    });
+    expect(await main(['verify', ...via], deps)).toBe(2);
+    expect(deps.stderr[0]).toBe('aconn.me may be one of the 1 domain that could not be parsed.');
+  });
+
+  it('never prints the short.io key', async () => {
+    const { deps } = setup({
+      shortio: onShortio('a', 'b', 'c', 'skip'),
+      routes: { [viaUrl('skip')]: () => redirect(404, null) },
+    });
+    await verify(via, deps);
+    const files = ['verify-expected.json', 'verify-report-via.json'].map((f) =>
+      readFileSync(archivePath(deps, 'aconn.me', f), 'utf8'),
+    );
+    expect([...deps.stdout, ...deps.stderr, ...files].join('\n')).not.toContain('k_secret');
   });
 
   it('writes under --archive-dir', async () => {

@@ -31,7 +31,7 @@ Every command exits with a code from the [exit codes](#exit-codes) table. Files 
 | `import-links --domain <host> [--og fetch\|skip] [--dry-run]` | Creates or updates Slingshot links, keyed by short.io id. A second run writes only what changed | Slingshot links, the archive |
 | `probe-history --link <idString>` | Fetches one link's short.io statistics and checks they hold a daily series | the archive only |
 | `import-history --domain <host> [--breakdowns-only] [--refresh] [--interval-ms <n>]` | Imports click history for imported links. Needs a passing probe, unless `--breakdowns-only`. Resumable | Slingshot history, the archive |
-| `verify --domain <host> --via <verify host>` | Before cutover: records short.io's answers and compares them with Slingshot's through the verify hostname | the archive only |
+| `verify --domain <host> --via <verify host>` | Before cutover: lists the domain's short.io links, records short.io's answers for every short.io slug and every imported slug, and compares them with Slingshot's through the verify hostname | the archive only |
 | `verify --domain <host> --live` | After cutover: compares the live domain with the recorded answers | the archive only |
 | `domain attach <host> [--replace-records] [--dry-run] [--verification-host]` | Attaches a hostname to the `slingshot-redirect` Worker as a Custom Domain | Cloudflare, the archive |
 | `help`, `--version` | Usage and version | nothing |
@@ -53,7 +53,7 @@ Secrets come only from the environment. There is no `--token` or `--api-key` fla
 | --- | --- | --- |
 | `SLINGSHOT_API_URL` | every command that calls Slingshot | The admin origin. `--api-url` wins |
 | `SLINGSHOT_API_TOKEN` | every command that calls Slingshot | An API token (`slt_...`) from the admin Worker, see [`packages/admin/README.md`](../admin/README.md) |
-| `SHORT_IO_API_KEY` | `inventory`, `import-links`, `probe-history`, `import-history` | A short.io secret API key |
+| `SHORT_IO_API_KEY` | `inventory`, `import-links`, `probe-history`, `import-history`, `verify --via` | A short.io secret API key. `verify --live` does not need it |
 | `CLOUDFLARE_API_TOKEN` | `domain attach` | The operator's own token, never the CI deploy token. Permissions: Account > Workers Scripts > Edit, Zone > Zone > Read, Zone > DNS > Edit, Zone > Workers Routes > Edit |
 | `CLOUDFLARE_ACCOUNT_ID` | `domain attach` | The account that owns the zone. `--account-id` wins |
 
@@ -118,7 +118,7 @@ Run this once per domain, except the steps marked "once for all domains". Run `i
    1. Run a redirect deploy on `main`: `gh workflow run deploy-slingshot-redirect.yml -f force=true`. The secret reaches the Worker only through a deploy.
    1. `slingshot domain attach verify.example.test --verification-host`.
 1. `slingshot verify --domain b.example.test --via verify.example.test` until it reports no mismatch. Run `--via` only before DNS moves.
-1. Right before cutover, run `import-links` again, then `verify --via` once more. The second run refreshes `verify-expected.json` with the newest links. Optionally run `import-history --refresh` to top up counts.
+1. Right before cutover, run `import-links` again, then `verify --via` once more. The second run refreshes `verify-expected.json` with the newest links. Cut over only when `import-links` exits `0`, or after you have handled every skipped and failed link by hand: `verify --via` reports each of them as a mismatch. Optionally run `import-history --refresh` to top up counts.
 1. `slingshot domain attach b.example.test --replace-records`. This is the cutover. It saves the address records it deletes and restores them itself if the attach fails.
 1. `slingshot verify --domain b.example.test --live`. Its probes reach the redirect Worker and are recorded as bot events. Run `--live` only after DNS has moved: before that it compares short.io with itself and passes.
 1. After the first cutover only, check [ADR 0011](../../docs/adrs/0011-shortlink-hostnames-are-custom-domains-outside-wrangler-config.md)'s assumption: run a redirect deploy, then `slingshot domain attach b.example.test` must print `already attached` and `verify --live` must stay clean.
@@ -144,6 +144,7 @@ A link with a `redirectType` Slingshot does not support (`redirect-type-unsuppor
 ### Verify
 
 - `verify --via` refuses once a live report exists, because after cutover the domain answers from Slingshot and a new recording would hold Slingshot's own answers. Delete `<host>/verify-report-live.json` to record again on purpose.
+- `--via` checks every slug short.io lists for the domain as well as every imported slug. A short.io slug without an imported Slingshot link (skipped, failed, created on short.io after the import, or held by a link created in Slingshot) is a mismatch with the hint `no imported Slingshot link`, even when both answers agree. A short.io link that cannot be parsed or has no slug is reported and exits `1`. The recording holds every slug checked, so `--live` checks them too.
 - The compare is strict: status and the raw `Location`. A mismatch that differs only in query order or percent-encoding gets a hint and still counts.
 - `--live` reports a slug that has no recorded answer as `not recorded`. Check it by hand against short.io.
 
