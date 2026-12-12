@@ -18,6 +18,9 @@ interface TemplateInput {
 
 const notFound = () => new ApiFailure(404, 'not_found', 'No such template.');
 
+const unknownDomain = () =>
+  new ApiFailure(400, 'unknown_domain', 'No such domain in this account.');
+
 const exists = () =>
   new ApiFailure(409, 'template_exists', 'A template with that name already exists.');
 
@@ -90,7 +93,7 @@ export async function createTemplate(
 ): Promise<Template> {
   const domain = await findAccountDomain(ctx, input.domain);
   if (domain === null) {
-    throw new ApiFailure(400, 'unknown_domain', 'No such domain in this account.');
+    throw unknownDomain();
   }
   const stamp = toD1Time(ctx.now);
   const tags = input.tags ?? [];
@@ -138,7 +141,11 @@ export async function createTemplate(
       ),
     ]);
   } catch (err) {
-    rethrowAs(err, [{ kind: 'UNIQUE', target: 'template.name', failure: exists }]);
+    rethrowAs(err, [
+      { kind: 'UNIQUE', target: 'template.name', failure: exists },
+      // the domain was deleted after the lookup
+      { kind: 'FOREIGN KEY', failure: unknownDomain },
+    ]);
   }
   return toTemplate(row);
 }

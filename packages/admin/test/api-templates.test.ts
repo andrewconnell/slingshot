@@ -95,6 +95,25 @@ describe('create and read', () => {
     }
   });
 
+  it('answers unknown_domain when the domain is deleted after the lookup', async () => {
+    const { token } = await newAccount();
+    const host = await createDomainViaApi(token);
+    const db = racingDb(async (raw) => {
+      await raw.prepare('DELETE FROM domain WHERE hostname = ?').bind(host).run();
+    });
+    const res = await callApi(
+      token,
+      'POST',
+      '/templates',
+      { name: 'fk-race', domain: host },
+      { DB: db },
+    );
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('unknown_domain');
+    const row = await env.DB.prepare("SELECT 1 FROM template WHERE name = 'fk-race'").first();
+    expect(row).toBeNull();
+  });
+
   it('keeps names unique per account', async () => {
     const a = await newAccount();
     const b = await newAccount();
