@@ -1,0 +1,46 @@
+name: Release Please
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+# Only the App token below writes. A PR opened with GITHUB_TOKEN gets
+# workflow runs that wait for approval and end as zero-job failures.
+permissions:
+  contents: read
+
+jobs:
+  release-please:
+    name: Reconcile release PRs and cut releases
+    runs-on: ubuntu-latest
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - name: 🔑  Create the release-please App token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.CI_RELEASE_PLEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CI_RELEASE_PLEASE_APP_PRIVATE_KEY }}
+          # name the token's scopes rather than inherit whatever the App
+          # installation holds (ADR 0007). Request only what the App is
+          # granted (docs/build-code-release.md): contents for tags,
+          # releases and release branches; pull requests for the release
+          # PRs and their labels. Asking for anything more, e.g.
+          # issues, fails token creation outright.
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: 🔖  Run release-please
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json

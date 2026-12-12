@@ -1,0 +1,197 @@
+name: Test packages
+
+# Coverage-gated tests for every package under packages/ (ADR 0006).
+# Runs on PRs so a coverage drop fails before merge, and on pushes to
+# main. It only tests: no release gate, no credentials, and it
+# deliberately ignores `[skip infra]`, which exists to skip deploys.
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  # not path-filtered, so `package-tests` reports on every PR and can
+  # be a required check; detect-changes decides which packages run
+  pull_request:
+    types: [opened, reopened, synchronize]
+  push:
+    branches: [main]
+    paths:
+      - 'packages/**'
+      - 'package-lock.json'
+      - '.github/workflows/test-packages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: 22.x
+  # every package with a `test` script; the path filters below must
+  # name exactly these. scripts/package-tests-coverage.test.mts
+  # enforces it.
+  ALL_PACKAGES: '["core","redirect","admin","cli"]'
+
+jobs:
+  ######################################################################
+  # work out which packages changed. a manual dispatch tests every
+  # package.
+  ######################################################################
+  detect-changes:
+    name: Detect changed packages
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # dorny/paths-filter lists a PR's files through the API
+      pull-requests: read
+    outputs:
+      packages: ${{ steps.split.outputs.packages }}
+    steps:
+      # a push filter diffs against `before`, which needs history; a PR
+      # filter asks the API and needs only the checkout's config. the
+      # '0' is quoted on purpose: a bare 0 is falsy in an expression,
+      # so `&& 0 || 1` always gives 1, and the filter would have to
+      # fetch `before` itself -- which fails once the checkout keeps no
+      # credentials
+      - name: Checkout repo codebase
+        if: github.event_name != 'workflow_dispatch'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: ${{ github.event_name == 'push' && '0' || '1' }}
+
+      # `every`: a file counts for a filter only if it matches all of
+      # its patterns. under the default `some`, a `!…/*.md` negation
+      # matches every other file in the repo and marks every package
+      # changed. for the same reason a filter cannot also list
+      # `packages/core/**`: no file matches both folders. `workflow`
+      # and `lockfile` are not packages, and every package imports
+      # core; the split step below expands all three.
+      - name: 🔍  Filter changed packages
+        if: github.event_name != 'workflow_dispatch'
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: filter
+        with:
+          predicate-quantifier: every
+          filters: |
+            core:
+              - 'packages/core/**'
+              - '!packages/core/**/*.md'
+            redirect:
+              - 'packages/redirect/**'
+              - '!packages/redirect/**/*.md'
+            admin:
+              - 'packages/admin/**'
+              - '!packages/admin/**/*.md'
+            cli:
+              - 'packages/cli/**'
+              - '!packages/cli/**/*.md'
+            lockfile:
+              - 'package-lock.json'
+            workflow:
+              - '.github/workflows/test-packages.yml'
+
+      # a workflow, lockfile or core change re-tests every package.
+      # keep only names that are packages.
+      - name: 🧮  Expand changed packages
+        id: split
+        env:
+          EVENT: ${{ github.event_name }}
+          CHANGES: ${{ steps.filter.outputs.changes }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = workflow_dispatch ]; then changes='["workflow"]'; else changes="${CHANGES:-[]}"; fi
+          packages=$(jq -c --argjson all "$ALL_PACKAGES" '
+            (if (index("workflow") or index("lockfile") or index("core")) then $all else . end)
+            | unique | map(select(. as $p | $all | index($p)))' <<<"$changes")
+          echo "packages=$packages" >> "$GITHUB_OUTPUT"
+          echo "packages: $packages"
+
+  ######################################################################
+  # one leg per changed package
+  ######################################################################
+  test:
+    name: Test ${{ matrix.package }}
+    needs: detect-changes
+    if: needs.detect-changes.outputs.packages != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJSON(needs.detect-changes.outputs.packages) }}
+    steps:
+      - name: Checkout repo codebase
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: 🔧  Setup Node v${{ env.NODE_VERSION }}
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: ⬇️  Install workspace dependencies
+        run: npm ci
+
+      - name: 🧪  Type-check (when the package has a typecheck script)
+        env:
+          PACKAGE: ${{ matrix.package }}
+        run: npm run typecheck -w "packages/$PACKAGE" --if-present
+
+      - name: 🧪  Run tests with coverage
+        env:
+          PACKAGE: ${{ matrix.package }}
+        run: npm run test:coverage -w "packages/$PACKAGE"
+
+      # skipped when the tests died before writing a report, so a crash
+      # fails once, not twice
+      - name: 📃  Generate coverage report
+        if: always() && hashFiles(format('packages/{0}/.build/coverage/cobertura-coverage.xml', matrix.package)) != ''
+        uses: irongut/CodeCoverageSummary@51cc3a756ddcd398d447c044c02cb6aa83fdae95 # v1.3.0
+        with:
+          filename: packages/${{ matrix.package }}/.build/coverage/cobertura-coverage.xml
+          format: markdown
+          indicators: true
+          output: file
+          thresholds: '80 90'
+
+      - name: 📃  Publish coverage results
+        if: always() && hashFiles('code-coverage-results.md') != ''
+        env:
+          PACKAGE: ${{ matrix.package }}
+        run: |
+          echo "## Coverage — $PACKAGE" >> "$GITHUB_STEP_SUMMARY"
+          cat code-coverage-results.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 📦  Upload coverage report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: coverage-${{ matrix.package }}
+          path: packages/${{ matrix.package }}/.build/coverage/
+          if-no-files-found: ignore
+
+  ######################################################################
+  # one stable check name for the ruleset: matrix leg names change with
+  # what changed, so they cannot be required. skipped legs pass.
+  ######################################################################
+  package-tests:
+    name: package-tests
+    needs: [detect-changes, test]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: ✅  Roll up package test results
+        env:
+          DETECT: ${{ needs.detect-changes.result }}
+          TEST: ${{ needs.test.result }}
+        run: |
+          echo "detect-changes=$DETECT test=$TEST"
+          for r in "$DETECT" "$TEST"; do
+            case "$r" in failure|cancelled) exit 1 ;; esac
+          done

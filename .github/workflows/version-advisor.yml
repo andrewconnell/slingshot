@@ -1,0 +1,87 @@
+name: Version advisor
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  NODE_VERSION: 22.x
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited]
+
+permissions:
+  contents: read
+
+jobs:
+  advise:
+    name: Preview version impact
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    steps:
+      - name: Checkout repo codebase
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          clean: true
+          submodules: false
+
+      # installs node_modules as well as Node, so the scripts can
+      # import their dependencies
+      - name: 🔧  Setup build environment
+        uses: ./.github/actions/setup-build-env
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: 🚨  Assert configured unit paths still exist
+        run: node scripts/which-units.mts --check-paths
+
+      - name: 🔖  Compute version impact
+        id: advise
+        env:
+          # PR title and refs go through env, never direct ${{ }} interpolation
+          # into the script body — a crafted title would otherwise execute as
+          # shell. This is the standard Actions script-injection vector.
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set +e
+          node scripts/which-units.mts \
+            --base "origin/$BASE_REF" \
+            --head "$HEAD_SHA" \
+            --title "$PR_TITLE" \
+            > advisor.md
+          echo "exit=$?" >> "$GITHUB_OUTPUT"
+          cat advisor.md
+
+      - name: 💬  Post or update the sticky comment
+        uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88 # v3.0.5
+        continue-on-error: true
+        with:
+          header: version-advisor
+          path: advisor.md
+
+      - name: ⛔  Fail when a versionable change has a non-conventional title
+        if: steps.advise.outputs.exit != '0'
+        run: |
+          echo "::error::PR changes versionable paths but the title is not a Conventional Commit."
+          exit 1
+
+  # Never runs. gh actions-lock cannot follow a `./` action, so this
+  # job lists the remote actions this workflow's composite actions
+  # call, which puts them in actions.lock (ADR 0008).
+  # scripts/actions-lock-local-deps.test.mts keeps the refs in step.
+  lock-local-deps:
+    name: Lock composite action dependencies
+    if: false
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
