@@ -51,7 +51,7 @@ those sources are fuzzier. Prefer the headings.
    `gh pr view <num> --repo <repo> --json title,body,url,commits,state,mergeable,headRefName,closingIssuesReferences,files`.
    Abort with a clear message if the PR is not `OPEN` or not `MERGEABLE`.
 
-2. **Compose the squash title** — exactly:
+1. **Compose the squash title** — exactly:
 
    ```
    <PR title> (PR #<num>)
@@ -60,7 +60,7 @@ those sources are fuzzier. Prefer the headings.
    e.g. `feat: add link expiry (PR #204)`. Do **not** invent or
    reword the PR title itself.
 
-3. **Check the version impact** — but only when `<repo>` is `<this-repo>`. `scripts/which-units.mts` reads *this*
+1. **Check the version impact** — but only when `<repo>` is `<this-repo>`. `scripts/which-units.mts` reads *this*
    repo's release config and has no notion of another repo's units — for any
    other repo, skip this step entirely and report "version impact: n/a —
    different repo" in the confirmation instead.
@@ -103,14 +103,14 @@ those sources are fuzzier. Prefer the headings.
    unavailable" in the confirmation and proceed — the advisor's own failure
    must never block a merge.
 
-4. **Gather the related refs** for the footer, de-duplicated:
+1. **Gather the related refs** for the footer, de-duplicated:
    - The PR's **own number**.
    - Every `related|closes|fixes #NNN` (or `owner/repo#NNN`) trailer found in
      the PR body **and** in the squashed commit messages (`.commits[].messageBody`).
    - Any linked tracking issue / sub-issue you can identify from that context.
    - Any **extra refs** the user passed in `$ARGUMENTS`.
 
-5. **Resolve each ref's state and decide its trailer.** For every ref gathered
+1. **Resolve each ref's state and decide its trailer.** For every ref gathered
    in step 4, look it up in its owning repo:
 
    ```bash
@@ -138,7 +138,7 @@ those sources are fuzzier. Prefer the headings.
    auto-close across repositories**, so `closes owner/repo#N` is inert on
    merge. Each one is a guaranteed entry in the post-merge re-check (step 12).
 
-6. **Apply cross-repo autolink formatting** — this is the important part:
+1. **Apply cross-repo autolink formatting** — this is the important part:
    - A ref whose home repo **is** `<repo>` (the merge target) → bare `#NNN`.
    - A ref whose home repo is a **different** repo → fully-qualified
      `owner/repo#NNN` so GitHub renders it as a cross-repo autolink (a bare
@@ -149,18 +149,18 @@ those sources are fuzzier. Prefer the headings.
      `<this-repo>` issue 169 → the footer needs `related <this-repo>#169`,
      not `related #169`.
 
-7. **Build the body**: a concise 1–3 line summary of what the PR does (drawn
+1. **Build the body**: a concise 1–3 line summary of what the PR does (drawn
    from its body/intent — do not paste the whole description), then a blank
    line, then one `related <ref>` trailer per line.
 
-8. **Harvest the manual actions.** Collect every step the operator must
+1. **Harvest the manual actions.** Collect every step the operator must
    perform by hand, deduplicating across sources. Search these four sourced
    channels, in precedence order — an item found in an earlier channel wins:
 
    1. **PR body headings** — `## Before merge` / `## After merge` and close
       variants (`### After the merge`, `## Post-merge`, `## Pre-merge`).
       Capture both prose bullets and `- [ ]` task items; skip `- [x]`.
-   2. **Linked plan/spec** — any `docs/superpowers/{plans,specs}/….md` path
+   1. **Linked plan/spec** — any `docs/superpowers/{plans,specs}/….md` path
       referenced in the PR body, plus the sibling path implied by it: a
       linked spec `…/specs/issue-NNN-…-design.md` implies the plan
       `…/plans/issue-NNN-….md`, and vice versa. Also try the paths matching
@@ -180,8 +180,8 @@ those sources are fuzzier. Prefer the headings.
       Pull its `Manual steps at hand-off`, `operator checklist`, and
       `🚨 MERGE BLOCKER` blocks. **Report any path you could not read** —
       a silently-dropped source is indistinguishable from a clean harvest.
-   3. **Squashed commit bodies** — `.commits[].messageBody` from step 1.
-   4. **Linked issue bodies** — the issues already resolved in step 5.
+   1. **Squashed commit bodies** — `.commits[].messageBody` from step 1.
+   1. **Linked issue bodies** — the issues already resolved in step 5.
 
    Then run **one bounded inference pass** over the diff:
 
@@ -225,7 +225,7 @@ those sources are fuzzier. Prefer the headings.
    **An item with no checkable form is `–`, never `✗`** — absence of a check
    is not evidence of failure.
 
-9. **Confirm before merging.** Render **one** block and take **one**
+1. **Confirm before merging.** Render **one** block and take **one**
    approval. Merging is irreversible and outward-facing — wait for explicit
    approval, and re-render then re-confirm if the user changes any ref,
    wording, or disposition.
@@ -272,7 +272,7 @@ those sources are fuzzier. Prefer the headings.
    "merge anyway" before proceeding. A `–` blocker needs no acknowledgment;
    the command has no evidence either way.
 
-10. **Remove the plan, then merge.**
+1. **Remove the plan, then merge.**
 
     Superpowers plans never reach `main` (`.claude/rules/SUPERPOWERS.md`). Skip this removal when `<repo>` is not `<this-repo>`, or when no path in step 1's `files` matches `docs/superpowers/plans/*.md`; report the skip. Step 8 has already read the plans from the head ref, so removing them now loses nothing — they stay recoverable from the PR's commits.
 
@@ -306,7 +306,7 @@ those sources are fuzzier. Prefer the headings.
     gh pr view <num> --repo <repo> --json mergeCommit -q .mergeCommit.oid
     ```
 
-11. **Clean up the local branch and worktree.** Skip this entire step unless
+1. **Clean up the local branch and worktree.** Skip this entire step unless
     `<repo>` is `<this-repo>` **and** the local clone has
     the branch — a different repo's branch does not exist here. Report each
     skip; never swallow one silently.
@@ -342,7 +342,7 @@ those sources are fuzzier. Prefer the headings.
     `git branch -d` refuses to delete unmerged work. If it refuses, report
     the refusal and move on — **never** reach for `-D`.
 
-12. **Re-check the referenced issues.** Re-resolve each ref from step 5:
+1. **Re-check the referenced issues.** Re-resolve each ref from step 5:
 
     ```bash
     gh issue view <number> --repo <owning-repo> --json number,state,title
@@ -364,12 +364,12 @@ those sources are fuzzier. Prefer the headings.
     Comment first, then close — the comment is the audit trail, and a close
     without one is a dead end for whoever reads the issue later.
 
-13. **Report** the resulting squash-commit SHA and confirm the merge.
+1. **Report** the resulting squash-commit SHA and confirm the merge.
     Summarize what cleanup actually happened, including anything skipped and why
     ("worktree left intact — uncommitted changes"). Note if a companion PR in
     another repo is now unblocked (e.g. a "merge only after …" gate).
 
-14. **Print the after-merge checklist.** Print the `⚙️ after-merge` bucket
+1. **Print the after-merge checklist.** Print the `⚙️ after-merge` bucket
     from step 8 **last**, so it is the final thing on screen and does not
     scroll away behind the merge output:
 

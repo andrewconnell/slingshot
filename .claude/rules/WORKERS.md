@@ -18,7 +18,7 @@ In a cron expression, write weekdays by name (`SUN`, `MON`), never by number. Cl
 
 ## No persisted invocation logs on the admin Worker
 
-Never enable persisted invocation logs (`[observability.logs] invocation_logs` or equivalent) on the admin Worker. Its requests carry OAuth authorization codes and tokens in query strings, and persisted invocation logs would store them. Keep logging in code explicit and free of request URLs, query strings, and headers.
+The admin Worker's requests carry OAuth authorization codes and tokens in query strings, so it must not persist invocation logs (Workers Logs `invocation_logs` stays `false`; application logs and OpenTelemetry export are fine). Persisted invocation logs would store those URLs. Keep logging in code explicit and free of request URLs, query strings, and headers.
 
 ## Coverage
 
