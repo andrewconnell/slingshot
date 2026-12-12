@@ -185,6 +185,41 @@ describe('inventory', () => {
     expect(deps.stdout).toContain('1 domains could not be parsed.');
   });
 
+  it('lists a link whose date was refused and exits 1', async () => {
+    const { deps } = setup({
+      domains: [domainA],
+      links: {
+        101: [shortioLink({ idString: 'lnk_d', path: 'd', expiresAt: 'soon' })],
+      },
+    });
+    expect(await inventory([], deps)).toBe(1);
+    expect(deps.stdout[1]).toBe('  d  lnk_d  unparsable-date');
+  });
+
+  it('records unparsed domains in inventory.json', async () => {
+    const { deps } = setup({
+      domains: [domainA, { id: -4, hostname: 'bad.example' }, { junk: 1 }],
+      links: { 101: [shortioLink()] },
+    });
+    expect(await inventory([], deps)).toBe(1);
+    const report = readArchive(deps, 'inventory.json') as {
+      unparsedDomains: unknown;
+    };
+    expect(report.unparsedDomains).toEqual([
+      { shortioId: -4, hostname: 'bad.example' },
+      { shortioId: null, hostname: null },
+    ]);
+  });
+
+  it('does not claim a domain is absent when some failed to parse', async () => {
+    const { deps } = setup({
+      domains: [domainA, { id: -4, hostname: 'bad.example' }],
+    });
+    await expect(inventory(['--domain', 'bad.example'], deps)).rejects.toThrow(
+      'bad.example may be one of the 1 domains that could not be parsed.',
+    );
+  });
+
   it('refuses an unknown --domain before reading any links', async () => {
     const { deps, calls } = setup();
     await expect(inventory(['--domain', 'nope.test'], deps)).rejects.toThrow(

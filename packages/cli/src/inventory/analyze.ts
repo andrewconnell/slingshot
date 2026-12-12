@@ -60,7 +60,7 @@ export function analyzeSlug(slug: string): {
   try {
     routesAs = describeRoute(new URL(`https://h/${slug}`).pathname, slug);
   } catch {
-    /* v8 ignore next 2 -- no string after "https://h/" makes new URL throw */
+    /* v8 ignore next -- @preserve no string after "https://h/" makes new URL throw */
     routesAs = 'invalid';
   }
   if (routesAs !== null) findings.push('misrouted');
@@ -86,6 +86,8 @@ export interface InventoryFinding {
 export interface InventoryReport {
   version: 1;
   generatedAt: string;
+  /** Domains short.io listed that the parser refused. */
+  unparsedDomains: { shortioId: number | null; hostname: string | null }[];
   domains: {
     hostname: string;
     shortioId: number;
@@ -130,6 +132,7 @@ function findingFor(
 export function buildInventory(
   input: InventoryInput[],
   now: Date,
+  unparsedDomains: InventoryReport['unparsedDomains'] = [],
 ): InventoryReport {
   const domains = input.map(({ domain, links, unparsed, targeting }) => ({
     hostname: domain.hostname,
@@ -145,6 +148,7 @@ export function buildInventory(
   return {
     version: 1,
     generatedAt: now.toISOString(),
+    unparsedDomains,
     domains,
     totals: {
       domains: domains.length,

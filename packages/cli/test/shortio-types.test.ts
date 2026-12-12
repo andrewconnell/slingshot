@@ -2,6 +2,21 @@ import { describe, expect, it } from 'vitest';
 import { parseShortioDomain, parseShortioLink } from '../src/shortio/types.ts';
 import { shortioDomain, shortioLink } from './fixtures/shortio.ts';
 
+describe('unparsable-date', () => {
+  it.each([
+    [{ expiresAt: '2027-01-01T00:00:00' }, ['unparsable-date']],
+    [{ expiresAt: '2027-01-01T00:00:00z' }, ['unparsable-date']],
+    [{ createdAt: 'last week' }, ['unparsable-date']],
+    [{ createdAt: Number.NaN }, ['unparsable-date']],
+    [{ expiresAt: 5, createdAt: 'x' }, ['unparsable-date']],
+    [{ expiresAt: '2027-01-01T00:00:00Z' }, []],
+    [{ expiresAt: null }, []],
+    [{ expiresAt: undefined, createdAt: null }, []],
+  ])('features from %j are %j', (over, features) => {
+    expect(parseShortioLink(shortioLink(over))?.features).toEqual(features);
+  });
+});
+
 describe('parseShortioLink', () => {
   it('reads a plain link', () => {
     expect(parseShortioLink(shortioLink())).toEqual({

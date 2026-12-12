@@ -16,7 +16,8 @@ export type LinkFeature =
   | 'tracking-integration'
   | 'archived'
   | 'destination-not-http'
-  | 'expired-url-without-expiry';
+  | 'expired-url-without-expiry'
+  | 'unparsable-date';
 
 export type DomainFeature =
   | 'case-insensitive'
@@ -154,6 +155,7 @@ function linkFeatures(
   originalURL: string,
   expiresAt: string | null,
   expiredURL: string | null,
+  unparsableDate: boolean,
 ): LinkFeature[] {
   const present = (key: string): boolean => x[key] != null;
   const checks: [LinkFeature, boolean][] = [
@@ -182,6 +184,7 @@ function linkFeatures(
     ['archived', x.archived === true],
     ['destination-not-http', destinationIsNotHttp(originalURL)],
     ['expired-url-without-expiry', expiredURL !== null && expiresAt === null],
+    ['unparsable-date', unparsableDate],
   ];
   return checks.filter(([, on]) => on).map(([feature]) => feature);
 }
@@ -198,6 +201,11 @@ export function parseShortioLink(x: unknown): ShortioLink | null {
     if (nonEmpty(value)) utm[name] = value;
   }
   const expiresAt = isoOrNull(x.expiresAt);
+  const createdAt = isoOrNull(x.createdAt);
+  // a date that is present but refused must not pass as an absent one
+  const unparsableDate =
+    (x.expiresAt != null && expiresAt === null) ||
+    (x.createdAt != null && createdAt === null);
   const expiredURL = nonEmpty(x.expiredURL) ? x.expiredURL : null;
   return {
     idString: x.idString,
@@ -211,7 +219,13 @@ export function parseShortioLink(x: unknown): ShortioLink | null {
     redirectType: redirectTypeOf(x.redirectType),
     expiresAt,
     expiredURL,
-    createdAt: isoOrNull(x.createdAt),
-    features: linkFeatures(x, x.originalURL, expiresAt, expiredURL),
+    createdAt,
+    features: linkFeatures(
+      x,
+      x.originalURL,
+      expiresAt,
+      expiredURL,
+      unparsableDate,
+    ),
   };
 }

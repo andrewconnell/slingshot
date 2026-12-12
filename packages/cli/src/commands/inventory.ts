@@ -7,8 +7,10 @@ import {
   UsageError,
 } from '../config.ts';
 import type { Deps } from '../deps.ts';
+import { isObj } from '../json.ts';
 import { buildInventory, type InventoryInput } from '../inventory/analyze.ts';
 import { shortioFromEnv } from '../shortio/client.ts';
+import { parseShortioDomain } from '../shortio/types.ts';
 
 /**
  * Read-only: archives short.io's own answers, then reports every slug
@@ -27,7 +29,11 @@ export async function inventory(args: string[], deps: Deps): Promise<number> {
   await archive.writeJson(['shortio-domains.json'], listed.raw);
   for (const host of wanted) {
     if (!listed.domains.some((d) => d.hostname === host)) {
-      throw new UsageError(`short.io has no domain ${host}.`);
+      throw new UsageError(
+        listed.unparsed > 0
+          ? `${host} may be one of the ${listed.unparsed} domains that could not be parsed.`
+          : `short.io has no domain ${host}.`,
+      );
     }
   }
   const chosen =
@@ -51,7 +57,14 @@ export async function inventory(args: string[], deps: Deps): Promise<number> {
     input.push({ domain, links, unparsed, targeting });
   }
 
-  const report = buildInventory(input, deps.now());
+  const unparsedDomains = listed.raw
+    .filter((item) => parseShortioDomain(item) === null)
+    .map((item) => ({
+      shortioId: isObj(item) && typeof item.id === 'number' ? item.id : null,
+      hostname:
+        isObj(item) && typeof item.hostname === 'string' ? item.hostname : null,
+    }));
+  const report = buildInventory(input, deps.now(), unparsedDomains);
   const file = await archive.writeJson(['inventory.json'], report);
 
   let problems = listed.unparsed > 0;

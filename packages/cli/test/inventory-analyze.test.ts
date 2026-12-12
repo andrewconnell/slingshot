@@ -81,6 +81,7 @@ describe('buildInventory', () => {
       new Date('2026-12-12T00:00:00.000Z'),
     );
     expect(report.version).toBe(1);
+    expect(report.unparsedDomains).toEqual([]);
     expect(report.generatedAt).toBe('2026-12-12T00:00:00.000Z');
     const [d] = report.domains;
     expect(d?.domainFeatures).toEqual(['case-insensitive']);

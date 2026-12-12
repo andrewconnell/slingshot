@@ -88,6 +88,43 @@ describe('ShortioClient', () => {
     expect(calls).toHaveLength(2);
   });
 
+  const domainPage = (from: number) =>
+    Array.from({ length: 300 }, (_, i) =>
+      shortioDomain({ id: from + i, hostname: `d${from + i}.example.com` }),
+    );
+
+  it('listDomains stops on an A, B, A cycle of pages', async () => {
+    const route = (offset: number, page: unknown[]) =>
+      [`GET ${SHORTIO_API_ORIGIN}/api/domains?limit=300&offset=${offset}`, jsonReply(200, page)] as const;
+    const { fetch, calls } = fakeFetch(
+      Object.fromEntries([
+        route(0, domainPage(1)),
+        route(300, domainPage(301)),
+        route(600, domainPage(1)),
+      ]),
+    );
+    expect(await failure(client(fetch).api.listDomains())).toMatchObject({
+      message: 'short.io repeated a page of domains.',
+    });
+    expect(calls).toHaveLength(3);
+  });
+
+  it('listDomains stops when a short last page repeats one id', async () => {
+    const { fetch } = fakeFetch({
+      [`GET ${SHORTIO_API_ORIGIN}/api/domains?limit=300&offset=0`]: jsonReply(
+        200,
+        domainPage(1),
+      ),
+      [`GET ${SHORTIO_API_ORIGIN}/api/domains?limit=300&offset=300`]: jsonReply(
+        200,
+        [shortioDomain({ id: 300 })],
+      ),
+    });
+    expect(await failure(client(fetch).api.listDomains())).toMatchObject({
+      message: 'short.io repeated a page of domains.',
+    });
+  });
+
   it('listDomains refuses a full page without any ids', async () => {
     const { fetch } = fakeFetch({
       [`GET ${SHORTIO_API_ORIGIN}/api/domains?limit=300&offset=0`]: jsonReply(
@@ -140,10 +177,9 @@ describe('ShortioClient', () => {
       ),
     });
     const error = await failure(client(fetch).api.listLinks(7));
-    expect(error).toBeInstanceOf(HttpError);
+    expect(error).not.toBeInstanceOf(HttpError);
     expect(error).toMatchObject({
-      status: 200,
-      message: 'api.short.io sent a link page without nextPageToken',
+      message: 'short.io sent a link page without nextPageToken.',
     });
   });
 
