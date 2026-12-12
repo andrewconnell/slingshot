@@ -52,8 +52,8 @@ export function buildProvider(origin: string): OAuthProvider<Env> {
     authorizeEndpoint: '/authorize',
     tokenEndpoint: '/oauth/token',
     clientRegistrationEndpoint: '/oauth/register',
-    scopesSupported: GRANTED_SCOPES,
-    requiredScopes: GRANTED_SCOPES,
+    scopesSupported: [...GRANTED_SCOPES],
+    requiredScopes: [...GRANTED_SCOPES],
     resourceMetadata: { resource: origin, resource_name: 'Slingshot admin API and MCP server' },
     clientIdMetadataDocumentEnabled: true,
     // Called for bearer tokens that are not the provider's own. A

@@ -93,7 +93,7 @@ async function answerConsent(c: Context<WebEnv>): Promise<Response> {
   if (!isProvider(provider)) {
     return htmlPage('Sign-in failed', '<p>Choose GitHub or Microsoft.</p>', 400);
   }
-  const approved = await api.approveConsent(c.req.raw, handle, { scope: GRANTED_SCOPES });
+  const approved = await api.approveConsent(c.req.raw, handle, { scope: [...GRANTED_SCOPES] });
   const { verifier, challenge } = await pkcePair();
   const nonce = randomToken();
   const data: UpstreamData = { provider, verifier, nonce };
@@ -221,7 +221,7 @@ async function finishSignIn(c: Context<WebEnv>, provider: Provider): Promise<Res
     request: original,
     userId: identityId,
     metadata: {},
-    scope: GRANTED_SCOPES,
+    scope: [...GRANTED_SCOPES],
     props,
   });
   return redirect(redirectTo, headers);

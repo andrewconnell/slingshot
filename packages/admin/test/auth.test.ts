@@ -5,11 +5,19 @@ import type { OAuthHelpers } from '@cloudflare/workers-oauth-provider';
 import { DEFAULT_ACCOUNT_ID, ensureIdentity } from '../src/auth/identity';
 import { oauthApi } from '../src/auth/oauth-api';
 import { parseAuthProps, type AuthProps } from '../src/auth/props';
+import { GRANTED_SCOPES } from '../src/auth/scopes';
 import { apiError, unauthorized } from '../src/http';
 
 const NOW = new Date('2026-12-12T00:00:00.000Z');
 const WWW_AUTHENTICATE =
   'Bearer error="invalid_token", resource_metadata="https://example.test/.well-known/oauth-protected-resource"';
+
+describe('GRANTED_SCOPES', () => {
+  it('is the frozen scope list', () => {
+    expect(GRANTED_SCOPES).toEqual(['admin']);
+    expect(Object.isFrozen(GRANTED_SCOPES)).toBe(true);
+  });
+});
 
 describe('apiError', () => {
   it('builds the JSON envelope', async () => {
