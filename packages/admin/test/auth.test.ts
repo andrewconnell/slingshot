@@ -52,6 +52,18 @@ describe('parseAuthProps', () => {
     expect(parseAuthProps(apiToken)).toEqual(apiToken);
   });
 
+  it('drops extra keys', () => {
+    const parsed = parseAuthProps({ ...oauth, extra: 'x' });
+    expect(parsed).toEqual(oauth);
+    expect(parsed).not.toHaveProperty('extra');
+  });
+
+  function without(record: Record<string, unknown>, key: string): Record<string, unknown> {
+    const copy = { ...record };
+    delete copy[key];
+    return copy;
+  }
+
   it.each([
     ['null', null],
     ['a string', 'x'],
@@ -62,6 +74,11 @@ describe('parseAuthProps', () => {
     ['an empty accountId', { ...apiToken, accountId: '' }],
     ['a missing tokenId', { ...apiToken, tokenId: undefined }],
     ['an empty identityId', { ...oauth, identityId: '' }],
+    ['an absent identityKey', without(oauth, 'identityKey')],
+    ['an absent tokenId', without(apiToken, 'tokenId')],
+    ['an absent v', without(apiToken, 'v')],
+    ['an absent via', without(oauth, 'via')],
+    ['inherited keys', Object.create(oauth)],
   ])('rejects %s', (_label, value) => {
     expect(parseAuthProps(value)).toBeNull();
   });
@@ -199,7 +216,12 @@ describe('guardApi', () => {
 
   it('answers 401 without props', async () => {
     const t = setup(undefined);
-    expect((await t.run()).status).toBe(401);
+    const response = await t.run();
+    expect(response.status).toBe(401);
+    expect(response.headers.get('WWW-Authenticate')).toBe(WWW_AUTHENTICATE);
+    expect(await response.json()).toEqual({
+      error: { code: 'invalid_token', message: 'Sign in again or use a valid API token.' },
+    });
     expect(t.calls()).toBe(0);
   });
 

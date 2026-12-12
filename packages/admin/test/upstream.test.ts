@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { UpstreamError } from "../src/upstream/errors";
 import { githubAuthorizeUrl, githubIdentity } from "../src/upstream/github";
 import {
@@ -237,10 +237,12 @@ describe("microsoft", () => {
     return mock;
   }
 
-  it("gives the fetches a timeout signal", async () => {
-    const { calls } = await setup(good());
+  it("gives each fetch a 10 s timeout", async () => {
+    await setup(good());
+    const timeout = vi.spyOn(AbortSignal, "timeout");
     await microsoftIdentity(base);
-    expect(calls[0].signal).toBeInstanceOf(AbortSignal);
+    expect(timeout).toHaveBeenCalledTimes(2);
+    expect(timeout.mock.calls).toEqual([[10_000], [10_000]]);
   });
 
   it("accepts a personal-account token", async () => {
