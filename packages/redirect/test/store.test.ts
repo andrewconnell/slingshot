@@ -100,6 +100,26 @@ describe('getLink', () => {
     expect(await link(testEnv().env, host, 'ab')).toBeNull();
   });
 
+  it('never folds case when a not-found is cached for another case', async () => {
+    const host = freshHost();
+    await seedDomain({ hostname: host });
+    const { env: e } = testEnv();
+    expect(await link(e, host, 'ab')).toBeNull();
+    await seedLink({ hostname: host, slug: 'Ab', destination: DEST });
+    expect((await link(e, host, 'Ab'))?.destination).toBe(DEST);
+  });
+
+  it('puts the not-found entry with a 120 second max-age', async () => {
+    const host = freshHost();
+    await seedDomain({ hostname: host });
+    const put = vi.spyOn(caches.default, 'put');
+    expect(await link(testEnv().env, host, 'nope')).toBeNull();
+    expect(put).toHaveBeenCalledTimes(1);
+    const [key, response] = put.mock.calls[0] as [string, Response];
+    expect(key).toBe(`https://${host}/.slingshot/not-found/link/nope`);
+    expect(response.headers.get('cache-control')).toBe('max-age=120');
+  });
+
   it('caches an unknown slug as not found', async () => {
     const host = freshHost();
     await seedDomain({ hostname: host });

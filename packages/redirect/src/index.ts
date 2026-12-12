@@ -4,7 +4,16 @@ import {
   isHostname,
   parsePath,
 } from '@andrewconnell/slingshot-core';
-import { json, methodNotAllowed, notFound } from './responses';
+import { normalizeHostname } from '@andrewconnell/slingshot-core';
+import { mergeQuery, resolveLink } from './resolve';
+import {
+  json,
+  methodNotAllowed,
+  notFound,
+  redirect,
+  serviceUnavailable,
+} from './responses';
+import { getDomain, getLink, LookupError } from './store';
 
 function wellKnown(url: URL, env: Env): Response {
   const parsed = parsePath(url.pathname);
@@ -21,19 +30,108 @@ function wellKnown(url: URL, env: Env): Response {
   return notFound();
 }
 
+/** What a request resolved to; Task 6 turns it into an event. */
+interface Served {
+  response: Response;
+  /** The matched link, also for a scheduled or expired one. */
+  linkId?: string;
+  outcome: 'redirect' | 'expired' | 'not-found';
+}
+
+// The domain's fallback: a redirect to its URL, or a plain 404.
+async function fallback(
+  env: Env,
+  ctx: ExecutionContext,
+  host: string,
+  linkId?: string,
+): Promise<Served> {
+  const domain = await getDomain(env, ctx, host);
+  const response =
+    domain?.fallback.kind === 'redirect'
+      ? redirect(domain.fallback.url, 302)
+      : notFound();
+  return { response, linkId, outcome: 'not-found' };
+}
+
+async function root(
+  env: Env,
+  ctx: ExecutionContext,
+  host: string,
+): Promise<Response> {
+  const domain = await getDomain(env, ctx, host);
+  if (domain?.rootDestination) return redirect(domain.rootDestination, 302);
+  return (await fallback(env, ctx, host)).response;
+}
+
+async function link(
+  env: Env,
+  ctx: ExecutionContext,
+  host: string,
+  slug: string,
+  search: string,
+): Promise<Served> {
+  const record = await getLink(env, ctx, host, slug);
+  if (!record) return fallback(env, ctx, host);
+  const resolution = resolveLink(record, Date.now());
+  if (resolution.kind === 'expired') {
+    return {
+      response: redirect(resolution.url, 302),
+      linkId: record.id,
+      outcome: 'expired',
+    };
+  }
+  if (resolution.kind === 'unavailable') {
+    return fallback(env, ctx, host, record.id);
+  }
+  return {
+    response: redirect(
+      mergeQuery(record.destination, record.utm, search),
+      record.status,
+    ),
+    linkId: record.id,
+    outcome: 'redirect',
+  };
+}
+
+async function route(
+  request: Request,
+  env: Env,
+  ctx: ExecutionContext,
+): Promise<Response> {
+  const url = new URL(request.url);
+  if (
+    url.pathname === '/.well-known' ||
+    url.pathname.startsWith('/.well-known/')
+  ) {
+    return wellKnown(url, env);
+  }
+  const host = normalizeHostname(url.hostname);
+  const parsed = parsePath(url.pathname);
+  switch (parsed.kind) {
+    case 'root':
+      return root(env, ctx, host);
+    case 'link':
+      return (await link(env, ctx, host, parsed.slug, url.search)).response;
+    case 'invalid':
+      return (await fallback(env, ctx, host)).response;
+    default:
+      // Placeholder until the preview and QR routes land.
+      return new Response('Not Implemented', { status: 501 });
+  }
+}
+
 export default {
-  fetch(request, env, _ctx): Response {
+  async fetch(request, env, ctx): Promise<Response> {
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       return methodNotAllowed();
     }
-    const url = new URL(request.url);
-    if (
-      url.pathname === '/.well-known' ||
-      url.pathname.startsWith('/.well-known/')
-    ) {
-      return wellKnown(url, env);
+    try {
+      return await route(request, env, ctx);
+    } catch (error) {
+      if (!(error instanceof LookupError)) throw error;
+      // fixed message: no slug, hostname or client detail
+      console.error('slingshot: lookup failed');
+      return serviceUnavailable();
     }
-    // Placeholder until the Worker's routes land.
-    return new Response('Not Implemented', { status: 501 });
   },
 } satisfies ExportedHandler<Env>;

@@ -1,3 +1,5 @@
+import type { RedirectStatus } from '@andrewconnell/slingshot-core';
+
 const NOT_FOUND_HTML =
   '<!doctype html><html lang="en"><head><meta charset="utf-8">' +
   '<title>Not found</title></head><body><h1>Not found</h1></body></html>';
@@ -31,4 +33,22 @@ export function json(body: unknown, headers?: HeadersInit): Response {
     res.headers.set(name, value);
   }
   return res;
+}
+
+export function redirect(location: string, status: RedirectStatus): Response {
+  return new Response(null, {
+    status,
+    headers: { location, 'cache-control': 'no-store' },
+  });
+}
+
+export function serviceUnavailable(): Response {
+  return new Response('Service Unavailable', {
+    status: 503,
+    headers: {
+      'content-type': 'text/plain; charset=utf-8',
+      'retry-after': '30',
+      'cache-control': 'no-store',
+    },
+  });
 }
