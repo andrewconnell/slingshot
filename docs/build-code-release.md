@@ -110,6 +110,7 @@ The redirect deploy never applies D1 migrations: `deploy-slingshot-admin.yml` ow
 | `CLOUDFLARE_KV_LINKS_NAMESPACE_ID` | secret | The id of the `LINKS` KV namespace, filled into `wrangler.toml` at deploy time. |
 | `CLOUDFLARE_KV_OAUTH_NAMESPACE_ID` | secret | The id of the OAuth KV namespace (binding `OAUTH_KV`), filled into the admin `wrangler.toml` at deploy time. |
 | `CLOUDFLARE_WORKER_ADMIN_HOSTNAME` | secret | The admin Worker's hostname, passed to both Workers with `wrangler deploy --var`. |
+| `CLOUDFLARE_WORKER_REDIRECT_VERIFY_HOSTNAME` | secret | Optional. The cutover verify hostname, passed to the redirect Worker with `wrangler deploy --var` only when set. Takes effect at the next redirect deploy. Unset it and redeploy after the last cutover. |
 | `CLOUDFLARE_WORKER_ADMIN_ALLOWED_IDENTITIES` | secret | The identities allowed to sign in to the admin Worker. Reaches the Worker as a Worker secret, not a var. |
 | `OAUTH_GITHUB_CLIENT_ID` | secret | The GitHub OAuth app's client id, passed to the admin Worker with `wrangler deploy --var`. |
 | `OAUTH_GITHUB_CLIENT_SECRET` | secret | The GitHub OAuth app's client secret, delivered as a Worker secret. |

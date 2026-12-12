@@ -9,6 +9,7 @@
     { "name": "CLOUDFLARE_D1_DATABASE_ID", "kind": "secret", "source": "Cloudflare dashboard > Storage & Databases > D1: the id of the slingshot database" },
     { "name": "CLOUDFLARE_KV_LINKS_NAMESPACE_ID", "kind": "secret", "source": "Cloudflare dashboard > Storage & Databases > KV: the id of the links namespace" },
     { "name": "CLOUDFLARE_WORKER_ADMIN_HOSTNAME", "kind": "secret", "source": "the hostname the admin Worker is served on; passed to the admin and redirect Workers" },
+    { "name": "CLOUDFLARE_WORKER_REDIRECT_VERIFY_HOSTNAME", "kind": "secret", "optional": true, "source": "the hostname you attach with slingshot domain attach <host> --verification-host for cutover verification; unset it after the last cutover (issue #5)" },
     { "name": "CLOUDFLARE_KV_OAUTH_NAMESPACE_ID", "kind": "secret", "source": "Cloudflare dashboard > Storage & Databases > KV: the id of the OAuth namespace (binding OAUTH_KV)" },
     { "name": "CLOUDFLARE_WORKER_ADMIN_ALLOWED_IDENTITIES", "kind": "secret", "source": "the identities allowed to sign in to the admin Worker, comma or whitespace separated github:<user id> and microsoft:<tid>/<oid> entries; the admin Worker's refusal page shows a person's own value" },
     { "name": "OAUTH_GITHUB_CLIENT_ID", "kind": "secret", "source": "GitHub > Settings > Developer settings > OAuth Apps > the Slingshot app: the Client ID" },
