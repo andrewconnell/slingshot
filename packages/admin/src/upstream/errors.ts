@@ -1,11 +1,11 @@
-import type { IdentityKey } from '../config';
+import type { IdentityKey } from "../config";
 
 // A sign-in upstream (GitHub or Microsoft) failed. The message is fixed
 // per failure and never carries a code, token or response body.
 export class UpstreamError extends Error {
   constructor(message: string) {
     super(message);
-    this.name = 'UpstreamError';
+    this.name = "UpstreamError";
   }
 }
 
@@ -18,7 +18,10 @@ export async function fetchJson(
 ): Promise<unknown> {
   let response: Response;
   try {
-    response = await fetch(url, init);
+    response = await fetch(url, {
+      ...init,
+      signal: AbortSignal.timeout(10_000),
+    });
   } catch {
     throw new UpstreamError(`${label}: request failed`);
   }
@@ -33,12 +36,12 @@ export async function fetchJson(
 }
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 // Who signed in upstream. `subject` is the provider's own id.
 export interface UpstreamIdentity {
-  provider: 'github' | 'microsoft';
+  provider: "github" | "microsoft";
   subject: string;
   key: IdentityKey;
 }

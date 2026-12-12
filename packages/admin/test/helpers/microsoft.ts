@@ -17,7 +17,7 @@ export async function microsoftKeys(): Promise<{
   const { publicKey, privateKey } = await generateKeyPair('RS256', {
     extractable: true,
   });
-  const jwk = { ...(await exportJWK(publicKey)), kid: 'test-key', alg: 'RS256' };
+  const jwk = { ...(await exportJWK(publicKey)), kid: 'test-key', use: 'sig' };
   return {
     jwks: { keys: [jwk] },
     // expiresIn '' leaves out exp, to test that it is required

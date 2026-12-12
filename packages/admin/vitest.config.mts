@@ -31,7 +31,7 @@ export default defineConfig({
   test: {
     restoreMocks: true,
     include: ['test/**/*.test.ts'],
-    setupFiles: ['./test/apply-migrations.ts'],
+    setupFiles: ['./test/apply-migrations.ts', './test/no-network.ts'],
     coverage: {
       // the default v8 provider does not work in the Workers runtime
       provider: 'istanbul',
