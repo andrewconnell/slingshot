@@ -572,7 +572,7 @@ describe('pickSlug', () => {
       now: new Date(),
       waitUntil: () => {},
     };
-    const err = await pickSlug(ctx, { id: 'd', hostname: 'x.example.net' }, undefined).catch(
+    const err = await pickSlug(ctx, { id: 'd', hostname: 'x.example.net' }, undefined, null).catch(
       (e: unknown) => e,
     );
     expect(err).toBeInstanceOf(ApiFailure);

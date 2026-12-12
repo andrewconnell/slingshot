@@ -65,6 +65,11 @@ export const CreateLinkBody = z
     destination: HttpUrl,
     domain: z.string().max(253).optional(),
     slug: z.string().optional(),
+    template: z.string().max(64).nullable().optional(),
+    variables: z
+      .record(z.string().regex(/^[a-z][a-z0-9_]{0,31}$/), z.string().min(1).max(128))
+      .refine((v) => Object.keys(v).length <= 10, 'at most 10 variables')
+      .optional(),
     title: z.string().min(1).max(500).nullable().optional(),
     status: RedirectStatusSchema.optional(),
     tags: TagList.optional(),

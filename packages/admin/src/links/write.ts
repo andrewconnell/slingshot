@@ -1,10 +1,10 @@
 import {
+  expandSlugPattern,
   isValidSlug,
   normalizeHostname,
   parsePath,
   randomSlug,
 } from '@andrewconnell/slingshot-core';
-import { findAccountDomain } from '../domains/service';
 import { EMPTY_OG, fetchOpenGraph } from '../og/fetch';
 import type { ServiceContext } from '../service/context';
 import { rethrowAs, toD1Time } from '../service/d1-errors';
@@ -12,6 +12,8 @@ import { ApiFailure } from '../service/errors';
 import { servableLinkRecord, syncLinkKv } from '../service/kv-sync';
 import { changeLogStatement } from './change-log';
 import { toLink, type AdminLinkRow } from './read';
+import type { TemplateRow } from '../templates/lookup';
+import { applyTemplate, resolveTarget } from './defaults';
 import type { CreateLinkInput, Link } from './schemas';
 
 // How many random slugs are tried before giving up. With 57^7 slugs a
@@ -49,19 +51,42 @@ export async function slugTaken(
   return row !== null;
 }
 
-// The slug of a new link: the explicit one, never altered (taken →
-// 409), else a random one, redrawn while taken.
+// The slug of a new link: the explicit one, else the template's
+// pattern filled with the variables, each never altered (taken → 409);
+// else a random one, redrawn while taken.
 export async function pickSlug(
   ctx: ServiceContext,
   domain: { id: string; hostname: string },
   explicit: string | undefined,
+  pattern: { template: TemplateRow; variables: Readonly<Record<string, string>> } | null,
 ): Promise<string> {
-  if (explicit !== undefined) {
-    assertValidSlug(explicit);
-    if (await slugTaken(ctx, domain.id, explicit)) {
-      throw slugTakenFailure(explicit, domain.hostname);
+  let fixed = explicit;
+  if (fixed !== undefined) {
+    assertValidSlug(fixed);
+  } else if (pattern?.template.slug_pattern != null) {
+    const { template, variables } = pattern;
+    const expanded = expandSlugPattern(template.slug_pattern!, variables);
+    if (!expanded.ok) {
+      throw new ApiFailure(
+        400,
+        'missing_variable',
+        `Template ${template.name} needs: ${expanded.missing.join(', ')}.`,
+      );
     }
-    return explicit;
+    if (!isValidSlug(expanded.slug)) {
+      throw new ApiFailure(
+        400,
+        'invalid_slug',
+        `Template ${template.name} gives slug '${expanded.slug}', which is not a valid slug.`,
+      );
+    }
+    fixed = expanded.slug;
+  }
+  if (fixed !== undefined) {
+    if (await slugTaken(ctx, domain.id, fixed)) {
+      throw slugTakenFailure(fixed, domain.hostname);
+    }
+    return fixed;
   }
   for (let draw = 0; draw < RANDOM_SLUG_DRAWS; draw++) {
     const slug = randomSlug(RANDOM_SLUG_LENGTH);
@@ -145,14 +170,9 @@ export function tagStatements(
   ]);
 }
 
-export async function createLink(ctx: ServiceContext, input: CreateLinkInput): Promise<Link> {
-  if (input.domain === undefined) {
-    throw new ApiFailure(400, 'domain_required', 'Name a domain or a template.');
-  }
-  const domain = await findAccountDomain(ctx, input.domain);
-  if (domain === null) {
-    throw new ApiFailure(400, 'unknown_domain', 'No such domain in this account.');
-  }
+export async function createLink(ctx: ServiceContext, request: CreateLinkInput): Promise<Link> {
+  const { domain, template } = await resolveTarget(ctx, request);
+  const input = applyTemplate(request, template, ctx.now);
   if (
     (input.shortioId !== undefined || input.createdAt !== undefined) &&
     input.source !== 'shortio-import'
@@ -169,7 +189,12 @@ export async function createLink(ctx: ServiceContext, input: CreateLinkInput): P
     expired_destination: input.expiredDestination ?? null,
   };
   checkSchedule(schedule);
-  const slug = await pickSlug(ctx, domain, input.slug);
+  const slug = await pickSlug(
+    ctx,
+    domain,
+    input.slug,
+    template === null ? null : { template, variables: input.variables ?? {} },
+  );
   checkNoLoop(input.destination, domain.hostname, slug, 'destination');
   if (schedule.expired_destination !== null) {
     checkNoLoop(schedule.expired_destination, domain.hostname, slug, 'expiredDestination');

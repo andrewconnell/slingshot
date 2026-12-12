@@ -1,0 +1,263 @@
+import { env } from 'cloudflare:workers';
+import { describe, expect, it } from 'vitest';
+import { callApi, createDomainViaApi, newAccount } from './helpers/api';
+
+const DEST = 'https://www.example.com/post';
+const RANDOM_SLUG = /^[2-9a-km-zA-HJ-NP-Z]{7}$/;
+const DAY = 86_400_000;
+
+async function setup(extra: Record<string, unknown> = {}) {
+  const account = await newAccount();
+  const host = await createDomainViaApi(account.token);
+  const res = await callApi(account.token, 'POST', '/templates', {
+    name: 'social-linkedin',
+    domain: host,
+    tags: ['social'],
+    utm: { source: 'linkedin', medium: 'social' },
+    slugPattern: '{stem}-li',
+    defaultExpiry: 'P30D',
+    ogPassthrough: true,
+    ...extra,
+  });
+  expect(res.status).toBe(201);
+  return { ...account, host };
+}
+
+async function linkCount(host: string): Promise<number> {
+  const row = await env.DB.prepare(
+    'SELECT count(*) AS n FROM link l JOIN domain d ON d.id = l.domain_id WHERE d.hostname = ?',
+  )
+    .bind(host)
+    .first<{ n: number }>();
+  return row!.n;
+}
+
+const NO_UTM = { source: null, medium: null, campaign: null, term: null, content: null };
+
+describe('create from a template', () => {
+  it('fills the domain, slug, tags, utm, og passthrough and expiry', async () => {
+    const { token, host } = await setup();
+    const res = await callApi(token, 'POST', '/links', {
+      template: 'social-linkedin',
+      destination: DEST,
+      variables: { stem: 'my-post', other: 'x' },
+      tags: ['article'],
+    });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({
+      domain: host,
+      slug: 'my-post-li',
+      tags: ['article', 'social'],
+      utm: { source: 'linkedin', medium: 'social', campaign: null },
+      ogPassthrough: true,
+    });
+    const gap = Date.parse(res.body.expiresAt) - Date.parse(res.body.createdAt);
+    expect(Math.abs(gap - 30 * DAY)).toBeLessThan(5000);
+  });
+
+  it('lets explicit values win, null included', async () => {
+    const { token } = await setup();
+    const res = await callApi(token, 'POST', '/links', {
+      template: 'social-linkedin',
+      destination: DEST,
+      utm: { source: 'mail', medium: null },
+      ogPassthrough: false,
+      expiresAt: null,
+      slug: 'custom',
+    });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({
+      slug: 'custom',
+      utm: { source: 'mail', medium: null },
+      ogPassthrough: false,
+      expiresAt: null,
+    });
+  });
+
+  it('counts the expiry from startsAt', async () => {
+    const { token } = await setup();
+    const startsAt = new Date(Date.now() + 10 * DAY).toISOString();
+    const res = await callApi(token, 'POST', '/links', {
+      template: 'social-linkedin',
+      destination: DEST,
+      variables: { stem: 'later' },
+      startsAt,
+    });
+    expect(res.status).toBe(201);
+    expect(Date.parse(res.body.expiresAt) - Date.parse(startsAt)).toBe(30 * DAY);
+  });
+
+  it('never alters a taken patterned slug', async () => {
+    const { token, host } = await setup();
+    const body = { template: 'social-linkedin', destination: DEST, variables: { stem: 'dup' } };
+    expect((await callApi(token, 'POST', '/links', body)).status).toBe(201);
+    const again = await callApi(token, 'POST', '/links', body);
+    expect(again.status).toBe(409);
+    expect(again.body.error.code).toBe('slug_taken');
+    expect(await linkCount(host)).toBe(1);
+  });
+
+  it('names the missing variables', async () => {
+    const { token } = await setup();
+    const res = await callApi(token, 'POST', '/links', {
+      template: 'social-linkedin',
+      destination: DEST,
+    });
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('missing_variable');
+    expect(res.body.error.message).toBe('Template social-linkedin needs: stem.');
+  });
+
+  it('refuses an expansion that is not a valid slug', async () => {
+    const { token, host } = await setup();
+    for (const stem of ['my post', '../x', 'a'.repeat(126)]) {
+      const res = await callApi(token, 'POST', '/links', {
+        template: 'social-linkedin',
+        destination: DEST,
+        variables: { stem },
+      });
+      expect(res.status).toBe(400);
+      expect(res.body.error.code).toBe('invalid_slug');
+      expect(res.body.error.message).toContain('Template social-linkedin gives slug');
+    }
+    expect(await linkCount(host)).toBe(0);
+  });
+
+  it('refuses an unknown template and a different domain', async () => {
+    const { token, host } = await setup();
+    const other = await createDomainViaApi(token);
+    const unknown = await callApi(token, 'POST', '/links', { template: 'nope', destination: DEST });
+    expect(unknown.status).toBe(400);
+    expect(unknown.body.error.code).toBe('unknown_template');
+    const mismatch = await callApi(token, 'POST', '/links', {
+      template: 'social-linkedin',
+      domain: other,
+      destination: DEST,
+      variables: { stem: 'a' },
+    });
+    expect(mismatch.status).toBe(400);
+    expect(mismatch.body.error.code).toBe('template_domain_mismatch');
+    const sameDomain = await callApi(token, 'POST', '/links', {
+      template: 'social-linkedin',
+      domain: `${host.toUpperCase()}.`,
+      destination: DEST,
+      variables: { stem: 'a' },
+    });
+    expect(sameDomain.status).toBe(201);
+  });
+
+  it('refuses a template of another account', async () => {
+    const { host } = await setup();
+    const stranger = await newAccount();
+    await createDomainViaApi(stranger.token);
+    const res = await callApi(stranger.token, 'POST', '/links', {
+      template: 'social-linkedin',
+      domain: host,
+      destination: DEST,
+      variables: { stem: 'a' },
+    });
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('unknown_template');
+  });
+
+  it('applies the default template of a domain, unless template is null', async () => {
+    const { token, host } = await setup();
+    const set = await callApi(token, 'PATCH', `/domains/${host}`, {
+      defaultTemplate: 'social-linkedin',
+    });
+    expect(set.status).toBe(200);
+    const patterned = await callApi(token, 'POST', '/links', {
+      domain: host,
+      destination: DEST,
+      variables: { stem: 'b' },
+    });
+    expect(patterned.body).toMatchObject({ slug: 'b-li', tags: ['social'] });
+    const none = await callApi(token, 'POST', '/links', {
+      domain: host,
+      destination: DEST,
+      template: null,
+    });
+    expect(none.status).toBe(201);
+    expect(none.body.slug).toMatch(RANDOM_SLUG);
+    expect(none.body.tags).toEqual([]);
+    expect(none.body.expiresAt).toBeNull();
+  });
+
+  it('answers unknown_template when the default template vanishes meanwhile', async () => {
+    const { token, host } = await setup();
+    await callApi(token, 'PATCH', `/domains/${host}`, { defaultTemplate: 'social-linkedin' });
+    // the by-id lookup finds nothing, as after a concurrent delete
+    const vanishing = {
+      prepare: (query: string) =>
+        query.includes('AND t.id = ?')
+          ? { bind: () => ({ first: async () => null }) }
+          : env.DB.prepare(query),
+      batch: (statements: D1PreparedStatement[]) => env.DB.batch(statements),
+    } as unknown as D1Database;
+    const res = await callApi(
+      token,
+      'POST',
+      '/links',
+      { domain: host, destination: DEST },
+      { DB: vanishing },
+    );
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('unknown_template');
+  });
+
+  it('adds nothing from a bare template', async () => {
+    const { token, host } = await setup();
+    await callApi(token, 'POST', '/templates', { name: 'bare', domain: host });
+    const res = await callApi(token, 'POST', '/links', { template: 'bare', destination: DEST });
+    expect(res.status).toBe(201);
+    expect(res.body.slug).toMatch(RANDOM_SLUG);
+    expect(res.body).toMatchObject({ tags: [], utm: NO_UTM, expiresAt: null });
+  });
+
+  it('refuses a default expiry past the year 9999', async () => {
+    const { token, host } = await setup({ name: 'forever', defaultExpiry: 'P9999Y' });
+    const res = await callApi(token, 'POST', '/links', {
+      template: 'forever',
+      destination: DEST,
+      variables: { stem: 'x' },
+    });
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('invalid_schedule');
+    const late = await callApi(token, 'POST', '/links', {
+      template: 'forever',
+      destination: DEST,
+      slug: 'late',
+      startsAt: '2999-01-01T00:00:00.000Z',
+    });
+    expect(late.body.error.code).toBe('invalid_schedule');
+    expect(await linkCount(host)).toBe(0);
+  });
+
+  it('refuses malformed variables', async () => {
+    const { token } = await setup();
+    const many = Object.fromEntries(Array.from({ length: 11 }, (_, i) => [`v${i}`, 'x']));
+    for (const variables of [many, { Stem: 'x' }]) {
+      const res = await callApi(token, 'POST', '/links', {
+        template: 'social-linkedin',
+        destination: DEST,
+        variables,
+      });
+      expect(res.status).toBe(400);
+      expect(res.body.error.code).toBe('invalid_request');
+    }
+  });
+
+  it('treats a stored default_expiry that no longer parses as none', async () => {
+    const { token } = await setup();
+    await env.DB.prepare("UPDATE template SET default_expiry = 'junk' WHERE name = ?")
+      .bind('social-linkedin')
+      .run();
+    const res = await callApi(token, 'POST', '/links', {
+      template: 'social-linkedin',
+      destination: DEST,
+      variables: { stem: 'j' },
+    });
+    expect(res.status).toBe(201);
+    expect(res.body.expiresAt).toBeNull();
+  });
+});

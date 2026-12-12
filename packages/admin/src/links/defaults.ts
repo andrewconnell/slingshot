@@ -1,0 +1,88 @@
+import { addIsoDuration, parseIsoDuration } from '@andrewconnell/slingshot-core';
+import { findAccountDomain, type DomainFullRow } from '../domains/service';
+import type { ServiceContext } from '../service/context';
+import { toD1Time } from '../service/d1-errors';
+import { ApiFailure } from '../service/errors';
+import { parseHostnameInput, UTM_KEYS } from '../service/schemas';
+import { findTemplateById, findTemplateByName, type TemplateRow } from '../templates/lookup';
+import { templateTags } from '../templates/service';
+import type { CreateLinkInput } from './schemas';
+
+const unknownTemplate = () => new ApiFailure(400, 'unknown_template', 'No such template.');
+
+// The domain a new link goes on and the template that fills its
+// defaults. A named template fixes the domain; otherwise the domain is
+// named, and its default template applies unless the request says
+// `template: null`.
+export async function resolveTarget(
+  ctx: ServiceContext,
+  input: CreateLinkInput,
+): Promise<{ domain: DomainFullRow; template: TemplateRow | null }> {
+  let template: TemplateRow | null = null;
+  let hostname = input.domain;
+  if (typeof input.template === 'string') {
+    template = await findTemplateByName(ctx, input.template);
+    if (template === null) {
+      throw unknownTemplate();
+    }
+    if (hostname !== undefined && parseHostnameInput(hostname) !== template.hostname) {
+      throw new ApiFailure(
+        400,
+        'template_domain_mismatch',
+        `Template ${template.name} belongs to ${template.hostname}.`,
+      );
+    }
+    hostname = template.hostname;
+  }
+  if (hostname === undefined) {
+    throw new ApiFailure(400, 'domain_required', 'Name a domain or a template.');
+  }
+  const domain = await findAccountDomain(ctx, hostname);
+  if (domain === null) {
+    throw new ApiFailure(400, 'unknown_domain', 'No such domain in this account.');
+  }
+  if (input.template === undefined && domain.default_template_id !== null) {
+    // a default that vanished meanwhile answers like an unknown name
+    template = await findTemplateById(ctx, domain.default_template_id);
+    if (template === null) {
+      throw unknownTemplate();
+    }
+  }
+  return { domain, template };
+}
+
+// The input with the template's defaults filled in. A key present in
+// the input (even null) is explicit and wins; tags are the union,
+// template first.
+export function applyTemplate(
+  input: CreateLinkInput,
+  template: TemplateRow | null,
+  now: Date,
+): CreateLinkInput {
+  if (template === null) {
+    return input;
+  }
+  const utm: NonNullable<CreateLinkInput['utm']> = { ...input.utm };
+  for (const key of UTM_KEYS) {
+    if (!(key in utm)) {
+      utm[key] = template[`utm_${key}`];
+    }
+  }
+  const next: CreateLinkInput = {
+    ...input,
+    tags: [...new Set([...templateTags(template), ...(input.tags ?? [])])],
+    utm,
+  };
+  if (!('ogPassthrough' in input)) {
+    next.ogPassthrough = template.og_passthrough === 1;
+  }
+  const duration =
+    template.default_expiry === null ? null : parseIsoDuration(template.default_expiry);
+  if (!('expiresAt' in input) && duration !== null) {
+    const start = input.startsAt === undefined || input.startsAt === null
+      ? now
+      : new Date(input.startsAt);
+    next.expiresAt = toD1Time(addIsoDuration(start, duration));
+  }
+  return next;
+}
