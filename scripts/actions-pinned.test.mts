@@ -45,6 +45,15 @@ function usesLines(): Use[] {
   return found;
 }
 
+// Floors, so the pin check below cannot pass vacuously: a moved
+// directory or a broken file walk would otherwise find nothing to
+// check and report success. Measured when the first workflows landed
+// (4 workflows, 20 `uses:` lines); raise them as workflows are added.
+test('finds the workflows and composite actions to check', () => {
+  assert.ok(yamlFiles('.github/workflows').length >= 4);
+  assert.ok(usesLines().length >= 20);
+});
+
 test('every remote action is pinned to a full commit SHA with a version comment', () => {
   const unpinned = usesLines()
     .filter((u) => !EXEMPT.test(u.ref) && !PINNED.test(u.ref))

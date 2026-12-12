@@ -65,6 +65,14 @@ function needed(wf: Workflow): string[] {
   return [...deps].sort();
 }
 
+// Floors, so the per-workflow checks below cannot pass vacuously.
+// Measured when the first workflows landed: 4 workflows, 2 of them
+// (test-scripts, version-advisor) calling setup-build-env.
+test('finds workflows whose composite actions call remote actions', () => {
+  assert.ok(workflows.length >= 4);
+  assert.ok(workflows.filter(({ wf }) => needed(wf).length > 0).length >= 2);
+});
+
 for (const { file, wf } of workflows) {
   const deps = needed(wf);
   const job = wf.jobs?.[LOCK_JOB];
