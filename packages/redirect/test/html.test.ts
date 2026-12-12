@@ -53,3 +53,15 @@ describe('passthroughPage', () => {
     expect(html).not.toMatch(/content="[^"]*"[^">]*>[^<]*"><script/);
   });
 });
+
+describe('passthroughPage destination attributes', () => {
+  it('puts the escaped hostile URL in the canonical and refresh tags', async () => {
+    const hostile = `https://example.com/?a="><script>x</script>&'`;
+    const escaped = escapeHtml(hostile);
+    const html = await passthroughPage(hostile, { title: 'T' }).text();
+    expect(html).toContain(`<link rel="canonical" href="${escaped}">`);
+    expect(html).toContain(
+      `<meta http-equiv="refresh" content="0; url=${escaped}">`,
+    );
+  });
+});

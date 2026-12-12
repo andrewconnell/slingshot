@@ -12,6 +12,8 @@ import type {
 } from '@andrewconnell/slingshot-core';
 import { clickEvent, recordEvent } from './events';
 import { passthroughPage } from './html';
+import { previewData, previewResponse } from './preview';
+import { qrResponse } from './qr';
 import { mergeQuery, resolveLink } from './resolve';
 import {
   json,
@@ -138,6 +140,26 @@ function served(
   return result.response;
 }
 
+// The preview page and QR code of a live link; anything else is a plain
+// 404 and writes no event.
+async function companion(
+  request: Request,
+  env: Env,
+  ctx: ExecutionContext,
+  host: string,
+  slug: string,
+  qr: boolean,
+): Promise<Response> {
+  const record = await getLink(env, ctx, host, slug);
+  if (!record) return notFound();
+  const resolution = resolveLink(record, Date.now());
+  if (resolution.kind === 'unavailable') return notFound();
+  const data = previewData(host, slug, record, resolution);
+  return qr
+    ? qrResponse(data.shortUrl)
+    : previewResponse(data, request.headers.get('accept'));
+}
+
 async function route(
   request: Request,
   env: Env,
@@ -170,7 +192,18 @@ async function route(
           classifyUserAgent(request.headers.get('user-agent')).bot,
         ),
       );
-    case 'invalid':
+    case 'preview':
+    case 'qr':
+      return companion(
+        request,
+        env,
+        ctx,
+        host,
+        parsed.slug,
+        parsed.kind === 'qr',
+      );
+    default:
+      // invalid; a well-known path was answered above
       return served(
         request,
         env,
@@ -178,9 +211,6 @@ async function route(
         url.pathname.slice(1),
         await fallback(env, ctx, host),
       );
-    default:
-      // Placeholder until the preview and QR routes land.
-      return new Response('Not Implemented', { status: 501 });
   }
 }
 
