@@ -216,7 +216,20 @@ describe('inventory', () => {
       domains: [domainA, { id: -4, hostname: 'bad.example' }],
     });
     await expect(inventory(['--domain', 'bad.example'], deps)).rejects.toThrow(
-      'bad.example may be one of the 1 domains that could not be parsed.',
+      'bad.example may be one of the 1 domain that could not be parsed.',
+    );
+  });
+
+  it('says "domains" when several could not be parsed', async () => {
+    const { deps } = setup({
+      domains: [
+        domainA,
+        { id: -4, hostname: 'bad.example' },
+        { id: -5, hostname: 'worse.example' },
+      ],
+    });
+    await expect(inventory(['--domain', 'bad.example'], deps)).rejects.toThrow(
+      'bad.example may be one of the 2 domains that could not be parsed.',
     );
   });
 
