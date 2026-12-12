@@ -13,9 +13,9 @@ Every file this repo maintains is TypeScript. Git may track no `.js`, `.mjs`, `.
 - New tests are `*.test.mts` on `node --test`.
 - Type-check: `npm run typecheck:scripts` (`tsconfig.scripts.json`) for `scripts/`; `npm run typecheck` for the workspace packages.
 
-## Workers packages: `tsc --noEmit`
+## Workers and library packages: `tsc --noEmit`
 
-The Workers packages (`core`, `redirect`, `admin`) are bundled by Wrangler, so `tsc` only type-checks them: `tsc --noEmit` against `@cloudflare/workers-types`, with Vitest running in the Workers pool. Nothing is emitted to `dist/`.
+`redirect` and `admin` are Workers bundled by Wrangler, and `core` is a library they and the CLI import, so it ships as source and is bundled into them. None of the three emits JavaScript, so `tsc` only type-checks them: `tsc --noEmit` against `@cloudflare/workers-types`, with Vitest running in the Workers pool. Nothing is emitted to `dist/`.
 
 ## The CLI package: `tsc` to `dist/`
 
