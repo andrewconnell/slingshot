@@ -3,38 +3,38 @@ import {
   apiCatalog,
   isHostname,
   parsePath,
-} from "@andrewconnell/slingshot-core";
+} from '@andrewconnell/slingshot-core';
 import type {
   BotClass,
   ClickOutcome,
   DomainRecord,
-} from "@andrewconnell/slingshot-core";
-import { clickEvent, recordEvent } from "./events";
-import { passthroughPage } from "./html";
-import { previewData, previewResponse } from "./preview";
-import { qrResponse } from "./qr";
-import { mergeQuery, resolveLink } from "./resolve";
+} from '@andrewconnell/slingshot-core';
+import { clickEvent, recordEvent } from './events';
+import { passthroughPage } from './html';
+import { previewData, previewResponse } from './preview';
+import { qrResponse } from './qr';
+import { mergeQuery, resolveLink } from './resolve';
 import {
   json,
   methodNotAllowed,
   notFound,
   redirect,
   serviceUnavailable,
-} from "./responses";
-import { getDomain, getLink, LookupError } from "./store";
-import { classifyUserAgent } from "./ua";
-import { forVerification, servedHost } from "./verify-host";
+} from './responses';
+import { getDomain, getLink, LookupError } from './store';
+import { classifyUserAgent } from './ua';
+import { forVerification, servedHost } from './verify-host';
 
 function wellKnown(url: URL, env: Env): Response {
   const parsed = parsePath(url.pathname);
   if (
-    parsed.kind === "well-known" &&
-    parsed.name === "api-catalog" &&
+    parsed.kind === 'well-known' &&
+    parsed.name === 'api-catalog' &&
     isHostname(env.CLOUDFLARE_WORKER_ADMIN_HOSTNAME)
   ) {
     return json(apiCatalog(env.CLOUDFLARE_WORKER_ADMIN_HOSTNAME), {
-      "content-type": API_CATALOG_CONTENT_TYPE,
-      "access-control-allow-origin": "*",
+      'content-type': API_CATALOG_CONTENT_TYPE,
+      'access-control-allow-origin': '*',
     });
   }
   return notFound();
@@ -51,10 +51,10 @@ interface Served {
 // The domain's fallback: a redirect to its URL, or a plain 404.
 function fallbackFor(domain: DomainRecord | null, linkId?: string): Served {
   const response =
-    domain?.fallback.kind === "redirect"
+    domain?.fallback.kind === 'redirect'
       ? redirect(domain.fallback.url, 302)
       : notFound();
-  return { response, linkId, outcome: "not-found" };
+  return { response, linkId, outcome: 'not-found' };
 }
 
 async function fallback(
@@ -87,33 +87,33 @@ async function link(
   const record = await getLink(env, ctx, host, slug);
   if (!record) return fallback(env, ctx, host);
   const resolution = resolveLink(record, Date.now());
-  if (resolution.kind === "expired") {
+  if (resolution.kind === 'expired') {
     return {
       response: redirect(resolution.url, 302),
       linkId: record.id,
-      outcome: "expired",
+      outcome: 'expired',
     };
   }
-  if (resolution.kind === "unavailable") {
+  if (resolution.kind === 'unavailable') {
     return fallback(env, ctx, host, record.id);
   }
   const destination = mergeQuery(record.destination, record.utm, search);
   // Only link-preview bots, never search crawlers or humans, and only
   // when the link has a title to show.
-  if (bot === "preview" && record.ogPassthrough && record.og?.title) {
+  if (bot === 'preview' && record.ogPassthrough && record.og?.title) {
     return {
       response: passthroughPage(destination, {
         ...record.og,
         title: record.og.title,
       }),
       linkId: record.id,
-      outcome: "passthrough",
+      outcome: 'passthrough',
     };
   }
   return {
     response: redirect(destination, record.status),
     linkId: record.id,
-    outcome: "redirect",
+    outcome: 'redirect',
   };
 }
 
@@ -137,7 +137,7 @@ function served(
         path,
         linkId: result.linkId ?? null,
         outcome: result.outcome,
-        ua: classifyUserAgent(request.headers.get("user-agent")),
+        ua: classifyUserAgent(request.headers.get('user-agent')),
       }),
     );
   }
@@ -157,11 +157,11 @@ async function companion(
   const record = await getLink(env, ctx, host, slug);
   if (!record) return notFound();
   const resolution = resolveLink(record, Date.now());
-  if (resolution.kind === "unavailable") return notFound();
+  if (resolution.kind === 'unavailable') return notFound();
   const data = previewData(host, slug, record, resolution);
   return qr
     ? qrResponse(data.shortUrl)
-    : previewResponse(data, request.headers.get("accept"));
+    : previewResponse(data, request.headers.get('accept'));
 }
 
 async function dispatch(
@@ -174,9 +174,9 @@ async function dispatch(
 ): Promise<Response> {
   const parsed = parsePath(url.pathname);
   switch (parsed.kind) {
-    case "root":
+    case 'root':
       return root(env, ctx, host);
-    case "link":
+    case 'link':
       return served(
         request,
         env,
@@ -188,19 +188,19 @@ async function dispatch(
           host,
           parsed.slug,
           url.search,
-          classifyUserAgent(request.headers.get("user-agent")).bot,
+          classifyUserAgent(request.headers.get('user-agent')).bot,
         ),
         verifying,
       );
-    case "preview":
-    case "qr":
+    case 'preview':
+    case 'qr':
       return companion(
         request,
         env,
         ctx,
         host,
         parsed.slug,
-        parsed.kind === "qr",
+        parsed.kind === 'qr',
       );
     default:
       // invalid; a well-known path was answered above
@@ -222,8 +222,8 @@ async function route(
 ): Promise<Response> {
   const url = new URL(request.url);
   if (
-    url.pathname === "/.well-known" ||
-    url.pathname.startsWith("/.well-known/")
+    url.pathname === '/.well-known' ||
+    url.pathname.startsWith('/.well-known/')
   ) {
     return wellKnown(url, env);
   }
@@ -242,7 +242,7 @@ async function route(
 
 export default {
   async fetch(request, env, ctx): Promise<Response> {
-    if (request.method !== "GET" && request.method !== "HEAD") {
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
       return methodNotAllowed();
     }
     try {
@@ -250,7 +250,7 @@ export default {
     } catch (error) {
       if (!(error instanceof LookupError)) throw error;
       // fixed message: no slug, hostname or client detail
-      console.error("slingshot: lookup failed");
+      console.error('slingshot: lookup failed');
       return serviceUnavailable();
     }
   },
