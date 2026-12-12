@@ -1,0 +1,10 @@
+# Changelog
+
+## 1.0.0 (2026-12-12)
+
+
+### Features
+
+* **admin:** add the REST API (PR [#18](https://github.com/andrewconnell/slingshot/issues/18)) ([e60ff8f](https://github.com/andrewconnell/slingshot/commit/e60ff8f87ec591af4ec11e197d23d088bdd5e06d)), closes [#4](https://github.com/andrewconnell/slingshot/issues/4)
+* **admin:** sign in with GitHub and Microsoft (PR [#17](https://github.com/andrewconnell/slingshot/issues/17)) ([8e0a556](https://github.com/andrewconnell/slingshot/commit/8e0a556758b6e449c36d2977742309d6e9e93d50)), closes [#3](https://github.com/andrewconnell/slingshot/issues/3)
+* **redirect:** serve shortlinks from KV and D1 (PR [#16](https://github.com/andrewconnell/slingshot/issues/16)) ([8e41553](https://github.com/andrewconnell/slingshot/commit/8e41553612566a349d25d8b4a2e50d9c5c4d16a1)), closes [#2](https://github.com/andrewconnell/slingshot/issues/2)
