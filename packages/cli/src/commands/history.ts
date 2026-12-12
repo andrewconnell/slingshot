@@ -243,7 +243,8 @@ function describeFailure(error: unknown): string {
  * Imports the short.io click history of every imported link on a
  * domain, one link at a time, paced under short.io's statistics limit.
  * Each finished link goes into a checkpoint, so a run stopped by rate
- * limiting (exit 3) resumes where it stopped.
+ * limiting (exit 3) resumes where it stopped; `--refresh` imports
+ * finished links again.
  */
 export async function importHistory(
   args: string[],
@@ -255,6 +256,7 @@ export async function importHistory(
     'api-url': { type: 'string' },
     'interval-ms': { type: 'string' },
     'breakdowns-only': { type: 'boolean' },
+    refresh: { type: 'boolean' },
   });
   if (values.domain === undefined) {
     throw new UsageError('Pass --domain <hostname>.');
@@ -263,6 +265,9 @@ export async function importHistory(
   const intervalMs = readInterval(values['interval-ms']);
   const breakdownsOnly = values['breakdowns-only'] === true;
   const mode: HistoryMode = breakdownsOnly ? 'breakdowns-only' : 'full';
+  // the top-up before cutover: done links again, since short.io keeps
+  // counting until then and the PUT replaces a link's history
+  const refresh = values.refresh === true;
   const archive = new Archive(archiveDir(deps, values['archive-dir']));
   if (!breakdownsOnly) {
     const probe = await archive.readJson([PROBE_FILE]);
@@ -316,6 +321,7 @@ export async function importHistory(
     // a full run redoes a breakdowns-only entry (the PUT replaces it),
     // and an entry without a mode, from an older checkpoint, was full
     if (
+      !refresh &&
       isObj(previous) &&
       previous.linkId === link.id &&
       (breakdownsOnly || previous.mode !== 'breakdowns-only')

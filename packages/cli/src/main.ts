@@ -27,6 +27,7 @@ Commands:
   import-links    Create or update Slingshot links from short.io
   probe-history   Check one link's short.io statistics for a daily series
   import-history  Import short.io click history for imported links
+                  (--refresh imports finished links again before cutover)
   whoami          Check the API token and show the account
   help            Show this help
   --version       Print the version`;

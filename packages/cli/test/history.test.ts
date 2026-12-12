@@ -481,6 +481,50 @@ describe('import-history', () => {
     expect(readArchive(deps, 'aconn.me', 'history-report.json').skippedDone).toBe(3);
   });
 
+  it('imports done links again with --refresh, in either mode', async () => {
+    for (const extra of [[], ['--breakdowns-only']]) {
+      const first = setup({ probe: PROBE_OK });
+      expect(await importHistory(['--domain', 'aconn.me', ...extra], first.deps)).toBe(0);
+
+      // the top-up just before cutover, a day later
+      const later = testDeps({ env, now: () => new Date('2026-12-13T00:00:00.000Z') });
+      later.cwd = first.deps.cwd;
+      const again = setup({ deps: later });
+      expect(
+        await importHistory(['--domain', 'aconn.me', '--refresh', ...extra], again.deps),
+      ).toBe(0);
+      expect(statsCalls(again.calls)).toHaveLength(3);
+      expect(puts(again.calls)).toHaveLength(3);
+      const done = readArchive(later, 'aconn.me', 'history-checkpoint.json').done;
+      expect(Object.values(done).map((entry: Json) => entry.at)).toEqual(
+        Array(3).fill('2026-12-13T00:00:00.000Z'),
+      );
+      expect(readArchive(later, 'aconn.me', 'history-report.json')).toMatchObject({
+        done: 3,
+        skippedDone: 0,
+      });
+    }
+  });
+
+  it('refreshes entries done in breakdowns-only mode in a breakdowns-only refresh', async () => {
+    const { deps, calls } = setup();
+    const entry = { days: 0, clicks: 0, breakdowns: 6, at: '2026-12-11T00:00:00.000Z' };
+    writeArchive(deps, ['aconn.me', 'history-checkpoint.json'], {
+      version: 1,
+      domain: 'aconn.me',
+      done: {
+        lnk_1: { ...entry, linkId: 'id-1', mode: 'full' },
+        lnk_2: { ...entry, linkId: 'id-2', mode: 'breakdowns-only' },
+      },
+    });
+    expect(
+      await importHistory(['--domain', 'aconn.me', '--breakdowns-only', '--refresh'], deps),
+    ).toBe(0);
+    expect(puts(calls).map((p) => p.url)).toEqual(
+      [1, 2, 3].map((n) => `${API}/api/links/id-${n}/history`),
+    );
+  });
+
   it('fails a link without a daily series and goes on', async () => {
     const hourly = jsonReply(
       200,
@@ -718,6 +762,7 @@ describe('main', () => {
     );
     expect(USAGE).toContain('probe-history');
     expect(USAGE).toContain('import-history');
+    expect(USAGE).toContain('--refresh');
   });
 });
 
