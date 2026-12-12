@@ -11,7 +11,7 @@
   },
   "scripts": {
     "typecheck:scripts": "tsc -p tsconfig.scripts.json",
-    "test:scripts": "node --test scripts/*.test.mts",
+    "test:scripts": "node --test scripts/*.test.mts scripts/settings-names/*.test.mts",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
     "lint:workflows": "actionlint -shellcheck= -ignore 'constant expression \"false\" in condition'",
