@@ -109,7 +109,7 @@ Every route is under `/api`, takes a token as described above, and answers `Cach
 | `PATCH` | `/api/links/{id}` | Changes a link. An absent key keeps its value, `null` clears it, `tags` replaces the list, `utm` and `ogOverrides` merge per key |
 | `DELETE` | `/api/links/{id}` | Deletes a link and removes it from KV |
 
-A domain hostname accepts Unicode and is stored as lowercase punycode with no trailing dot. A domain is a D1 row only: the API never attaches the hostname to a Worker (ADR [0011](../../docs/adrs/0011-shortlink-hostnames-are-custom-domains-outside-wrangler-config.md)). Links are addressed by id, because a slug repeats across domains. Slugs are case-sensitive: `Ab` and `ab` are two links. For the short.io importer, `POST /api/links` with `source: "shortio-import"` also takes `shortioId` and `createdAt`.
+A domain hostname accepts Unicode and is stored as lowercase punycode with no trailing dot. A domain is a D1 row only: the API never attaches the hostname to a Worker (ADR [0011](../../docs/adrs/0011-shortlink-hostnames-are-custom-domains-outside-wrangler-config.md)). Links are addressed by id, because a slug repeats across domains. Slugs are case-sensitive: `Ab` and `ab` are two links. For the short.io importer, `POST /api/links` with `source: "shortio-import"` also takes `shortioId` and `createdAt`. An import takes no defaults from the domain's `defaultTemplate`, so an imported link keeps the expiry, UTM parameters, tags and passthrough it had on short.io. A template the import names in `template` still applies.
 
 ### Error codes
 
@@ -140,7 +140,7 @@ Every error is `{ "error": { "code": "...", "message": "..." } }`.
 
 ### Templates
 
-A template holds defaults for new links on one domain. A link takes them when it names the template (`template`), or from its domain's `defaultTemplate` when the request has no `template` key. `template: null` opts out of the domain default.
+A template holds defaults for new links on one domain. A link takes them when it names the template (`template`), or from its domain's `defaultTemplate` when the request has no `template` key. `template: null` opts out of the domain default. A `source: "shortio-import"` create never takes the domain default.
 
 1. An explicit value wins, including an explicit `null`, which clears the template's value.
 1. `utm` merges per key. `ogPassthrough` and `expiresAt` take the template's value only when the request omits the key.

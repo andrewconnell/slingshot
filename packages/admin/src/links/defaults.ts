@@ -19,7 +19,9 @@ export const unknownDomain = () =>
 // The domain a new link goes on and the template that fills its
 // defaults. A named template fixes the domain; otherwise the domain is
 // named, and its default template applies unless the request says
-// `template: null`.
+// `template: null` or is a short.io import (an imported link keeps the
+// behavior it had on short.io; an import that names a template still
+// gets it).
 export async function resolveTarget(
   ctx: ServiceContext,
   input: CreateLinkInput,
@@ -47,7 +49,11 @@ export async function resolveTarget(
   if (domain === null) {
     throw unknownDomain();
   }
-  if (input.template === undefined && domain.default_template_id !== null) {
+  if (
+    input.template === undefined &&
+    input.source !== 'shortio-import' &&
+    domain.default_template_id !== null
+  ) {
     // a default that vanished meanwhile answers like an unknown name
     template = await findTemplateById(ctx, domain.default_template_id);
     if (template === null) {

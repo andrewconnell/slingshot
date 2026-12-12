@@ -354,3 +354,72 @@ describe('create from a template in-process', () => {
     expect(link).toMatchObject({ utm: { source: null, medium: 'social' }, expiresAt: null });
   });
 });
+
+describe('import with a domain default template', () => {
+  const imported = (host: string, slug: string, extra: Record<string, unknown> = {}) => ({
+    domain: host,
+    destination: DEST,
+    slug,
+    source: 'shortio-import',
+    createdAt: '2019-05-01T00:00:00.000Z',
+    openGraph: 'skip',
+    ...extra,
+  });
+
+  async function setupDefault() {
+    const account = await setup();
+    const set = await callApi(account.token, 'PATCH', `/domains/${account.host}`, {
+      defaultTemplate: 'social-linkedin',
+    });
+    expect(set.status).toBe(200);
+    return account;
+  }
+
+  it('skips the default template over HTTP, but applies a named one', async () => {
+    const { token, host } = await setupDefault();
+    const plain = await callApi(token, 'POST', '/links', imported(host, 'old1'));
+    expect(plain.status).toBe(201);
+    expect(plain.body).toMatchObject({
+      slug: 'old1',
+      tags: [],
+      utm: NO_UTM,
+      ogPassthrough: false,
+      expiresAt: null,
+      source: 'shortio-import',
+    });
+    const named = await callApi(
+      token,
+      'POST',
+      '/links',
+      imported(host, 'old2', { template: 'social-linkedin' }),
+    );
+    expect(named.status).toBe(201);
+    expect(named.body).toMatchObject({
+      slug: 'old2',
+      tags: ['social'],
+      utm: { source: 'linkedin', medium: 'social' },
+      ogPassthrough: true,
+    });
+    expect(named.body.expiresAt).not.toBeNull();
+  });
+
+  it('skips the default template in-process, template undefined included', async () => {
+    const { accountId, host } = await setupDefault();
+    const ctx = serviceContext(accountId);
+    const base = {
+      domain: host,
+      destination: DEST,
+      createdAt: '2019-05-01T00:00:00.000Z',
+      openGraph: 'skip',
+      source: 'shortio-import',
+    } as const;
+    const absent = await createLink(ctx, { ...base, slug: 'old3' });
+    const undef = await createLink(ctx, { ...base, slug: 'old4', template: undefined });
+    const named = await createLink(ctx, { ...base, slug: 'old5', template: 'social-linkedin' });
+    await ctx.settle();
+    for (const link of [absent, undef]) {
+      expect(link).toMatchObject({ tags: [], utm: NO_UTM, ogPassthrough: false, expiresAt: null });
+    }
+    expect(named).toMatchObject({ tags: ['social'], ogPassthrough: true });
+  });
+});
