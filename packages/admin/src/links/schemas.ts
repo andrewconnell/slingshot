@@ -88,6 +88,32 @@ export const CreateLinkBody = z
 
 export type CreateLinkInput = z.output<typeof CreateLinkBody>;
 
+// A partial change: an absent key keeps the value, null clears a
+// nullable one, tags replace the list, and utm and ogOverrides merge
+// per key. openGraph has no zod default (the service reads a missing
+// one as 'auto'), so `{ openGraph: 'refresh' }` alone still counts as
+// a field and `{}` can be refused. The source, short.io id, creation
+// date and template are fixed at create.
+export const UpdateLinkBody = z
+  .strictObject({
+    destination: HttpUrl.optional(),
+    domain: z.string().max(253).optional(),
+    slug: z.string().optional(),
+    title: z.string().min(1).max(500).nullable().optional(),
+    status: RedirectStatusSchema.optional(),
+    tags: TagList.optional(),
+    utm: UtmPatch.optional(),
+    startsAt: IsoDateTime.nullable().optional(),
+    expiresAt: IsoDateTime.nullable().optional(),
+    expiredDestination: HttpUrl.nullable().optional(),
+    ogOverrides: OgOverridesPatch.optional(),
+    ogPassthrough: z.boolean().optional(),
+    openGraph: z.enum(['auto', 'refresh', 'skip']).optional().openapi({ default: 'auto' }),
+  })
+  .openapi('UpdateLinkBody');
+
+export type UpdateLinkInput = z.output<typeof UpdateLinkBody>;
+
 // GET /links filters. Every one is optional and they combine with AND.
 export const SearchQuery = z
   .object({

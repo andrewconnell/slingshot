@@ -188,10 +188,12 @@ export async function findAccountLink(
   return raw === null ? null : rowFromD1(raw);
 }
 
+export const linkNotFound = () => new ApiFailure(404, 'not_found', 'No such link.');
+
 export async function getLink(ctx: ServiceContext, id: string): Promise<Link> {
   const row = await findAccountLink(ctx, id);
   if (row === null) {
-    throw new ApiFailure(404, 'not_found', 'No such link.');
+    throw linkNotFound();
   }
   return toLink(row);
 }

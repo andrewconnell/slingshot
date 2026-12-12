@@ -1,7 +1,13 @@
 import { createRoute, z, type OpenAPIHono } from '@hono/zod-openapi';
 import { getLink, searchLinks } from '../links/read';
-import { CreateLinkBody, LinkPageSchema, LinkSchema, SearchQuery } from '../links/schemas';
-import { createLink } from '../links/write';
+import {
+  CreateLinkBody,
+  LinkPageSchema,
+  LinkSchema,
+  SearchQuery,
+  UpdateLinkBody,
+} from '../links/schemas';
+import { createLink, deleteLink, updateLink } from '../links/write';
 import type { ApiEnv } from './app';
 import { serviceContext } from './context';
 import { errorResponse } from './errors';
@@ -10,6 +16,10 @@ const IdParams = z.object({ id: z.uuid() });
 
 const invalidResponse = errorResponse('The request is not valid.');
 const unauthorizedResponse = errorResponse('No valid token.');
+const notFoundResponse = errorResponse('No such link in this account.');
+const conflictResponse = errorResponse(
+  'The link changed since it was read (`conflict`); fetch it and try again.',
+);
 const tags = ['links'];
 
 const createLinkRoute = createRoute({
@@ -50,7 +60,49 @@ const getLinkRoute = createRoute({
     },
     400: invalidResponse,
     401: unauthorizedResponse,
-    404: errorResponse('No such link in this account.'),
+    404: notFoundResponse,
+  },
+});
+
+const updateLinkRoute = createRoute({
+  method: 'patch',
+  path: '/links/{id}',
+  operationId: 'updateLink',
+  tags,
+  request: {
+    params: IdParams,
+    body: {
+      required: true,
+      content: { 'application/json': { schema: UpdateLinkBody } },
+    },
+  },
+  responses: {
+    200: {
+      description: 'The changed link, already written to KV (unchanged when nothing differed).',
+      content: { 'application/json': { schema: LinkSchema } },
+    },
+    400: invalidResponse,
+    401: unauthorizedResponse,
+    404: notFoundResponse,
+    409: errorResponse(
+      'The slug is already a link on the domain (`slug_taken`), or the link changed ' +
+        'since it was read (`conflict`).',
+    ),
+  },
+});
+
+const deleteLinkRoute = createRoute({
+  method: 'delete',
+  path: '/links/{id}',
+  operationId: 'deleteLink',
+  tags,
+  request: { params: IdParams },
+  responses: {
+    204: { description: 'Deleted, and removed from KV.' },
+    400: invalidResponse,
+    401: unauthorizedResponse,
+    404: notFoundResponse,
+    409: conflictResponse,
   },
 });
 
@@ -88,5 +140,17 @@ export function registerLinkRoutes(app: OpenAPIHono<ApiEnv>): void {
     const link = await getLink(serviceContext(c), c.req.valid('param').id);
     c.header('Cache-Control', 'no-store');
     return c.json(link, 200);
+  });
+
+  app.openapi(updateLinkRoute, async (c) => {
+    const link = await updateLink(serviceContext(c), c.req.valid('param').id, c.req.valid('json'));
+    c.header('Cache-Control', 'no-store');
+    return c.json(link, 200);
+  });
+
+  app.openapi(deleteLinkRoute, async (c) => {
+    await deleteLink(serviceContext(c), c.req.valid('param').id);
+    c.header('Cache-Control', 'no-store');
+    return c.body(null, 204);
   });
 }

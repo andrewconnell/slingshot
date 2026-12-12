@@ -5,16 +5,23 @@ import {
   parsePath,
   randomSlug,
 } from '@andrewconnell/slingshot-core';
-import { EMPTY_OG, fetchOpenGraph } from '../og/fetch';
+import { findAccountDomain } from '../domains/service';
+import { EMPTY_OG, fetchOpenGraph, type OgData } from '../og/fetch';
 import type { ServiceContext } from '../service/context';
 import { rethrowAs, toD1Time } from '../service/d1-errors';
 import { ApiFailure } from '../service/errors';
-import { servableLinkRecord, syncLinkKv } from '../service/kv-sync';
+import {
+  removeLinkKv,
+  scheduleLinkReconcile,
+  servableLinkRecord,
+  syncLinkKv,
+} from '../service/kv-sync';
+import { UTM_KEYS } from '../service/schemas';
 import { changeLogStatement } from './change-log';
-import { toLink, type AdminLinkRow } from './read';
+import { findAccountLink, linkNotFound, toLink, type AdminLinkRow } from './read';
 import type { TemplateRow } from '../templates/lookup';
 import { applyTemplate, resolveTarget } from './defaults';
-import type { CreateLinkInput, Link } from './schemas';
+import type { CreateLinkInput, Link, UpdateLinkInput } from './schemas';
 
 // How many random slugs are tried before giving up. With 57^7 slugs a
 // collision is rare; five in a row means the domain is nearly full.
@@ -311,4 +318,230 @@ export async function createLink(ctx: ServiceContext, request: CreateLinkInput):
   }
   await syncLinkKv(ctx.env, domain.hostname, slug, row);
   return after;
+}
+
+const conflictFailure = () =>
+  new ApiFailure(
+    409,
+    'conflict',
+    'The link changed while you were editing it. Fetch it and try again.',
+  );
+
+// The patch's value, or the current one when the key is absent (null is
+// a value: it clears the field).
+function patched<T>(value: T | undefined, current: T): T {
+  return value === undefined ? current : value;
+}
+
+// A partial change (Decision 10): the merged row is checked like a new
+// one, then written in one batch guarded by the updated_at read here,
+// with its tags and change_log row. A change that leaves the link as it
+// was writes nothing.
+export async function updateLink(
+  ctx: ServiceContext,
+  id: string,
+  input: UpdateLinkInput,
+): Promise<Link> {
+  if (Object.values(input).every((value) => value === undefined)) {
+    throw new ApiFailure(400, 'invalid_request', 'Send at least one field to change.');
+  }
+  const old = await findAccountLink(ctx, id);
+  if (old === null) {
+    throw linkNotFound();
+  }
+  let domain = { id: old.domain_id, hostname: old.hostname };
+  if (input.domain !== undefined) {
+    const found = await findAccountDomain(ctx, input.domain);
+    if (found === null) {
+      throw new ApiFailure(400, 'unknown_domain', 'No such domain in this account.');
+    }
+    domain = { id: found.id, hostname: found.hostname };
+  }
+  if (input.slug !== undefined) {
+    assertValidSlug(input.slug);
+  }
+
+  const overrides = input.ogOverrides ?? {};
+  const merged: AdminLinkRow = {
+    ...old,
+    domain_id: domain.id,
+    hostname: domain.hostname,
+    slug: patched(input.slug, old.slug),
+    destination: patched(input.destination, old.destination),
+    title: patched(input.title, old.title),
+    status: patched(input.status, old.status),
+    starts_at: patched(input.startsAt, old.starts_at),
+    expires_at: patched(input.expiresAt, old.expires_at),
+    expired_destination: patched(input.expiredDestination, old.expired_destination),
+    og_title_override: patched(overrides.title, old.og_title_override),
+    og_description_override: patched(overrides.description, old.og_description_override),
+    og_image_override: patched(overrides.image, old.og_image_override),
+    og_site_name_override: patched(overrides.siteName, old.og_site_name_override),
+    og_passthrough: patched(input.ogPassthrough, old.og_passthrough === 1) ? 1 : 0,
+    tags: patched(input.tags, old.tags),
+  };
+  for (const key of UTM_KEYS) {
+    merged[`utm_${key}`] = patched(input.utm?.[key], old[`utm_${key}`]);
+  }
+
+  checkSchedule(merged);
+  checkNoLoop(merged.destination, merged.hostname, merged.slug, 'destination');
+  if (merged.expired_destination !== null) {
+    checkNoLoop(merged.expired_destination, merged.hostname, merged.slug, 'expiredDestination');
+  }
+  const moved = merged.hostname !== old.hostname || merged.slug !== old.slug;
+  if (moved && (await slugTaken(ctx, merged.domain_id, merged.slug, id))) {
+    throw slugTakenFailure(merged.slug, merged.hostname);
+  }
+
+  // The fetched values describe the destination: refetched when it
+  // changes (or on request), cleared when it changes with 'skip'.
+  const openGraph = input.openGraph ?? 'auto';
+  const destinationChanged = merged.destination !== old.destination;
+  let og: Readonly<OgData> | null = null;
+  if (openGraph === 'refresh' || (openGraph === 'auto' && destinationChanged)) {
+    og = (await fetchOpenGraph(merged.destination)).og;
+  } else if (destinationChanged) {
+    og = EMPTY_OG;
+  }
+  if (og !== null) {
+    merged.og_title = og.title;
+    merged.og_description = og.description;
+    merged.og_image = og.image;
+    merged.og_site_name = og.siteName;
+  }
+
+  // toLink builds both objects with the same key order and sorted tags,
+  // so equal JSON means an equal link; merged still has the old
+  // updated_at.
+  const before = toLink(old);
+  if (JSON.stringify(toLink(merged)) === JSON.stringify(before)) {
+    return before;
+  }
+
+  // every change gets a new updated_at, even within one millisecond
+  merged.updated_at = toD1Time(
+    new Date(Math.max(ctx.now.getTime(), Date.parse(old.updated_at) + 1)),
+  );
+  servableLinkRecord(merged);
+  const after = toLink(merged);
+  const at = toD1Time(ctx.now);
+
+  const db = ctx.env.DB;
+  const statements = [
+    db
+      .prepare(
+        `UPDATE link SET domain_id = ?, slug = ?, destination = ?, title = ?, status = ?,
+           utm_source = ?, utm_medium = ?, utm_campaign = ?, utm_term = ?, utm_content = ?,
+           starts_at = ?, expires_at = ?, expired_destination = ?,
+           og_title = ?, og_description = ?, og_image = ?, og_site_name = ?,
+           og_title_override = ?, og_description_override = ?, og_image_override = ?,
+           og_site_name_override = ?, og_passthrough = ?, updated_at = ?
+         WHERE id = ? AND updated_at = ?`,
+      )
+      .bind(
+        merged.domain_id,
+        merged.slug,
+        merged.destination,
+        merged.title,
+        merged.status,
+        merged.utm_source,
+        merged.utm_medium,
+        merged.utm_campaign,
+        merged.utm_term,
+        merged.utm_content,
+        merged.starts_at,
+        merged.expires_at,
+        merged.expired_destination,
+        merged.og_title,
+        merged.og_description,
+        merged.og_image,
+        merged.og_site_name,
+        merged.og_title_override,
+        merged.og_description_override,
+        merged.og_image_override,
+        merged.og_site_name_override,
+        merged.og_passthrough,
+        merged.updated_at,
+        id,
+        old.updated_at,
+      ),
+  ];
+  if (input.tags !== undefined) {
+    statements.push(
+      db
+        .prepare(
+          `DELETE FROM link_tag WHERE link_id = ?1
+             AND EXISTS (SELECT 1 FROM link WHERE id = ?1 AND updated_at = ?2)`,
+        )
+        .bind(id, merged.updated_at),
+      ...tagStatements(db, ctx.accountId, id, merged.tags, at, merged.updated_at),
+    );
+  }
+  statements.push(
+    changeLogStatement(db, {
+      linkId: id,
+      actor: ctx.actor,
+      action: 'update',
+      before,
+      after,
+      at,
+      guardUpdatedAt: merged.updated_at,
+    }),
+  );
+  let result;
+  try {
+    [result] = await db.batch(statements);
+  } catch (err) {
+    rethrowAs(err, [
+      {
+        kind: 'UNIQUE',
+        target: 'link.domain_id, link.slug',
+        failure: () => slugTakenFailure(merged.slug, merged.hostname),
+      },
+    ]);
+  }
+  if (result!.meta.changes === 0) {
+    // edited or deleted since the read above; the guarded statements
+    // wrote nothing either
+    throw conflictFailure();
+  }
+
+  await syncLinkKv(ctx.env, merged.hostname, merged.slug, merged);
+  const keys = [{ hostname: merged.hostname, slug: merged.slug }];
+  if (moved) {
+    // the old short URL stops redirecting now, not at the TTL
+    await removeLinkKv(ctx.env, old.hostname, old.slug, id);
+    keys.push({ hostname: old.hostname, slug: old.slug });
+  }
+  scheduleLinkReconcile(ctx, id, keys);
+  return after;
+}
+
+// Deletes a link with its change_log row (before = the last state) in
+// one batch guarded by the updated_at read here; link_tag rows go by
+// cascade, the change_log row stays (it has no foreign key).
+export async function deleteLink(ctx: ServiceContext, id: string): Promise<void> {
+  const row = await findAccountLink(ctx, id);
+  if (row === null) {
+    throw linkNotFound();
+  }
+  const db = ctx.env.DB;
+  const [, deleted] = await db.batch([
+    changeLogStatement(db, {
+      linkId: id,
+      actor: ctx.actor,
+      action: 'delete',
+      before: toLink(row),
+      after: null,
+      at: toD1Time(ctx.now),
+      guardUpdatedAt: row.updated_at,
+    }),
+    db.prepare('DELETE FROM link WHERE id = ? AND updated_at = ?').bind(id, row.updated_at),
+  ]);
+  if (deleted!.meta.changes === 0) {
+    throw conflictFailure();
+  }
+  await removeLinkKv(ctx.env, row.hostname, row.slug, id);
+  scheduleLinkReconcile(ctx, id, [{ hostname: row.hostname, slug: row.slug }]);
 }
