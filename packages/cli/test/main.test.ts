@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { UsageError } from '../src/config.ts';
+import { RateLimitedError } from '../src/http.ts';
 import { COMMANDS, EXIT, USAGE, main } from '../src/main.ts';
 import { VERSION } from '../src/version.ts';
 import { testDeps } from './helpers/deps.ts';
@@ -67,6 +68,14 @@ describe('main', () => {
     };
     expect(await main(['demo'], deps, commands)).toBe(1);
     expect(deps.stderr).toEqual(['slingshot: boom']);
+  });
+
+  it('maps a RateLimitedError to exit 3 with its own message', async () => {
+    const deps = testDeps();
+    const error = new RateLimitedError('api.short.io', 429, 6);
+    const commands = { demo: () => Promise.reject(error) };
+    expect(await main(['demo'], deps, commands)).toBe(3);
+    expect(deps.stderr).toEqual([error.message]);
   });
 
   it('reports a thrown non-Error value', async () => {

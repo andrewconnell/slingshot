@@ -1,4 +1,5 @@
 import { resolve } from 'node:path';
+import { parseArgs, type ParseArgsOptionsConfig } from 'node:util';
 import { isHostname } from '@andrewconnell/slingshot-core/discovery';
 import type { Deps } from './deps.ts';
 
@@ -11,6 +12,23 @@ export const EXIT = {
 
 /** A mistake in how the command was invoked; exit code 2. */
 export class UsageError extends Error {}
+
+/**
+ * `parseArgs` in strict mode, with its errors turned into UsageError so
+ * a mistyped flag exits 2 with the usage hint.
+ */
+export function parseOptions<const T extends ParseArgsOptionsConfig>(
+  args: string[],
+  options: T,
+  allowPositionals = false,
+) {
+  try {
+    return parseArgs({ args, options, allowPositionals, strict: true });
+  } catch (error) {
+    // parseArgs only throws TypeError
+    throw new UsageError((error as Error).message);
+  }
+}
 
 /** A secret from the environment, never from a flag. */
 export function readSecret(deps: Deps, name: string): string {

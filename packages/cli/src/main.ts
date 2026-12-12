@@ -1,6 +1,7 @@
 import { whoami } from './commands/whoami.ts';
 import { EXIT, UsageError } from './config.ts';
 import type { Deps } from './deps.ts';
+import { RateLimitedError } from './http.ts';
 import { VERSION } from './version.ts';
 
 export { EXIT };
@@ -51,6 +52,10 @@ export async function main(
       deps.err(error.message);
       deps.err(HELP_LINE);
       return EXIT.usage;
+    }
+    if (error instanceof RateLimitedError) {
+      deps.err(error.message);
+      return EXIT.rateLimited;
     }
     const message = error instanceof Error ? error.message : String(error);
     deps.err(`slingshot: ${message}`);

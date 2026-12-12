@@ -8,7 +8,7 @@ import {
 } from '../src/slingshot/client.ts';
 import { parseApiLink } from '../src/slingshot/types.ts';
 import { testDeps } from './helpers/deps.ts';
-import { fakeFetch, jsonReply } from './helpers/fetch.ts';
+import { brokenBodyReply, fakeFetch, jsonReply } from './helpers/fetch.ts';
 
 const base = 'https://links.example.com';
 
@@ -207,6 +207,71 @@ describe('SlingshotClient', () => {
       code: null,
       message: 'The API answered 400.',
     });
+  });
+
+  it('keeps the API error body of a 5xx that outlasted its retries', async () => {
+    const { fetch, calls } = fakeFetch({
+      [`GET ${base}/api/me`]: jsonReply(503, {
+        error: { code: 'unavailable', message: 'try later' },
+      }),
+    });
+    const error = await client(fetch).api.me().catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({
+      status: 503,
+      code: 'unavailable',
+      message: 'try later',
+    });
+    expect(calls).toHaveLength(3);
+  });
+
+  it('keeps the API error body of a 5xx on createLink', async () => {
+    const { fetch, calls } = fakeFetch({
+      [`POST ${base}/api/links`]: jsonReply(500, {
+        error: { code: 'internal', message: 'oops' },
+      }),
+    });
+    const error = await client(fetch)
+      .api.createLink({})
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ status: 500, code: 'internal', message: 'oops' });
+    expect(calls).toHaveLength(1);
+  });
+
+  it('retries a body read that times out', async () => {
+    const { fetch, calls } = fakeFetch({
+      [`GET ${base}/api/me`]: [
+        brokenBodyReply(200, new DOMException('slow', 'TimeoutError')),
+        jsonReply(200, { accountId: 'a', via: 'token' }),
+      ],
+    });
+    expect(await client(fetch).api.me()).toEqual({ accountId: 'a', via: 'token' });
+    expect(calls).toHaveLength(2);
+  });
+
+  it('reports a 2xx body that is not JSON as an HttpError', async () => {
+    const { fetch } = fakeFetch({
+      [`GET ${base}/api/me`]: new Response('<html>', { status: 200 }),
+    });
+    const error = await client(fetch).api.me().catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(HttpError);
+    expect(error).not.toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({
+      status: 200,
+      message: 'links.example.com sent a response that is not JSON',
+    });
+  });
+
+  it('listLinks refuses a cursor the API already sent', async () => {
+    const first = `GET ${base}/api/links?domain=aconn.me&limit=200`;
+    const { fetch } = fakeFetch({
+      [first]: jsonReply(200, { links: [], nextCursor: 'c1' }),
+      [`${first}&cursor=c1`]: jsonReply(200, { links: [], nextCursor: 'c1' }),
+    });
+    await expect(
+      client(fetch).api.listLinks('aconn.me').next(),
+    ).rejects.toThrow('The API repeated a page cursor.');
   });
 
   it('createLink is never retried', async () => {

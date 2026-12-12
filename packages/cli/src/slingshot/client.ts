@@ -1,11 +1,7 @@
 import { parseApiOrigin, readSecret, readSetting } from '../config.ts';
 import type { Deps } from '../deps.ts';
-import {
-  HttpError,
-  readJson,
-  sendWithRetry,
-  type RetryPolicy,
-} from '../http.ts';
+import { HttpError, fetchJson, type RetryPolicy } from '../http.ts';
+import { isObj } from '../json.ts';
 import { parseApiLink, type ApiLink } from './types.ts';
 
 /** A non-2xx answer from the Slingshot API. */
@@ -18,24 +14,16 @@ const ONCE: RetryPolicy = { maxAttempts: 1, retryOn403: false };
 
 const UNEXPECTED_ANSWER = 'The API sent an answer in an unexpected shape.';
 
-function isObj(x: unknown): x is Record<string, unknown> {
-  return typeof x === 'object' && x !== null && !Array.isArray(x);
-}
-
-async function apiErrorFrom(res: Response): Promise<ApiError> {
+/** An ApiError from a status and the parsed body, when there is one. */
+function apiErrorFrom(status: number, body: unknown): ApiError {
   let code: string | null = null;
-  let message = `The API answered ${res.status}.`;
-  try {
-    const body = (await res.json()) as unknown;
-    const error = isObj(body) ? body.error : undefined;
-    if (isObj(error)) {
-      if (typeof error.code === 'string') code = error.code;
-      if (typeof error.message === 'string') message = error.message;
-    }
-  } catch {
-    // not JSON: keep the generic message
+  let message = `The API answered ${status}.`;
+  const error = isObj(body) ? body.error : undefined;
+  if (isObj(error)) {
+    if (typeof error.code === 'string') code = error.code;
+    if (typeof error.message === 'string') message = error.message;
   }
-  return new ApiError(res.status, message, code);
+  return new ApiError(status, message, code);
 }
 
 export class SlingshotClient {
@@ -54,7 +42,7 @@ export class SlingshotClient {
     path: string,
     body: unknown,
     policy: RetryPolicy,
-  ): Promise<Response> {
+  ): Promise<{ res: Response; body: unknown }> {
     const headers: Record<string, string> = {
       authorization: `Bearer ${this.token}`,
       accept: 'application/json',
@@ -65,11 +53,11 @@ export class SlingshotClient {
       init.body = JSON.stringify(body);
     }
     try {
-      return await sendWithRetry(this.deps, `${this.apiUrl}${path}`, init, policy);
+      return await fetchJson(this.deps, `${this.apiUrl}${path}`, init, policy);
     } catch (error) {
       // a 5xx that outlasted its retries is still an API answer
-      if (error instanceof HttpError && error.status !== 0) {
-        throw new ApiError(error.status, `The API answered ${error.status}.`);
+      if (error instanceof HttpError && error.status >= 500) {
+        throw apiErrorFrom(error.status, error.body);
       }
       throw error;
     }
@@ -81,9 +69,9 @@ export class SlingshotClient {
     body?: unknown,
     policy: RetryPolicy = RETRY,
   ): Promise<unknown> {
-    const res = await this.send(method, path, body, policy);
-    if (!res.ok) throw await apiErrorFrom(res);
-    return readJson(res);
+    const answer = await this.send(method, path, body, policy);
+    if (!answer.res.ok) throw apiErrorFrom(answer.res.status, answer.body);
+    return answer.body;
   }
 
   async me(): Promise<{ accountId: string; via: string }> {
@@ -99,15 +87,14 @@ export class SlingshotClient {
   }
 
   async getDomain(hostname: string): Promise<{ hostname: string } | null> {
-    const res = await this.send(
+    const { res, body } = await this.send(
       'GET',
       `/api/domains/${encodeURIComponent(hostname)}`,
       undefined,
       RETRY,
     );
     if (res.status === 404) return null;
-    if (!res.ok) throw await apiErrorFrom(res);
-    const body = await readJson(res);
+    if (!res.ok) throw apiErrorFrom(res.status, body);
     if (!isObj(body) || typeof body.hostname !== 'string') {
       throw new Error(UNEXPECTED_ANSWER);
     }
@@ -116,6 +103,7 @@ export class SlingshotClient {
 
   async *listLinks(domain: string): AsyncGenerator<ApiLink> {
     let cursor: string | null = null;
+    const seen = new Set<string>();
     do {
       const query: string =
         `domain=${encodeURIComponent(domain)}&limit=200` +
@@ -130,6 +118,10 @@ export class SlingshotClient {
       }
       for (const link of body.links) yield parseApiLink(link);
       cursor = body.nextCursor;
+      if (cursor !== null) {
+        if (seen.has(cursor)) throw new Error('The API repeated a page cursor.');
+        seen.add(cursor);
+      }
     } while (cursor !== null);
   }
 

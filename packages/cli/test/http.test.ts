@@ -4,12 +4,13 @@ import {
   Pacer,
   REQUEST_TIMEOUT_MS,
   RateLimitedError,
+  fetchJson,
   readJson,
   retryDelayMs,
   sendWithRetry,
 } from '../src/http.ts';
 import { testDeps } from './helpers/deps.ts';
-import { fakeFetch, jsonReply } from './helpers/fetch.ts';
+import { brokenBodyReply, fakeFetch, jsonReply } from './helpers/fetch.ts';
 
 const now = new Date('2026-12-12T00:00:00.000Z');
 const url = 'https://api.short.io/api/domains?limit=300&key=hidden';
@@ -261,5 +262,211 @@ describe('readJson', () => {
     expect(error).toMatchObject({
       message: 'the server sent a response that is not JSON',
     });
+  });
+});
+
+describe('sendWithRetry error handling', () => {
+  it('lets a programming error outside fetch propagate at once', async () => {
+    let calls = 0;
+    const deps = testDeps({
+      fetch: () => {
+        calls += 1;
+        return Promise.resolve({
+          status: 503,
+          headers: {
+            get() {
+              throw new Error('bug in the layer');
+            },
+          },
+        } as unknown as Response);
+      },
+    });
+    await expect(sendWithRetry(deps, url, {}, policy)).rejects.toThrow(
+      'bug in the layer',
+    );
+    expect(calls).toBe(1);
+  });
+
+  it('keeps the last network error as the cause', async () => {
+    const errors = [new Error('first'), new Error('second'), new Error('last')];
+    let calls = 0;
+    const deps = testDeps({
+      fetch: () => Promise.reject(errors[calls++] as Error),
+    });
+    const error = await sendWithRetry(deps, url, {}, policy).catch(
+      (e: unknown) => e,
+    );
+    expect(error).toMatchObject({
+      status: 0,
+      message: 'could not reach api.short.io',
+    });
+    expect((error as HttpError).cause).toBe(errors[2]);
+  });
+
+  it.each([
+    [1, 'after 1 attempt. Wait'],
+    [2, 'after 2 attempts. Wait'],
+  ])('words %s attempt(s) correctly', async (maxAttempts, text) => {
+    const { fetch } = fakeFetch({ [key]: jsonReply(429, {}) });
+    const error = await sendWithRetry(testDeps({ fetch }), url, {}, {
+      maxAttempts,
+      retryOn403: false,
+    }).catch((e: unknown) => e);
+    expect((error as Error).message).toContain(text);
+  });
+});
+
+describe('fetchJson', () => {
+  const body = { ok: true };
+
+  it('returns the response and the parsed body', async () => {
+    const { fetch } = fakeFetch({ [key]: jsonReply(200, body) });
+    const out = await fetchJson(testDeps({ fetch }), url, {}, policy);
+    expect(out.res.status).toBe(200);
+    expect(out.body).toEqual(body);
+  });
+
+  it.each([
+    ['a TypeError', new TypeError('terminated')],
+    ['a TimeoutError', new DOMException('slow', 'TimeoutError')],
+    ['an AbortError', new DOMException('stop', 'AbortError')],
+  ])('retries a body read that fails with %s', async (_name, failure) => {
+    const { fetch, calls } = fakeFetch({
+      [key]: [brokenBodyReply(200, failure), jsonReply(200, body)],
+    });
+    const deps = testDeps({ fetch });
+    const out = await fetchJson(deps, url, {}, policy);
+    expect(out.body).toEqual(body);
+    expect(calls).toHaveLength(2);
+    expect(deps.sleeps).toEqual([2000]);
+  });
+
+  it('counts body-read failures against the same attempts', async () => {
+    const failure = new TypeError('terminated');
+    const { fetch, calls } = fakeFetch({
+      [key]: [
+        jsonReply(503, {}),
+        brokenBodyReply(200, failure),
+        brokenBodyReply(200, failure),
+      ],
+    });
+    const error = await fetchJson(testDeps({ fetch }), url, {}, policy).catch(
+      (e: unknown) => e,
+    );
+    expect(calls).toHaveLength(3);
+    expect(error).toMatchObject({
+      status: 0,
+      message: 'could not reach api.short.io',
+    });
+    expect((error as HttpError).cause).toBe(failure);
+  });
+
+  it('does not call a failed body read "not JSON"', async () => {
+    const { fetch } = fakeFetch({
+      [key]: brokenBodyReply(200, new TypeError('terminated')),
+    });
+    const error = await fetchJson(testDeps({ fetch }), url, {}, policy).catch(
+      (e: unknown) => e,
+    );
+    expect((error as Error).message).not.toContain('not JSON');
+  });
+
+  it('reports a body that is not JSON and does not retry it', async () => {
+    const { fetch, calls } = fakeFetch({
+      [key]: new Response('<html>', { status: 200 }),
+    });
+    const error = await fetchJson(testDeps({ fetch }), url, {}, policy).catch(
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(HttpError);
+    expect(error).toMatchObject({
+      status: 200,
+      message: 'api.short.io sent a response that is not JSON',
+    });
+    expect(calls).toHaveLength(1);
+  });
+
+  it('keeps a non-2xx answer whose body is not JSON, with no body', async () => {
+    const { fetch, calls } = fakeFetch({
+      [key]: new Response('nope', { status: 404 }),
+    });
+    const out = await fetchJson(testDeps({ fetch }), url, {}, policy);
+    expect(out.res.status).toBe(404);
+    expect(out.body).toBeUndefined();
+    expect(calls).toHaveLength(1);
+  });
+
+  it('retries a non-2xx answer whose body read fails', async () => {
+    const { fetch, calls } = fakeFetch({
+      [key]: [
+        brokenBodyReply(404, new TypeError('terminated')),
+        jsonReply(404, { error: 'x' }),
+      ],
+    });
+    const out = await fetchJson(testDeps({ fetch }), url, {}, policy);
+    expect(out.body).toEqual({ error: 'x' });
+    expect(calls).toHaveLength(2);
+  });
+
+  it('sends once when the policy allows one attempt', async () => {
+    const { fetch, calls } = fakeFetch({
+      [key]: brokenBodyReply(200, new TypeError('terminated')),
+    });
+    const deps = testDeps({ fetch });
+    const error = await fetchJson(deps, url, {}, {
+      maxAttempts: 1,
+      retryOn403: false,
+    }).catch((e: unknown) => e);
+    expect(error).toMatchObject({ status: 0 });
+    expect(calls).toHaveLength(1);
+    expect(deps.sleeps).toEqual([]);
+  });
+
+  it('keeps the body of a 5xx that outlasted its retries', async () => {
+    const { fetch } = fakeFetch({
+      [key]: jsonReply(503, { error: { code: 'busy', message: 'later' } }),
+    });
+    const error = await fetchJson(testDeps({ fetch }), url, {}, policy).catch(
+      (e: unknown) => e,
+    );
+    expect(error).toMatchObject({
+      status: 503,
+      message: 'api.short.io answered 503',
+      body: { error: { code: 'busy', message: 'later' } },
+    });
+  });
+
+  it.each([
+    ['not JSON', () => new Response('down', { status: 503 })],
+    ['unreadable', brokenBodyReply(503, new TypeError('terminated'))],
+  ])('has no body for a final 5xx that is %s', async (_name, reply) => {
+    const { fetch } = fakeFetch({ [key]: reply });
+    const error = await fetchJson(testDeps({ fetch }), url, {}, policy).catch(
+      (e: unknown) => e,
+    );
+    expect(error).toMatchObject({ status: 503 });
+    expect((error as HttpError).body).toBeUndefined();
+  });
+
+  it('still throws RateLimitedError for an exhausted 429', async () => {
+    const { fetch } = fakeFetch({ [key]: jsonReply(429, {}) });
+    await expect(
+      fetchJson(testDeps({ fetch }), url, {}, policy),
+    ).rejects.toBeInstanceOf(RateLimitedError);
+  });
+
+  it('paces before every attempt', async () => {
+    const { fetch } = fakeFetch({
+      [key]: [brokenBodyReply(200, new TypeError('x')), jsonReply(200, body)],
+    });
+    let waits = 0;
+    const pacer = {
+      wait: () => {
+        waits += 1;
+        return Promise.resolve();
+      },
+    } as unknown as Pacer;
+    await fetchJson(testDeps({ fetch }), url, {}, policy, pacer);
+    expect(waits).toBe(2);
   });
 });

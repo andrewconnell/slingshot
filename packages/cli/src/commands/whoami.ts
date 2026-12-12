@@ -1,22 +1,11 @@
-import { parseArgs } from 'node:util';
-import { EXIT, UsageError } from '../config.ts';
+import { EXIT, parseOptions } from '../config.ts';
 import type { Deps } from '../deps.ts';
 import { ApiError, slingshotFromEnv } from '../slingshot/client.ts';
 
 export async function whoami(args: string[], deps: Deps): Promise<number> {
-  let apiUrl: string | undefined;
-  try {
-    ({
-      values: { 'api-url': apiUrl },
-    } = parseArgs({
-      args,
-      options: { 'api-url': { type: 'string' } },
-      allowPositionals: false,
-    }));
-  } catch (error) {
-    // parseArgs only throws TypeError
-    throw new UsageError((error as Error).message);
-  }
+  const {
+    values: { 'api-url': apiUrl },
+  } = parseOptions(args, { 'api-url': { type: 'string' } });
   const client = slingshotFromEnv(deps, apiUrl);
   try {
     const me = await client.me();

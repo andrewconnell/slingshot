@@ -1,3 +1,4 @@
+import { isObj, type Obj } from '../json.ts';
 export interface ApiUtm {
   source: string | null;
   medium: string | null;
@@ -25,12 +26,6 @@ export interface ApiLink {
 }
 
 const UNEXPECTED = 'The API sent a link in an unexpected shape.';
-
-type Obj = Record<string, unknown>;
-
-function isObj(x: unknown): x is Obj {
-  return typeof x === 'object' && x !== null && !Array.isArray(x);
-}
 
 function str(o: Obj, key: string): string {
   const v = o[key];

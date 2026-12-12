@@ -55,3 +55,19 @@ export function fakeFetch(routes: Record<string, Reply | Reply[]>): {
   };
   return { fetch, calls };
 }
+
+/**
+ * A reply whose headers arrive but whose body then fails with `error`,
+ * as a dropped connection or a timeout does while the body streams.
+ */
+export function brokenBodyReply(status: number, error: unknown): Reply {
+  return () =>
+    new Response(
+      new ReadableStream({
+        start(controller) {
+          controller.error(error);
+        },
+      }),
+      { status },
+    );
+}

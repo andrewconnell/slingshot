@@ -5,6 +5,7 @@ import {
   archiveDir,
   parseApiOrigin,
   parseHostnameArg,
+  parseOptions,
   readSecret,
   readSetting,
 } from '../src/config.ts';
@@ -147,5 +148,30 @@ describe('archiveDir', () => {
   it('resolves a flag against the cwd', () => {
     const deps = testDeps();
     expect(archiveDir(deps, 'out')).toBe(resolve(deps.cwd, 'out'));
+  });
+});
+
+describe('parseOptions', () => {
+  const options = {
+    'api-url': { type: 'string' },
+    force: { type: 'boolean' },
+  } as const;
+
+  it('returns the values and positionals', () => {
+    const { values, positionals } = parseOptions(
+      ['--api-url', 'https://x.test', '--force', 'one'],
+      options,
+      true,
+    );
+    expect(values).toEqual({ 'api-url': 'https://x.test', force: true });
+    expect(positionals).toEqual(['one']);
+  });
+
+  it.each([
+    ['an unknown option', ['--nope'], false],
+    ['a missing value', ['--api-url'], false],
+    ['a positional', ['one'], false],
+  ])('turns %s into a UsageError', (_name, args, allow) => {
+    expect(() => parseOptions(args, options, allow)).toThrow(UsageError);
   });
 });
