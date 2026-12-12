@@ -8,13 +8,13 @@ Every GitHub Actions repo variable and secret follows the rules below. `.github/
 
 **R2. Vendor spelled out.** `CLOUDFLARE` and `NPM`. Never `CF`, even though Cloudflare is abbreviated that way elsewhere. Never the project name `SLINGSHOT` as a prefix.
 
-**R3. Non-vendor namespaces.** `CI_<TOGGLE>` when the value only changes how a workflow runs (`CI_RELEASE_PLEASE_APP_CLIENT_ID`). `OAUTH_<PROVIDER>_CLIENT_ID` and `_CLIENT_SECRET` for sign-in provider apps (GitHub forbids names starting with `GITHUB_`, so the provider cannot lead), plus `_TEAM_ID` and `_KEY_ID` for a provider whose client secret the service signs itself. A runtime flag for a deployed service is a vendor resource attribute: `CLOUDFLARE_WORKER_ADMIN_<FLAG>`.
+**R3. Non-vendor namespaces.** `CI_<TOGGLE>` when the value only changes how a workflow runs (`CI_RELEASE_PLEASE_APP_CLIENT_ID`). `OAUTH_<PROVIDER>_CLIENT_ID` and `_CLIENT_SECRET` for sign-in provider apps (GitHub forbids names starting with `GITHUB_`, so the provider cannot lead). A runtime setting of a deployed service is a vendor resource attribute: `CLOUDFLARE_WORKER_ADMIN_<SETTING>` (`CLOUDFLARE_WORKER_ADMIN_HOSTNAME`).
 
 **R4. Environment.** Only `PRODUCTION` and `PREVIEW`, always last, and only on a name with a twin in the other environment. Both twins carry it. Never `LIVE`.
 
 **R5. Env keys mirror the setting name minus the environment word.** An uppercase key a job exports equals the setting name with `_PRODUCTION` or `_PREVIEW` stripped, so consumers see one environment-agnostic name: `CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID_PRODUCTION }}`. Code that reads the key (Worker `Env` bindings, `.dev.vars.example`) uses that same name. Exceptions are listed per setting in the registry's `envKeys`: keys a tool fixes (`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` for wrangler). Lowercase action inputs (`with: client-id:`) are not env keys and are exempt.
 
-**R6. Secret vs variable.** A value is a secret if and only if disclosing it grants an actor a capability. An identifier that only names a resource is a variable, however random it looks (`CI_DEPLOY_ENABLED` is a variable). One exception: an instance value that a public repo's workflow log would expose is a secret, because GitHub prints variables in plain text in step headers (the Cloudflare account, D1, KV and admin hostname values).
+**R6. Secret vs variable.** A value is a secret if and only if disclosing it grants an actor a capability. An identifier that only names a resource is a variable, however random it looks (`CI_DEPLOY_ENABLED` is a variable). One exception: an instance value that a public repo's workflow log would expose is a secret, because GitHub prints variables in plain text in step headers (the Cloudflare account, D1, KV links and OAuth namespace, and admin hostname values, the admin allow-list, and the OAuth client ids).
 
 **R7. Booleans end in `_ENABLED`** and hold exactly `true` or `false`. Workflows compare with `== 'true'`, or `!= 'false'` when unset must mean on. A setting with more than two values names its role instead (`_MODE`).
 

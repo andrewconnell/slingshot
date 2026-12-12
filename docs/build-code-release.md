@@ -91,15 +91,15 @@ Gated checkouts use `fetch-depth: 0` with `filter: blob:none`, because the gate 
 
 ## 4. Deploy targets
 
-The redirect deploy exists. The admin deploy and CLI publishing arrive with issues #4 and #5. Each runs the gate above.
+The redirect and admin deploys exist. CLI publishing arrives with issue #5. Each runs the gate above.
 
 | Unit | Workflow | Target | Gated | Status |
 | --- | --- | --- | --- | --- |
 | `redirect` | `deploy-slingshot-redirect.yml` | Cloudflare Worker `slingshot-redirect`, the shortlink domains | yes | active |
-| `admin` | `deploy-slingshot-admin.yml` | Cloudflare Worker `slingshot-admin`, REST API, MCP, OAuth (+ D1 migrations) | yes | arrives with issue #4 |
+| `admin` | `deploy-slingshot-admin.yml` | Cloudflare Worker `slingshot-admin`, REST API, MCP, OAuth (+ D1 migrations) | yes | active |
 | `cli` | not applicable | npm publish of `@andrewconnell/slingshot-cli` | yes | arrives with issue #5 |
 
-The redirect deploy never applies D1 migrations: the admin deploy owns them, so the redirect Worker answers 503 on D1 misses until the schema exists. The job skips unless the variable `CI_DEPLOY_ENABLED` is `true`, so forks and an instance that is not bootstrapped yet do not fail. The deploy attaches no hostnames: the CLI adds them as Custom Domains. It fills the D1 and KV ids into `wrangler.toml` at deploy time with `scripts/fill-instance-ids.mts`, because the committed file keeps placeholders.
+The redirect deploy never applies D1 migrations: `deploy-slingshot-admin.yml` owns them, so the redirect Worker answers 503 on D1 misses until the schema exists. The job skips unless the variable `CI_DEPLOY_ENABLED` is `true`, so forks and an instance that is not bootstrapped yet do not fail. Neither deploy attaches hostnames: the CLI adds them as Custom Domains, and the operator attaches the admin hostname. The admin deploy applies D1 migrations first, then deploys, so new admin code never meets an old schema. Every migration is expand/contract, because the redirect Worker deploys from the same release with no ordering (`.claude/rules/WORKERS.md`). Each deploy fills the D1 and KV ids into `wrangler.toml` at deploy time with `scripts/fill-instance-ids.mts`, because the committed file keeps placeholders.
 
 | Setting | Kind | What it is |
 | --- | --- | --- |
@@ -108,7 +108,13 @@ The redirect deploy never applies D1 migrations: the admin deploy owns them, so 
 | `CLOUDFLARE_API_TOKEN` | secret | API token from the Edit Cloudflare Workers template, scoped to the instance account. The admin deploy also needs D1 Edit. |
 | `CLOUDFLARE_D1_DATABASE_ID` | secret | The id of the D1 database, filled into `wrangler.toml` at deploy time. |
 | `CLOUDFLARE_KV_LINKS_NAMESPACE_ID` | secret | The id of the `LINKS` KV namespace, filled into `wrangler.toml` at deploy time. |
-| `CLOUDFLARE_WORKER_ADMIN_HOSTNAME` | secret | The admin Worker's hostname, passed to the redirect Worker with `wrangler deploy --var`. |
+| `CLOUDFLARE_KV_OAUTH_NAMESPACE_ID` | secret | The id of the OAuth KV namespace (binding `OAUTH_KV`), filled into the admin `wrangler.toml` at deploy time. |
+| `CLOUDFLARE_WORKER_ADMIN_HOSTNAME` | secret | The admin Worker's hostname, passed to both Workers with `wrangler deploy --var`. |
+| `CLOUDFLARE_WORKER_ADMIN_ALLOWED_IDENTITIES` | secret | The identities allowed to sign in to the admin Worker. Reaches the Worker as a Worker secret, not a var. |
+| `OAUTH_GITHUB_CLIENT_ID` | secret | The GitHub OAuth app's client id, passed to the admin Worker with `wrangler deploy --var`. |
+| `OAUTH_GITHUB_CLIENT_SECRET` | secret | The GitHub OAuth app's client secret, delivered as a Worker secret. |
+| `OAUTH_MICROSOFT_CLIENT_ID` | secret | The Microsoft Entra app's client id, passed to the admin Worker with `wrangler deploy --var`. |
+| `OAUTH_MICROSOFT_CLIENT_SECRET` | secret | The Microsoft Entra app's client secret, delivered as a Worker secret. |
 
 Instance values are secrets even though they only name resources, because GitHub shows variable values in plain text in the step headers of public logs, while secrets show as `***`. `CI_DEPLOY_ENABLED` stays a variable: it is a feature switch, not an instance value.
 
@@ -130,7 +136,9 @@ Deploy workflows are path-gated to their package and `core`, the root `package.j
 
 **Deploy something the gate is holding.** Merge the release PR. That is the intended path.
 
-**Force a deploy anyway.** `gh workflow run deploy-slingshot-redirect.yml -f force=true`. Dispatch respects the gate by default, and `force` is unavailable to automatic triggers.
+**Force a deploy anyway.** `gh workflow run deploy-slingshot-redirect.yml -f force=true` (or `deploy-slingshot-admin.yml`). Dispatch respects the gate by default, and `force` is unavailable to automatic triggers.
+
+**Bootstrap the admin Worker.** Follow `packages/admin/README.md` > "Deploy your instance".
 
 **Check what the gate would decide.**
 

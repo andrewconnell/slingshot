@@ -17,6 +17,8 @@ test('conforming names pass', () => {
     'CI_RELEASE_PLEASE_APP_CLIENT_ID',
     'CI_RELEASE_PLEASE_APP_PRIVATE_KEY',
     'OAUTH_GITHUB_CLIENT_SECRET',
+    'CLOUDFLARE_WORKER_ADMIN_ALLOWED_IDENTITIES',
+    'CLOUDFLARE_KV_OAUTH_NAMESPACE_ID',
   ]) {
     assert.deepEqual(conventionViolations(n), [], n);
   }
@@ -55,9 +57,12 @@ test('OAUTH names have a fixed shape', () => {
   assert.match(conventionViolations('OAUTH_APPLE_SIGNING_KEY').join(), /OAUTH_<PROVIDER>/);
 });
 
-test('OAUTH allows the Apple signing ids beside the client id and secret', () => {
-  for (const name of ['OAUTH_APPLE_CLIENT_ID', 'OAUTH_APPLE_CLIENT_SECRET', 'OAUTH_APPLE_TEAM_ID', 'OAUTH_APPLE_KEY_ID']) {
+test('OAUTH allows only the client id and secret', () => {
+  for (const name of ['OAUTH_GITHUB_CLIENT_ID', 'OAUTH_MICROSOFT_CLIENT_ID', 'OAUTH_MICROSOFT_CLIENT_SECRET']) {
     assert.deepEqual(conventionViolations(name), [], name);
+  }
+  for (const name of ['OAUTH_APPLE_TEAM_ID', 'OAUTH_APPLE_KEY_ID']) {
+    assert.match(conventionViolations(name).join(), /OAUTH_<PROVIDER>/, name);
   }
 });
 

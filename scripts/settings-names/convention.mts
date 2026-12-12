@@ -32,10 +32,8 @@ export function conventionViolations(name: string): string[] {
   words.forEach((w: string, i: number) => {
     if (ENV_WORDS.includes(w) && i !== words.length - 1) v.push(`R4 '${w}' must be the last word`);
   });
-  // TEAM_ID and KEY_ID are for a provider (Apple) whose client secret is
-  // a JWT the service signs, which needs both.
-  if (words[0] === 'OAUTH' && !/^OAUTH_[A-Z0-9]+_(?:CLIENT_ID|CLIENT_SECRET|TEAM_ID|KEY_ID)$/.test(name)) {
-    v.push('R3 OAuth names are OAUTH_<PROVIDER>_ then CLIENT_ID, CLIENT_SECRET, TEAM_ID or KEY_ID');
+  if (words[0] === 'OAUTH' && !/^OAUTH_[A-Z0-9]+_(?:CLIENT_ID|CLIENT_SECRET)$/.test(name)) {
+    v.push('R3 OAuth names are OAUTH_<PROVIDER>_CLIENT_ID or OAUTH_<PROVIDER>_CLIENT_SECRET');
   }
   return v;
 }

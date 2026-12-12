@@ -8,6 +8,12 @@
     { "name": "CLOUDFLARE_API_TOKEN", "kind": "secret", "source": "Cloudflare dashboard > My Profile > API Tokens: a token from the Edit Cloudflare Workers template, scoped to the instance account; the admin deploy also needs D1 Edit" },
     { "name": "CLOUDFLARE_D1_DATABASE_ID", "kind": "secret", "source": "Cloudflare dashboard > Storage & Databases > D1: the id of the slingshot database" },
     { "name": "CLOUDFLARE_KV_LINKS_NAMESPACE_ID", "kind": "secret", "source": "Cloudflare dashboard > Storage & Databases > KV: the id of the links namespace" },
-    { "name": "CLOUDFLARE_WORKER_ADMIN_HOSTNAME", "kind": "secret", "source": "the hostname the admin Worker is served on (issue #4)" }
+    { "name": "CLOUDFLARE_WORKER_ADMIN_HOSTNAME", "kind": "secret", "source": "the hostname the admin Worker is served on; passed to the admin and redirect Workers" },
+    { "name": "CLOUDFLARE_KV_OAUTH_NAMESPACE_ID", "kind": "secret", "source": "Cloudflare dashboard > Storage & Databases > KV: the id of the OAuth namespace (binding OAUTH_KV)" },
+    { "name": "CLOUDFLARE_WORKER_ADMIN_ALLOWED_IDENTITIES", "kind": "secret", "source": "the identities allowed to sign in to the admin Worker, comma or whitespace separated github:<user id> and microsoft:<tid>/<oid> entries; the admin Worker's refusal page shows a person's own value" },
+    { "name": "OAUTH_GITHUB_CLIENT_ID", "kind": "secret", "source": "GitHub > Settings > Developer settings > OAuth Apps > the Slingshot app: the Client ID" },
+    { "name": "OAUTH_GITHUB_CLIENT_SECRET", "kind": "secret", "source": "GitHub > Settings > Developer settings > OAuth Apps > the Slingshot app > Generate a new client secret" },
+    { "name": "OAUTH_MICROSOFT_CLIENT_ID", "kind": "secret", "source": "Microsoft Entra admin center > App registrations > the Slingshot app > Overview: the Application (client) ID" },
+    { "name": "OAUTH_MICROSOFT_CLIENT_SECRET", "kind": "secret", "source": "Microsoft Entra admin center > App registrations > the Slingshot app > Certificates & secrets > New client secret" }
   ]
 }
