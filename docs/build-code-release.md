@@ -131,6 +131,99 @@ node scripts/which-units.mts --pending --unit .
 
 **Rotate the release-please App key.** Generate a new key on the App's settings page, run `gh secret set CI_RELEASE_PLEASE_APP_PRIVATE_KEY < key.pem`, then delete the old key.
 
+### Repository settings (one-time bootstrap)
+
+```bash
+REPO=$(gh repo view --json nameWithOwner -q .nameWithOwner)
+```
+
+1. Allow squash merges only, take the squash title from the PR, delete branches on merge, and turn off the wiki and projects.
+
+   ```bash
+   gh api -X PATCH repos/$REPO -F allow_squash_merge=true -F allow_merge_commit=false -F allow_rebase_merge=false -f squash_merge_commit_title=PR_TITLE -f squash_merge_commit_message=COMMIT_MESSAGES -F delete_branch_on_merge=true -F has_wiki=false -F has_projects=false
+   ```
+
+1. Enable Actions, require SHA pinning for third-party actions, and limit the default token to read access.
+
+   ```bash
+   gh api -X PUT repos/$REPO/actions/permissions -F enabled=true -f allowed_actions=all -F sha_pinning_required=true
+   gh api -X PUT repos/$REPO/actions/permissions/workflow -f default_workflow_permissions=read -F can_approve_pull_request_reviews=false
+   gh api -X PUT repos/$REPO/actions/permissions/fork-pr-contributor-approval -f approval_policy=first_time_contributors
+   gh api -X PUT repos/$REPO/actions/permissions/artifact-and-log-retention -F days=60
+   ```
+
+1. Enable secret scanning and push protection, then turn on private vulnerability reporting.
+
+   ```bash
+   gh api -X PATCH repos/$REPO --input - <<< '{"security_and_analysis":{"secret_scanning":{"status":"enabled"},"secret_scanning_push_protection":{"status":"enabled"}}}'
+   gh api -X PUT repos/$REPO/private-vulnerability-reporting
+   ```
+
+1. Create the `Lockdown main` ruleset on the default branch. The JSON body is pretty-printed here, and `--input -` reads it from the heredoc.
+
+   ```bash
+   gh api -X POST repos/$REPO/rulesets --input - <<'EOF'
+   {
+     "name": "Lockdown main",
+     "target": "branch",
+     "enforcement": "active",
+     "conditions": {
+       "ref_name": {
+         "include": ["~DEFAULT_BRANCH"],
+         "exclude": []
+       }
+     },
+     "bypass_actors": [
+       {
+         "actor_id": 5,
+         "actor_type": "RepositoryRole",
+         "bypass_mode": "always"
+       }
+     ],
+     "rules": [
+       { "type": "non_fast_forward" },
+       { "type": "required_signatures" },
+       {
+         "type": "pull_request",
+         "parameters": {
+           "required_approving_review_count": 0,
+           "dismiss_stale_reviews_on_push": false,
+           "require_code_owner_review": false,
+           "require_last_push_approval": false,
+           "required_review_thread_resolution": false,
+           "allowed_merge_methods": ["squash"]
+         }
+       },
+       {
+         "type": "required_status_checks",
+         "parameters": {
+           "strict_required_status_checks_policy": false,
+           "do_not_enforce_on_create": false,
+           "required_status_checks": [
+             { "context": "Run scripts/ unit tests" },
+             { "context": "Audit workflows with zizmor" },
+             { "context": "Verify workflow lockfile" },
+             { "context": "package-tests" }
+           ]
+         }
+       }
+     ]
+   }
+   EOF
+   ```
+
+   > [!NOTE]
+   > Required checks match the job's display `name:`, not its job id. If a job in `test-scripts.yml` or `test-packages.yml` is renamed, update the ruleset in the same PR, or the check stays pending and blocks every merge.
+
+1. Install the release-please GitHub App on this repository by hand. Then set the variable `CI_RELEASE_PLEASE_APP_CLIENT_ID` and the secret `CI_RELEASE_PLEASE_APP_PRIVATE_KEY`.
+
+1. Confirm the ruleset and the merge settings took effect.
+
+   ```bash
+   gh api repos/$REPO/rulesets
+   gh repo view $REPO --json squashMergeAllowed,mergeCommitAllowed,rebaseMergeAllowed,deleteBranchOnMerge
+   ```
+
 ## 7. Failure modes
 
 **A release train stalls silently.** Symptom: the release PR merged, `.release-please-manifest.json` and the changelog updated, but there is no git tag and no GitHub Release, the PR is stuck on `autorelease: pending`, and the workflow still reports `success`. Cause: release-please could not re-parse the merged PR's title, either through a title pattern with two bracket groups or through **hand-editing a release PR title before merging**. Don't retitle release PRs. Recovery: push the missing tag by hand on the merged release commit (`git tag slingshot@X.Y.Z <release-commit> && git push origin slingshot@X.Y.Z`), then create the GitHub Release for it (`gh release create slingshot@X.Y.Z --generate-notes`).
