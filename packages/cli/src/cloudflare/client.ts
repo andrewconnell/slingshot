@@ -123,8 +123,11 @@ export class CloudflareClient {
     };
   }
 
-  private async list(path: string): Promise<Record<string, unknown>[]> {
-    const { result, total } = await this.call('GET', path);
+  private async list(
+    path: string,
+    policy: RetryPolicy = RETRY,
+  ): Promise<Record<string, unknown>[]> {
+    const { result, total } = await this.call('GET', path, undefined, policy);
     if (!Array.isArray(result) || !result.every(isObj)) {
       throw new CloudflareError(UNEXPECTED_ANSWER);
     }
@@ -183,9 +186,15 @@ export class CloudflareClient {
     return domains.filter((d) => d.hostname === hostname);
   }
 
-  async listDnsRecords(zoneId: string, name: string): Promise<DnsRecord[]> {
+  /** `patient` waits out a rate limit as long as a restore does. */
+  async listDnsRecords(
+    zoneId: string,
+    name: string,
+    patient = false,
+  ): Promise<DnsRecord[]> {
     const entries = await this.list(
       `/zones/${encodeURIComponent(zoneId)}/dns_records?name=${encodeURIComponent(name)}&per_page=100`,
+      patient ? RESTORE : RETRY,
     );
     const records = entries.map((entry) => {
       if (

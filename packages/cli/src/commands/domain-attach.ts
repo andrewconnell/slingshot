@@ -37,7 +37,6 @@ export interface AttachFollowUp {
 export const ATTACH_FOLLOW_UPS: readonly AttachFollowUp[] = [];
 
 const USAGE = 'Usage: slingshot domain attach <hostname> [options]';
-const RECORDS_FILE = 'dns-records-before-attach.json';
 const BLOCKING_TYPES = new Set(['A', 'AAAA', 'CNAME']);
 
 const LIMITED = 'Cloudflare rate limited the request.';
@@ -52,25 +51,30 @@ function sentence(error: unknown): string {
 
 /**
  * Puts back every saved record the zone no longer has, judged from a
- * fresh listing and not from a count of what was deleted. Returns how
- * many it restored.
+ * fresh listing and not from a count of what was deleted. Every
+ * missing record is tried, even after one fails. A listing that fails
+ * throws; otherwise the result says how many of the missing records
+ * were put back and what the first failure was.
  */
 async function restoreRecords(
   cloudflare: CloudflareClient,
   zoneId: string,
   host: string,
   saved: DnsRecord[],
-): Promise<number> {
-  const now = await cloudflare.listDnsRecords(zoneId, host);
+): Promise<{ restored: number; missing: number; failure: unknown }> {
+  const now = await cloudflare.listDnsRecords(zoneId, host, true);
+  const missing = saved.filter(
+    (record) =>
+      !now.some(
+        (r) =>
+          r.type === record.type &&
+          r.name === record.name &&
+          r.content === record.content,
+      ),
+  );
   let restored = 0;
-  for (const record of saved) {
-    const there = now.some(
-      (r) =>
-        r.type === record.type &&
-        r.name === record.name &&
-        r.content === record.content,
-    );
-    if (there) continue;
+  let failure: unknown = null;
+  for (const record of missing) {
     const body: NewDnsRecord = {
       type: record.type,
       name: record.name,
@@ -80,12 +84,21 @@ async function restoreRecords(
     };
     const raw = record.raw;
     if (typeof raw.comment === 'string') body.comment = raw.comment;
-    if (Array.isArray(raw.tags)) body.tags = raw.tags as string[];
+    if (
+      Array.isArray(raw.tags) &&
+      raw.tags.every((tag) => typeof tag === 'string')
+    ) {
+      body.tags = raw.tags as string[];
+    }
     if (isObj(raw.settings)) body.settings = raw.settings;
-    await cloudflare.createDnsRecord(zoneId, body);
-    restored += 1;
+    try {
+      await cloudflare.createDnsRecord(zoneId, body);
+      restored += 1;
+    } catch (error) {
+      failure ??= error;
+    }
   }
-  return restored;
+  return { restored, missing: missing.length, failure };
 }
 
 const describe = (r: DnsRecord) => `${r.type} ${r.name} → ${r.content}`;
@@ -222,14 +235,25 @@ export async function domainAttach(
       deps.err(reason);
       return EXIT.problems;
     }
-    let restored: number;
+    const manual = (detail: string) =>
+      `Restore failed: ${detail} Restore the records in ${file} in the Cloudflare dashboard now.`;
+    let result: Awaited<ReturnType<typeof restoreRecords>>;
     try {
-      restored = await restoreRecords(cloudflare, zone.id, host, records);
+      result = await restoreRecords(cloudflare, zone.id, host, records);
     } catch (failure) {
-      const manual = `Restore failed: ${sentence(failure)} Restore the records in ${file} in the Cloudflare dashboard now.`;
       // a rate-limit line would tell the operator to run it again
       if (!limited) deps.err(reason);
-      deps.err(manual);
+      deps.err(manual(sentence(failure)));
+      return EXIT.problems;
+    }
+    const { restored, missing } = result;
+    if (result.failure !== null) {
+      if (!limited) deps.err(reason);
+      deps.err(
+        manual(
+          `${sentence(result.failure)} Restored ${restored} of ${missing} DNS ${plural(missing, 'record', 'records')}.`,
+        ),
+      );
       return EXIT.problems;
     }
     if (limited) {

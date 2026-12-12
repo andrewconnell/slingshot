@@ -381,7 +381,7 @@ describe('domain attach and a restore', () => {
     expect(await domainAttach(['aconn.me', '--replace-records'], deps)).toBe(1);
     expect(count(calls, 'POST')).toBe(6);
     expect(deps.stderr).toEqual([
-      `Restore failed: Cloudflare rate limited the request. Restore the records in ${recordsFile(deps)} in the Cloudflare dashboard now.`,
+      `Restore failed: Cloudflare rate limited the request. Restored 0 of 1 DNS record. Restore the records in ${recordsFile(deps)} in the Cloudflare dashboard now.`,
     ]);
   });
 
@@ -392,6 +392,58 @@ describe('domain attach and a restore', () => {
     expect(deps.stderr).toEqual([
       'Cloudflare rate limited the request. Nothing changed. Run the same command again later.',
     ]);
+  });
+
+  it('retries the listing for the restore through a 429', async () => {
+    const { deps, calls } = setup({
+      [recordsRoute]: [ok([cname]), limited, limited, limited, none],
+      [putRoute]: limited,
+    });
+    expect(await domainAttach(['aconn.me', '--replace-records'], deps)).toBe(3);
+    expect(count(calls, 'POST')).toBe(1);
+    expect(deps.stderr).toEqual([
+      'Cloudflare rate limited the request. Nothing changed and the DNS records are restored. Run the same command again later.',
+    ]);
+  });
+
+  it('tries every record and counts what it restored when one fails', async () => {
+    const second = { ...cname, id: 'r3', type: 'A', content: '192.0.2.1' };
+    const { deps, calls } = setup({
+      [recordsRoute]: [ok([cname, second]), none],
+      [deleteRoute]: ok({ id: 'r1' }),
+      [`DELETE ${CLOUDFLARE_API}/zones/z1/dns_records/r3`]: ok({ id: 'r3' }),
+      [putRoute]: failure(1, 'denied'),
+      [postRoute]: [failure(81057, 'exists'), ok({ id: 'n' })],
+    });
+    expect(await domainAttach(['aconn.me', '--replace-records'], deps)).toBe(1);
+    expect(count(calls, 'POST')).toBe(2);
+    expect(deps.stderr).toEqual([
+      'Attach failed: Cloudflare: denied.',
+      `Restore failed: Cloudflare: exists. Restored 1 of 2 DNS records. Restore the records in ${recordsFile(deps)} in the Cloudflare dashboard now.`,
+    ]);
+  });
+
+  it('names only the manual restore when the listing stays rate limited', async () => {
+    const { deps, calls } = setup({
+      [recordsRoute]: [ok([cname]), limited],
+      [putRoute]: limited,
+    });
+    expect(await domainAttach(['aconn.me', '--replace-records'], deps)).toBe(1);
+    expect(count(calls, 'POST')).toBe(0);
+    expect(deps.stderr).toEqual([
+      `Restore failed: Cloudflare rate limited the request. Restore the records in ${recordsFile(deps)} in the Cloudflare dashboard now.`,
+    ]);
+  });
+
+  it('sends only string tags', async () => {
+    const odd = { ...cname, tags: ['ok', 3] };
+    const { deps, calls } = setup({
+      [recordsRoute]: [ok([odd]), none],
+      [putRoute]: failure(1, 'denied'),
+    });
+    await domainAttach(['aconn.me', '--replace-records'], deps);
+    const post = calls.find((c) => c.method === 'POST');
+    expect(JSON.parse(post?.body ?? '{}')).not.toHaveProperty('tags');
   });
 
   it('restores what is missing from a fresh listing, not what it counted', async () => {
