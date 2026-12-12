@@ -199,11 +199,11 @@ The Worker also sets `global_fetch_strictly_public`. The policy is in ADR [0015]
 
 Every link change runs in this order (ADR [0014](../../docs/adrs/0014-admin-writes-go-through-services-with-kv-write-through-and-reconcile.md)):
 
-1. One D1 `batch()`: the `change_log` row (`before` and `after` as API `Link` objects), then the link and its tags. An edit or delete writes the `change_log` row only if the link's `updated_at` did not change since the read. The other statements run only if that row exists. Otherwise nothing is written and the API answers `409 conflict`.
+1. One D1 `batch()` with the link, its tags and a `change_log` row (`before` and `after` as API `Link` objects). A create inserts the link, then the `change_log` row, then the tags. An edit or delete writes the `change_log` row first, and only if the link's `updated_at` did not change since the read. The link and tag statements run only if that row exists. Otherwise nothing is written and the API answers `409 conflict`.
 1. An awaited KV write of the new record (or a delete), before the response. A failed KV write is retried once after 1.1 s.
 1. After an edit or delete, a reconcile about 10 s later (in `waitUntil`) writes KV again from D1, for the old and the new key. It undoes a redirect Worker write-back of the old row that landed after step 2.
 
-Domain changes write KV and reconcile the same way, without `change_log`. A `PATCH` that changes nothing writes nothing.
+Domain changes write KV and reconcile the same way, without `change_log`. A link `PATCH` that changes nothing writes nothing. A domain or template `PATCH` always writes: it sets `updated_at`, and a domain `PATCH` also writes KV and schedules the reconcile.
 
 If the KV write still fails, the change is committed and the API answers success. It logs `slingshot: kv sync failed` with the link or domain id. A new link is then served from D1 once the redirect Worker's cached not-found expires (at most 120 s). A failed edit or delete is repaired by the reconcile. If that also fails, the old record stays until its 14-day TTL or the next save.
 
