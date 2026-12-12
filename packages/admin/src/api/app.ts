@@ -5,6 +5,7 @@ import { parseAuthProps, type AuthProps } from '../auth/props';
 import { adminOrigin } from '../config';
 import { apiError, unauthorized } from '../http';
 import { registerMeRoutes } from './me';
+import { registerTokenRoutes } from './tokens';
 
 export type ApiEnv = { Bindings: Env; Variables: { auth: AuthProps } };
 
@@ -48,5 +49,6 @@ export function createApiApp(): OpenAPIHono<ApiEnv> {
     return apiError('internal_error', 'Something went wrong.', 500);
   });
   registerMeRoutes(app);
+  registerTokenRoutes(app);
   return app;
 }
