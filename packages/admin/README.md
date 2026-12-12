@@ -121,11 +121,13 @@ The Worker never holds a Cloudflare API token. Only the deploy workflow does, as
     | `CLOUDFLARE_KV_LINKS_NAMESPACE_ID` | The `LINKS` namespace id |
     | `CLOUDFLARE_KV_OAUTH_NAMESPACE_ID` | The `OAUTH_KV` namespace id |
     | `CLOUDFLARE_WORKER_ADMIN_HOSTNAME` | The admin hostname, lowercase (for example `links.example.com`) |
-    | `CLOUDFLARE_WORKER_ADMIN_ALLOWED_IDENTITIES` | The allow-list (see above) |
+    | `CLOUDFLARE_WORKER_ADMIN_ALLOWED_IDENTITIES` | The allow-list. For the first deploy use the placeholder below |
     | `OAUTH_GITHUB_CLIENT_ID` | The GitHub OAuth app's client id |
     | `OAUTH_GITHUB_CLIENT_SECRET` | The GitHub OAuth app's client secret |
     | `OAUTH_MICROSOFT_CLIENT_ID` | The Entra app's application (client) id |
     | `OAUTH_MICROSOFT_CLIENT_SECRET` | The Entra app's client secret value |
+
+    Enter each value at the prompt of `gh secret set <NAME>`, or pipe it from stdin. Never pass it with `--body`, which puts it in your shell history and process list.
 
     Every instance value is a secret, not a variable: a public log prints variable values in plain text in the step headers and masks secrets as `***` (`docs/ci-naming-conventions.md` R6).
 1. Set the feature switch, the only variable:
@@ -136,8 +138,14 @@ The Worker never holds a Cloudflare API token. Only the deploy workflow does, as
 
 1. Run the `deploy-slingshot-admin.yml` workflow (`Deploy slingshot-admin`). It applies the D1 migrations, then deploys the Worker.
 1. In the Cloudflare dashboard, attach the admin hostname to `slingshot-admin` as a Workers Custom Domain. The deploy never attaches domains.
-1. Sign in once from an MCP client to see your identity key, add it to `CLOUDFLARE_WORKER_ADMIN_ALLOWED_IDENTITIES`, and deploy again.
+1. Sign in once from an MCP client. The Worker answers with the 403 "Sign-in refused" page, which shows your own identity key. Put that key in `CLOUDFLARE_WORKER_ADMIN_ALLOWED_IDENTITIES` and deploy again.
 
-The first deploy before the allow-list holds your key is expected: the allow-list secret must be non-empty to deploy, so start with a placeholder entry such as `github:1`.
+The allow-list secret is set in step 4, before you know your key, and it must not be empty, because the deploy's settings check fails on an empty value. Use this placeholder for the first deploy. It parses, but Entra never issues a nil tenant or object id, so the Worker denies everyone:
+
+```text
+microsoft:00000000-0000-0000-0000-000000000000/00000000-0000-0000-0000-000000000000
+```
+
+Do not use a real-looking entry such as `github:1`: that is a real GitHub account, and it could sign in. A malformed entry makes sign-in answer `500` without showing your key, so copy the placeholder exactly.
 
 The deploy workflow fills the D1 and KV ids into `wrangler.toml` at deploy time, uploads the allow-list and both client secrets as Worker secrets, and passes the hostname and both client ids as plain Worker vars. See [`docs/build-code-release.md`](../../docs/build-code-release.md) for the release gate and the runbook.
