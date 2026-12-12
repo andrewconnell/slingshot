@@ -20,6 +20,7 @@ on:
       - 'packages/core/**'
       - 'package.json'
       - 'package-lock.json'
+      - 'tsconfig.base.json'
       - '.github/workflows/deploy-slingshot-redirect.yml'
       - '!**/*.md'
   workflow_dispatch:
@@ -87,4 +88,9 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_WORKER_ADMIN_HOSTNAME: ${{ vars.CLOUDFLARE_WORKER_ADMIN_HOSTNAME }}
-        run: npx wrangler deploy --var "CLOUDFLARE_WORKER_ADMIN_HOSTNAME:$CLOUDFLARE_WORKER_ADMIN_HOSTNAME"
+        run: |
+          # wrangler prints its bindings table in the public log, and
+          # GitHub masks secrets but not variables
+          [[ -n "$CLOUDFLARE_ACCOUNT_ID" ]] && echo "::add-mask::$CLOUDFLARE_ACCOUNT_ID"
+          [[ -n "$CLOUDFLARE_WORKER_ADMIN_HOSTNAME" ]] && echo "::add-mask::$CLOUDFLARE_WORKER_ADMIN_HOSTNAME"
+          npx wrangler deploy --var "CLOUDFLARE_WORKER_ADMIN_HOSTNAME:$CLOUDFLARE_WORKER_ADMIN_HOSTNAME"

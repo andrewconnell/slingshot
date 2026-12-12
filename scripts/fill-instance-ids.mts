@@ -2,7 +2,14 @@
 // committed files keep PLACEHOLDER_SET_BY_BOOTSTRAP because this repo
 // is public (scripts/no-committed-ids.mts guards that); CI reads the
 // real ids from GitHub variables and rewrites the file in the runner's
-// checkout just before `wrangler deploy`.
+// checkout just before `wrangler deploy`. The filled file is
+// single-use in the CI checkout: never commit it or upload it as an
+// artifact. Under GitHub Actions the script masks both ids in the log
+// first, because wrangler prints its bindings table there and GitHub
+// masks secrets but not variables.
+//
+// Limit: the KV line match ignores the binding name, so a file may hold
+// one KV namespace today. Issue #3 extends this per binding.
 //
 //   CLOUDFLARE_D1_DATABASE_ID=... CLOUDFLARE_KV_LINKS_NAMESPACE_ID=... \
 //     node scripts/fill-instance-ids.mts packages/redirect/wrangler.toml
@@ -63,6 +70,11 @@ function main(argv: string[], env: NodeJS.ProcessEnv): void {
   }
   const d1DatabaseId = env.CLOUDFLARE_D1_DATABASE_ID ?? '';
   const kvLinksId = env.CLOUDFLARE_KV_LINKS_NAMESPACE_ID ?? '';
+  if (env.GITHUB_ACTIONS === 'true') {
+    for (const value of [d1DatabaseId, kvLinksId]) {
+      if (value !== '') console.log(`::add-mask::${value}`);
+    }
+  }
   const out = fillInstanceIds(readFileSync(file, 'utf8'), {
     d1DatabaseId,
     kvLinksId,

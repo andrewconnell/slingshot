@@ -110,7 +110,7 @@ The redirect deploy never applies D1 migrations: the admin deploy owns them, so 
 | `CLOUDFLARE_KV_LINKS_NAMESPACE_ID` | variable | The id of the `LINKS` KV namespace, filled into `wrangler.toml` at deploy time. |
 | `CLOUDFLARE_WORKER_ADMIN_HOSTNAME` | variable | The admin Worker's hostname, passed to the redirect Worker with `wrangler deploy --var`. |
 
-Deploy workflows are path-gated to their package and `core`, the root `package.json` and `package-lock.json` (the release commit changes only those, so leaving them out would mean a release never deploys), and the workflow file itself, with a `!**/*.md` negation, so documentation edits alone do not redeploy. The tests and builds are **never** gated. Only the deploy step and the jobs downstream of it wait, so `main` stays validated even while a deploy is held. Tests gate pull requests, never deploys (ADR [0006](adrs/0006-tests-gate-prs-not-deploys.md)).
+Deploy workflows are path-gated to their package and `core`, the root `package.json`, `package-lock.json` and `tsconfig.base.json` (the release commit changes only the first two, so leaving them out would mean a release never deploys), and the workflow file itself, with a `!**/*.md` negation, so documentation edits alone do not redeploy. The tests and builds are **never** gated. Only the deploy step and the jobs downstream of it wait, so `main` stays validated even while a deploy is held. Tests gate pull requests, never deploys (ADR [0006](adrs/0006-tests-gate-prs-not-deploys.md)).
 
 ## 5. Skip markers
 

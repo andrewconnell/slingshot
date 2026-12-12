@@ -75,7 +75,7 @@ test('throws on a leftover preview_id placeholder', () => {
         `${DB_LINE}\n${KV_LINE}\npreview_id = "${PLACEHOLDER}"\n`,
         IDS,
       ),
-    /placeholder/i,
+    /remains/,
   );
 });
 
@@ -122,4 +122,35 @@ test('CLI rewrites the file in place when both env vars are set', () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+function runWithEnv(extra: Record<string, string>) {
+  const dir = mkdtempSync(join(tmpdir(), 'fill-ids-'));
+  try {
+    const file = join(dir, 'wrangler.toml');
+    copyFileSync(join(REPO_ROOT, 'packages/redirect/wrangler.toml'), file);
+    return spawnSync(process.execPath, [SCRIPT, file], {
+      env: {
+        CLOUDFLARE_D1_DATABASE_ID: D1,
+        CLOUDFLARE_KV_LINKS_NAMESPACE_ID: KV,
+        ...extra,
+      },
+      encoding: 'utf8',
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('CLI masks both ids when GITHUB_ACTIONS is true', () => {
+  const r = runWithEnv({ GITHUB_ACTIONS: 'true' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(r.stdout.includes(`::add-mask::${D1}\n`));
+  assert.ok(r.stdout.includes(`::add-mask::${KV}\n`));
+});
+
+test('CLI prints no mask lines outside GitHub Actions', () => {
+  const r = runWithEnv({});
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(!r.stdout.includes('::add-mask::'));
 });
