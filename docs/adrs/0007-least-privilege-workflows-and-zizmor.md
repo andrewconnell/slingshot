@@ -17,7 +17,7 @@ actionlint checks workflow syntax and types only. Nothing else audits GitHub Act
 
 - Third-party actions are pinned to full commit SHAs (`scripts/actions-pinned.test.mts`).
 - No workflow uses `pull_request_target` or `workflow_run`.
-- The repo is public, so zizmor findings can also go to Code Scanning, but the gate below does not depend on it.
+- The repo is public, so Code Scanning is free. The `zizmor` job runs the action twice: an informational SARIF upload to Code Scanning, then the gate. The gate does not depend on the upload.
 
 ### Goals
 
@@ -44,7 +44,8 @@ actionlint checks workflow syntax and types only. Nothing else audits GitHub Act
 **Option 3: code scanning with zizmor SARIF output only.**
 
 - Pros: findings tracked in the Security tab.
-- Cons: findings do not block the PR that introduces them.
+- Cons: findings do not block the PR that introduces them. In SARIF mode the action never fails on findings, so it cannot be the gate.
+- Outcome: rejected as the gate, adopted as a second, informational step (see Amendments).
 
 ## Decision
 
@@ -52,9 +53,9 @@ actionlint checks workflow syntax and types only. Nothing else audits GitHub Act
 | --- | --- |
 | Chosen Solution | Option 1 |
 | Rationale | Least privilege only holds if a check enforces it, and zizmor is the purpose-built tool |
-| Rejected Alternatives | Option 2 decays; Option 3 reports but does not gate |
+| Rejected Alternatives | Option 2 decays; Option 3 reports but does not gate, so it runs only as an informational extra |
 | Key Assumptions | zizmor's medium-and-above audits have a low false-positive rate on this repo |
-| Implementation Outline | `.github/zizmor.yml`, `npm run lint:workflows:security`, a `zizmor` job in `test-scripts.yml`, `scripts/zizmor-version.test.mts` |
+| Implementation Outline | `.github/zizmor.yml`, `npm run lint:workflows:security`, a `zizmor` job in `test-scripts.yml` with two zizmor-action steps (SARIF upload, then gate), `scripts/zizmor-version.test.mts` |
 | Approval | 2026-12-12 |
 
 The rules:
@@ -65,8 +66,9 @@ The rules:
 - **Shell:** every workflow sets `defaults: run: shell: bash`, and every composite action `run` step sets `shell: bash`.
 - **App tokens** request only the `permission-*` scopes the job uses, and never a scope the App installation lacks.
 - **Dependabot** waits 7 days (`cooldown`) before proposing an action release.
-- **Gate:** the `zizmor` job fails on any unsuppressed medium-or-higher finding, online audits on. Suppressions go inline with a reason. Repo-wide settings live in `.github/zizmor.yml`; the `self-repository` audit is disabled because local actions stay `./.github/actions/<name>` (ADR [0008](0008-workflow-dependencies-are-locked-in-actions-lock.md)).
-- **Version:** zizmor is pinned in `package.json` and in the job's `version` input, and `scripts/zizmor-version.test.mts` fails when they differ.
+- **Gate:** the `zizmor` job fails on any unsuppressed medium-or-higher finding, online audits on. The gate is the second zizmor-action step (`advanced-security: false`, `annotations: true`). The first step uploads SARIF to Code Scanning (`advanced-security: true`) with `continue-on-error: true`; it never fails on findings and is informational only. Suppressions go inline with a reason. Repo-wide settings live in `.github/zizmor.yml`; the `self-repository` audit is disabled because local actions stay `./.github/actions/<name>` (ADR [0008](0008-workflow-dependencies-are-locked-in-actions-lock.md)).
+- **Version:** zizmor is pinned in `package.json` and in the `version` input of every zizmor-action step, and `scripts/zizmor-version.test.mts` requires at least two such steps and fails when any differs from `package.json`.
+- **Job permissions:** the `zizmor` job holds `security-events: write` (plus `contents: read`) for the SARIF upload. No other job gets it.
 
 ## Consequences
 
@@ -79,7 +81,10 @@ Positive Impacts:
 Trade-Offs:
 
 - Partial-clone checkouts keep the token for the whole job, including npm installs. The token is `contents: read` only.
-- Two pins of zizmor to bump by hand.
+- Two pins of zizmor to bump by hand, and the job holds a second pin per step.
+- Each PR runs zizmor twice.
+- The Code Scanning upload is best-effort: `continue-on-error` hides upload failures, so the Security tab can lag the gate.
+- Fork PRs get a read-only token and cannot upload; the gate step still runs for them.
 
 Risks & Mitigations:
 
@@ -89,6 +94,10 @@ Risks & Mitigations:
 Follow-Up Actions:
 
 - None.
+
+## Amendments
+
+- 2026-12-12: the `zizmor` job gained a first, informational step that uploads SARIF to Code Scanning, ahead of the gate. Option 3 stays rejected as a gate but is used as an extra. Current State, Implementation Outline, the Gate and Version rules, the `security-events: write` grant and Consequences were updated in place.
 
 ## References
 
