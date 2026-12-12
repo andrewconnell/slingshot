@@ -44,8 +44,9 @@ jobs:
   deploy:
     name: Deploy slingshot-redirect
     # unset on forks and before the instance is bootstrapped, so the
-    # job skips instead of failing
-    if: vars.CI_DEPLOY_ENABLED == 'true'
+    # job skips instead of failing; main only, so a dispatch from
+    # another branch cannot deploy unreviewed code
+    if: vars.CI_DEPLOY_ENABLED == 'true' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

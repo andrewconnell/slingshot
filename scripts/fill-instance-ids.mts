@@ -1,15 +1,15 @@
 // Fills the D1 and KV ids into a wrangler.toml at deploy time. The
 // committed files keep PLACEHOLDER_SET_BY_BOOTSTRAP because this repo
 // is public (scripts/no-committed-ids.mts guards that); CI reads the
-// real ids from GitHub variables and rewrites the file in the runner's
+// real ids from GitHub secrets and rewrites the file in the runner's
 // checkout just before `wrangler deploy`. The filled file is
 // single-use in the CI checkout: never commit it or upload it as an
 // artifact. Under GitHub Actions the script masks both ids in the log
-// first, because wrangler prints its bindings table there and GitHub
-// masks secrets but not variables.
+// first, as defense in depth, because wrangler prints its bindings
+// table there.
 //
 // Limit: the KV line match ignores the binding name, so a file may hold
-// one KV namespace today. Issue #3 extends this per binding.
+// one KV namespace today. Issue #4 extends this per binding.
 //
 //   CLOUDFLARE_D1_DATABASE_ID=... CLOUDFLARE_KV_LINKS_NAMESPACE_ID=... \
 //     node scripts/fill-instance-ids.mts packages/redirect/wrangler.toml

@@ -16,6 +16,11 @@ enabled = true
 [observability.logs]
 invocation_logs = false
 
+# Automatic tracing would capture request URLs and query strings once a
+# newer compatibility_date turns it on, so pin it off (ADR 0012).
+[observability.traces]
+enabled = false
+
 [[d1_databases]]
 binding = "DB"
 database_name = "slingshot"
