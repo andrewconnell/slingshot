@@ -2,6 +2,7 @@ import { McpServer } from '@modelcontextprotocol/server';
 import { PRODUCT_VERSION } from '../discovery';
 import type { ServiceContext } from '../service/context';
 import { registerAccountTools } from './tools/account';
+import { registerBulkTools } from './tools/bulk';
 import { registerDomainTools } from './tools/domains';
 import { registerLinkTools } from './tools/links';
 import { registerReportTools } from './tools/reports';
@@ -25,6 +26,7 @@ export const MCP_REGISTRARS: readonly ToolRegistrar[] = [
   registerTokenTools,
   registerStatsTools,
   registerReportTools,
+  registerBulkTools,
 ];
 
 export const SERVER_INSTRUCTIONS =

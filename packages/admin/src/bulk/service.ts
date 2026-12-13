@@ -9,7 +9,7 @@ import {
   toLink,
   type AdminLinkRow,
 } from '../links/read';
-import { checkNoLoop, checkSchedule, slugTaken } from '../links/write';
+import { checkNoLoop, checkSchedule, slugTaken, updateLink } from '../links/write';
 import type { ServiceContext } from '../service/context';
 import { toD1Time } from '../service/d1-errors';
 import { ApiFailure } from '../service/errors';
@@ -19,6 +19,7 @@ import {
   type BulkDryRunInput,
   type BulkOperationInput,
   type BulkPlan,
+  type BulkResult,
   type PlanItem,
 } from './schemas';
 
@@ -269,4 +270,95 @@ export async function dryRunBulk(ctx: ServiceContext, body: BulkDryRunInput): Pr
     changes,
     errors,
   };
+}
+
+// The bulk_plan columns a confirm reads.
+interface StoredPlan {
+  digest: string;
+  items_json: string;
+}
+
+// Why a row of a confirmed plan was not applied: the codes of the
+// link's own write refusals, except that a link changed or deleted
+// since the dry run says so in the plan's terms.
+function refusalOfRow(failure: ApiFailure): { code: string; message: string } {
+  if (failure.code === 'conflict') {
+    return { code: 'changed', message: 'The link changed after the dry run.' };
+  }
+  if (failure.code === 'not_found') {
+    return { code: 'gone', message: 'The link was deleted after the dry run.' };
+  }
+  return { code: failure.code, message: failure.message };
+}
+
+// Confirms a stored plan by its id and digest: claims it once (a guarded
+// UPDATE of applied_at, so two confirms cannot both apply, and an
+// expired plan is never claimed), then applies each item in plan order
+// through updateLink, guarded by the updated_at the dry run saw and
+// logged under the plan id. A row whose link changed or was deleted
+// since is refused and left as it is; the rest apply. A fault other
+// than a refusal propagates: the rows before it stay applied and the
+// plan stays claimed.
+export async function applyBulk(
+  ctx: ServiceContext,
+  planId: string,
+  digest: string,
+): Promise<BulkResult> {
+  const db = ctx.env.DB;
+  const plan = await db
+    .prepare('SELECT digest, items_json FROM bulk_plan WHERE id = ? AND account_id = ?')
+    .bind(planId, ctx.accountId)
+    .first<StoredPlan>();
+  if (plan === null) {
+    throw new ApiFailure(404, 'not_found', 'No such bulk plan.');
+  }
+  if (plan.digest !== digest) {
+    throw new ApiFailure(
+      400,
+      'digest_mismatch',
+      'The digest does not match this plan. Use the digest the dry run returned.',
+    );
+  }
+  // .run(), not batch(): the claim is one statement, and the items'
+  // writes are the confirm's only batches
+  const now = toD1Time(ctx.now);
+  const claim = await db
+    .prepare(
+      `UPDATE bulk_plan SET applied_at = ?
+       WHERE id = ? AND account_id = ? AND applied_at IS NULL AND expires_at > ?`,
+    )
+    .bind(now, planId, ctx.accountId, now)
+    .run();
+  if (claim.meta.changes === 0) {
+    const state = await db
+      .prepare(
+        `SELECT EXISTS (SELECT 1 FROM bulk_plan WHERE id = ? AND applied_at IS NOT NULL)
+           AS applied`,
+      )
+      .bind(planId)
+      .first<{ applied: number }>();
+    if (state!.applied === 1) {
+      throw new ApiFailure(409, 'plan_applied', 'This plan was already confirmed.');
+    }
+    throw new ApiFailure(409, 'plan_expired', 'This plan expired. Run the dry run again.');
+  }
+
+  // written by dryRunBulk from its PlanItem[]
+  const items = JSON.parse(plan.items_json) as PlanItem[];
+  const result: BulkResult = { planId, applied: [], refused: [] };
+  for (const item of items) {
+    try {
+      await updateLink(ctx, item.id, item.input, {
+        expectUpdatedAt: item.updatedAt,
+        batchId: planId,
+      });
+      result.applied.push({ linkId: item.id, shortUrl: item.shortUrl });
+    } catch (err) {
+      if (!(err instanceof ApiFailure)) {
+        throw err;
+      }
+      result.refused.push({ linkId: item.id, shortUrl: item.shortUrl, ...refusalOfRow(err) });
+    }
+  }
+  return result;
 }

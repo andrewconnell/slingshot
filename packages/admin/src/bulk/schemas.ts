@@ -72,3 +72,27 @@ export type PlanItem = {
   shortUrl: string;
   input: { tags: string[] } | { domain: string } | { expiresAt: string | null };
 };
+
+// POST /bulk/{planId}/apply: the digest the dry run returned.
+export const BulkApplyBody = z
+  .strictObject({ digest: z.string().regex(/^[0-9a-f]{64}$/) })
+  .openapi('BulkApplyBody');
+
+// What a confirm did: the changes applied and the ones refused, each in
+// plan order, with the short URL the dry run showed.
+export const BulkResultSchema = z
+  .object({
+    planId: z.uuid(),
+    applied: z.array(z.object({ linkId: z.string(), shortUrl: z.string() })),
+    refused: z.array(
+      z.object({
+        linkId: z.string(),
+        shortUrl: z.string(),
+        code: z.string(),
+        message: z.string(),
+      }),
+    ),
+  })
+  .openapi('BulkResult');
+
+export type BulkResult = z.output<typeof BulkResultSchema>;

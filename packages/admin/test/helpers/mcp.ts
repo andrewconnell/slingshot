@@ -10,6 +10,8 @@ export const MCP_PROTOCOL_VERSION = '2025-11-25';
 // Every tool the server lists, sorted. Each task that adds tools
 // appends their names here.
 export const EXPECTED_TOOLS: string[] = [
+  'bulk_confirm',
+  'bulk_dry_run',
   'create_domain',
   'create_link',
   'create_link_from_template',

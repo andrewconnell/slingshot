@@ -345,6 +345,15 @@ function patched<T>(value: T | undefined, current: T): T {
   return value === undefined ? current : value;
 }
 
+// How a caller such as a bulk confirm binds a change to what it saw:
+// expectUpdatedAt refuses the change (409 conflict) unless the link
+// still has that updated_at, and batchId is written to the change_log
+// row's batch_id.
+export interface UpdateLinkOptions {
+  expectUpdatedAt?: string;
+  batchId?: string;
+}
+
 // A partial change (Decision 10): the merged row is checked like a new
 // one, then written in one batch: the change_log row first, guarded by
 // the updated_at read here, then the link and its tags, guarded on that
@@ -353,6 +362,7 @@ export async function updateLink(
   ctx: ServiceContext,
   id: string,
   input: UpdateLinkInput,
+  options: UpdateLinkOptions = {},
 ): Promise<Link> {
   if (Object.values(input).every((value) => value === undefined)) {
     throw new ApiFailure(400, 'invalid_request', 'Send at least one field to change.');
@@ -360,6 +370,11 @@ export async function updateLink(
   const old = await findAccountLink(ctx, id);
   if (old === null) {
     throw linkNotFound();
+  }
+  // the batch below is guarded by old.updated_at, so a change landing
+  // after this check is refused there too
+  if (options.expectUpdatedAt !== undefined && old.updated_at !== options.expectUpdatedAt) {
+    throw conflictFailure();
   }
   let domain = { id: old.domain_id, hostname: old.hostname };
   if (input.domain !== undefined) {
@@ -455,6 +470,7 @@ export async function updateLink(
       after,
       at,
       guardUpdatedAt: old.updated_at,
+      batchId: options.batchId,
     }),
     db
       .prepare(
