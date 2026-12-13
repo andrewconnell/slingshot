@@ -33,7 +33,7 @@ Before a domain's DNS moves, the operator must prove that Slingshot answers ever
 - Technology: a hostname is instance data, so the setting is a GitHub secret passed with `--var`, like the admin hostname.
 - Operational: a Worker var changes only with a redirect deploy.
 
-## Options Considered
+### Options Considered
 
 **Option 1: a verify hostname that serves the domain named in an `x-slingshot-host` header (chosen).**
 

@@ -24,7 +24,7 @@ approval_date:
 
 1. Publish the CLI with no runtime dependencies and no long-lived npm token.
 1. Publish only for a real release whose tag is on `main`.
-1. Run no dependency code where the OIDC token can be minted.
+1. Run no dependency install script where the OIDC token can be minted. The build itself (esbuild in `prepack`) still runs in the publish job, an accepted residual until the open build/publish split is decided.
 
 ### Constraints & Considerations
 
@@ -32,13 +32,13 @@ approval_date:
 - Technology: npm trusted publishing needs npm 11.5.1 or later and a configured trusted publisher.
 - Operational: a new trusted publisher configuration must complete a publish within 2 days, so the package may have to exist first.
 
-## Options Considered
+### Options Considered
 
 **Option 1: bundle with esbuild into one file; publish by trusted publishing (OIDC) on release events only (chosen).**
 
 - Summary: esbuild inlines `core` into `dist/slingshot.mjs`. A workflow on `release: published` exchanges a short-lived OIDC token for a publish credential.
 - Pros: no `core` package to publish; no dependencies for the user to install; no npm token to leak; provenance comes from npm.
-- Cons: the bundle step runs during publish; the trusted publisher needs one-time setup on npmjs.com.
+- Cons: the bundle step runs during publish; the trusted publisher needs one-time setup on `npmjs.com`.
 
 **Option 2: compile with `tsc` to `dist/` and publish `core` as a second package.**
 
@@ -85,7 +85,7 @@ Trade-Offs:
 
 - The bundle is built during `prepack`, inside the job that can mint the token.
 - Tests do not run in the job (ADR 0006).
-- The trusted publisher must be configured on npmjs.com before the first release.
+- The trusted publisher must be configured on `npmjs.com` before the first release.
 
 Risks & Mitigations:
 

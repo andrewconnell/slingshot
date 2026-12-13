@@ -33,7 +33,7 @@ Five domains move from short.io to Slingshot, and no link may break. The move mu
 - Technology: the history import needs a daily series, which short.io may not return for every account.
 - Operational: statistics are rate limited, so an import takes a long time and will be interrupted.
 
-## Options Considered
+### Options Considered
 
 **Option 1: a CLI with a read-only inventory, a link import keyed by short.io id, and a probe-gated, resumable history import, all backed by a raw archive (chosen).**
 
