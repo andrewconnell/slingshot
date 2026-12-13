@@ -103,7 +103,7 @@ Follow-Up Actions:
 ## References
 
 - Issue: [#6](https://github.com/andrewconnell/slingshot/issues/6)
-- PR: pending
+- PR: [#23](https://github.com/andrewconnell/slingshot/pull/23)
 - Design: `docs/superpowers/specs/issue-1066-20261212-slingshot-shortlinks-design.md` (section "MCP server and MCP Apps")
 - Code: `packages/admin/src/mcp/handler.ts`, `packages/admin/src/mcp/server.ts`, `packages/admin/src/mcp/result.ts`
 - Related ADRs: [0001](0001-cloudflare-only-architecture.md), [0013](0013-admin-sign-in-is-an-oauth-server-with-an-allow-list.md), [0014](0014-admin-writes-go-through-services-with-kv-write-through-and-reconcile.md), [0020](0020-bulk-changes-are-stored-dry-run-plans.md)

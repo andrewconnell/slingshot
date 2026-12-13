@@ -105,7 +105,7 @@ Follow-Up Actions:
 ## References
 
 - Issue: [#6](https://github.com/andrewconnell/slingshot/issues/6)
-- PR: pending
+- PR: [#23](https://github.com/andrewconnell/slingshot/pull/23)
 - Design: `docs/superpowers/specs/issue-1066-20261212-slingshot-shortlinks-design.md` (section "Bulk edit by CSV")
 - Code: `packages/admin/src/bulk/service.ts`, `packages/admin/src/bulk/schemas.ts`, `packages/core/migrations/0003_bulk_plan.sql`
 - Related ADRs: [0014](0014-admin-writes-go-through-services-with-kv-write-through-and-reconcile.md), [0019](0019-the-mcp-server-is-a-stateless-agents-sdk-handler.md)
