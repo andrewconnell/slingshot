@@ -2,7 +2,7 @@
 
 The `slingshot` command moves shortlink domains from short.io to Slingshot without breaking a link: a read-only inventory, an idempotent link import, a resumable click history import, a status-and-`Location` cutover check, and the step that attaches a domain to the redirect Worker. The design is in ADRs [0016](../../docs/adrs/0016-short-io-migration-runs-through-an-archived-idempotent-cli.md), [0017](../../docs/adrs/0017-cutover-verification-through-a-redirect-verify-hostname.md) and [0018](../../docs/adrs/0018-cli-ships-as-an-esbuild-bundle-published-by-oidc-on-release.md).
 
-The CLI talks to the Slingshot REST API, short.io and the Cloudflare API, and to nothing else. It has no runtime dependencies: `dist/slingshot.mjs` is one esbuild bundle.
+The CLI talks to the Slingshot REST API, short.io and the Cloudflare API. `verify` also sends plain `GET`s to each shortlink domain and to the verify hostname. It talks to nothing else. It has no runtime dependencies: `dist/slingshot.mjs` is one esbuild bundle.
 
 ## Install and run
 
@@ -78,7 +78,7 @@ A password manager's environment injection works as well. The CLI never prints a
 
 ## Archive
 
-Everything the CLI keeps goes in one directory, `./slingshot-archive` by default. It is in `.gitignore`: never commit or share it. It holds short.io link objects as short.io sent them, which can include a protected link's `password` field and the owner's email. The CLI writes directories as `0700` and files as `0600`, atomically (a file appears whole or not at all). Keep the archive private.
+Everything the CLI keeps goes in one directory, `./slingshot-archive` by default. This repo's `.gitignore` covers `slingshot-archive/`; anywhere else, keep it out of version control yourself. Never commit or share it. It holds short.io link objects as short.io sent them, which can include a protected link's `password` field and the owner's email. The CLI creates directories as `0700` and writes files as `0600`, atomically (a file appears whole or not at all). A directory that already exists keeps its mode, so if you create the archive directory yourself, use `mkdir -m 700`. Keep the archive private.
 
 | File | Written by | Holds |
 | --- | --- | --- |
@@ -100,7 +100,12 @@ Everything the CLI keeps goes in one directory, `./slingshot-archive` by default
 Run this once per domain, except the steps marked "once for all domains". Run `inventory` for every domain first.
 
 1. `slingshot whoami` confirms the API URL and token.
-1. `slingshot inventory` (all domains). It exits `1` when anything is reported. Stop and fix routing first: a slug Slingshot would misroute or a short.io feature it lacks does not migrate. Check the first real inventory for `unparsable-date`: an empty-string date from short.io counts as unparsable.
+1. `slingshot inventory` (all domains). It exits `1` when anything is reported. Work through every finding before you import:
+   - A slug finding (a slug the routing rules would misread): fix the routing first, or accept that the slug stops working at cutover.
+   - A feature finding (a short.io feature Slingshot lacks): change the link on short.io, or accept that it imports as a plain redirect with a warning. An accepted feature keeps `inventory` at exit `1`.
+   - A link the import will skip (see [what the import skips](#what-the-import-skips)): plan to handle it by hand before cutover.
+
+   Check the first real inventory for `unparsable-date`: an empty-string date from short.io counts as unparsable.
 1. Create the Slingshot domain:
 
    ```shell
@@ -111,16 +116,17 @@ Run this once per domain, except the steps marked "once for all domains". Run `i
    ```
 
 1. `slingshot import-links --domain b.example.test`. Add `--dry-run` to preview. See [what the import skips](#what-the-import-skips).
-1. `slingshot probe-history --link <idString>` once, on a link with clicks. It checks that short.io returns a daily series. If it finds none, use `import-history --breakdowns-only`, which imports breakdowns and leaves daily series out.
+1. `slingshot probe-history --link <idString>` once, on a link with clicks. Take the `idString` from `<host>/import-report.json`, which lists one per link, or from `<host>/shortio-links.json`. It checks that short.io returns a daily series. If it finds none, use `import-history --breakdowns-only`, which imports breakdowns and leaves daily series out.
 1. `slingshot import-history --domain b.example.test`. Exit `3` means short.io rate limited the run: run the same command again later. See [history](#history).
 1. Once for all domains: set the verify hostname.
    1. Set the GitHub secret `CLOUDFLARE_WORKER_REDIRECT_VERIFY_HOSTNAME` to a hostname you control that is not a shortlink domain, for example `verify.example.test`: `gh secret set CLOUDFLARE_WORKER_REDIRECT_VERIFY_HOSTNAME`.
-   1. Run a redirect deploy on `main`: `gh workflow run deploy-slingshot-redirect.yml -f force=true`. The secret reaches the Worker only through a deploy.
+   1. Run a redirect deploy on `main`: `gh workflow run deploy-slingshot-redirect.yml -f force=true`. The secret reaches the Worker only through a deploy. `force=true` bypasses the release gate (ADR [0003](../../docs/adrs/0003-release-gated-deploys.md)) and deploys whatever is on `main`, unreleased commits included: make sure `main` holds nothing you do not want live, or cut a release first.
    1. `slingshot domain attach verify.example.test --verification-host`. With `SLINGSHOT_API_TOKEN` set, it refuses a hostname that is a Slingshot domain.
-1. `slingshot verify --domain b.example.test --via verify.example.test` until it reports no mismatch. Run `--via` only before DNS moves.
-1. Right before cutover, run `import-links` again, then `verify --via` once more. The second run refreshes `verify-expected.json` with the newest links. Cut over only when `import-links` exits `0`, or after you have handled every skipped and failed link by hand: `verify --via` reports each of them as a mismatch. Optionally run `import-history --refresh` to top up counts.
+1. `slingshot verify --domain b.example.test --via verify.example.test` until it reports no mismatch. Run `--via` only before DNS moves. It sends one `GET` per slug to short.io, which short.io may count as a click, so these probes can appear in short.io's counts and in the history a later `--refresh` imports.
+1. Right before cutover, run `import-links` again, then `import-history --refresh` to top up counts, then `verify --via` once more. The top-up runs first so the final probes do not land in the imported counts. The last `--via` refreshes `verify-expected.json` with the newest links. Cut over only when `import-links` exits `0`, or after you have handled every skipped and failed link by hand: `verify --via` reports each of them as a mismatch.
 1. `slingshot domain attach b.example.test --replace-records`. This is the cutover. It saves the address records it deletes and restores them itself if the attach fails.
-1. `slingshot verify --domain b.example.test --live`. Its probes reach the redirect Worker and are recorded as bot events. Run `--live` only after DNS has moved: before that it compares short.io with itself and passes.
+1. Confirm DNS has moved before `--live`: the Custom Domain shows Active on the `slingshot-redirect` Worker's Domains & Routes in the Cloudflare dashboard, and both `dig +short b.example.test @1.1.1.1` and `dig +short b.example.test` (your own resolver, which `--live` uses) return Cloudflare addresses, not short.io's CNAME or the addresses in the `dns-records-before-attach-<timestamp>.json` snapshot. If your resolver still answers with short.io, wait out the old records' TTL.
+1. `slingshot verify --domain b.example.test --live`. Its probes reach the redirect Worker and are recorded as bot events. A `--live` run before DNS moves compares short.io with itself, passes, and writes the live report, which then blocks `--via` and `import-links`.
 1. After the first cutover only, check [ADR 0011](../../docs/adrs/0011-shortlink-hostnames-are-custom-domains-outside-wrangler-config.md)'s assumption: run a redirect deploy, then `slingshot domain attach b.example.test` must print `already attached` and `verify --live` must stay clean.
 1. After the last domain, delete the secret (`gh secret delete CLOUDFLARE_WORKER_REDIRECT_VERIFY_HOSTNAME`), run a redirect deploy, and delete the verify hostname's Custom Domain in the dashboard.
 
