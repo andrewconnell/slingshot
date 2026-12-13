@@ -9,6 +9,7 @@ import { registerDomainRoutes } from './domains';
 import { registerHistoryRoutes } from './history';
 import { registerLinkRoutes } from './links';
 import { registerMeRoutes } from './me';
+import { registerReportRoutes } from './reports';
 import { registerStatsRoutes } from './stats';
 import { registerTagRoutes } from './tags';
 import { registerTemplateRoutes } from './templates';
@@ -67,5 +68,6 @@ export function createApiApp(): OpenAPIHono<ApiEnv> {
   registerHistoryRoutes(app);
   registerTagRoutes(app);
   registerStatsRoutes(app);
+  registerReportRoutes(app);
   return app;
 }

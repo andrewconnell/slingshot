@@ -259,6 +259,14 @@ export function decodeCursor(text: string): { createdAt: string; id: string } {
   return { createdAt: parsed[0], id: parsed[1] };
 }
 
+// The schedule rules, as SQL over a link `l`, each with `?` for the
+// current time (ACTIVE_SQL has two). One definition for the search
+// filter, the health report and the bulk filter.
+export const SCHEDULED_SQL = 'l.starts_at IS NOT NULL AND l.starts_at > ?';
+export const EXPIRED_SQL = 'l.expires_at IS NOT NULL AND l.expires_at <= ?';
+export const ACTIVE_SQL =
+  '(l.starts_at IS NULL OR l.starts_at <= ?) AND (l.expires_at IS NULL OR l.expires_at > ?)';
+
 // The WHERE fragments (each parenthesised by the caller) and bound
 // values of a link filter, starting with the account scope. Only fixed
 // SQL fragments are joined; every value is bound. Text search uses
@@ -314,15 +322,11 @@ export function linkFilterSql(
   if (filter.schedule !== undefined) {
     const now = toD1Time(ctx.now);
     if (filter.schedule === 'scheduled') {
-      add('l.starts_at IS NOT NULL AND l.starts_at > ?', now);
+      add(SCHEDULED_SQL, now);
     } else if (filter.schedule === 'expired') {
-      add('l.expires_at IS NOT NULL AND l.expires_at <= ?', now);
+      add(EXPIRED_SQL, now);
     } else {
-      add(
-        '(l.starts_at IS NULL OR l.starts_at <= ?) AND (l.expires_at IS NULL OR l.expires_at > ?)',
-        now,
-        now,
-      );
+      add(ACTIVE_SQL, now, now);
     }
   }
   if (filter.expiresBefore !== undefined) {
