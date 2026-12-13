@@ -12,6 +12,7 @@ import { newAccount } from './helpers/api';
 import { listResources, listTools, mcpPost, readResource } from './helpers/mcp';
 
 const NOT_FOUND_URI = 'ui://slingshot/not-found.html';
+const STATS_URI = 'ui://slingshot/stats.html';
 
 describe('MCP Apps views', () => {
   it('uses the MIME type and _meta key of the MCP Apps extension', () => {
@@ -27,6 +28,15 @@ describe('MCP Apps views', () => {
     expect(VIEWS['not-found']).toEqual({
       title: 'Not-found report',
       description: 'Paths that answered not found, with a button to create a link for a path.',
+    });
+  });
+
+  it('describes the stats view', () => {
+    expect(viewUri('stats')).toBe(STATS_URI);
+    expect(VIEWS.stats).toEqual({
+      title: 'Click statistics',
+      description:
+        'Clicks per day with the short.io cutover marked, and top countries, referrers, browsers, systems and devices.',
     });
   });
 
@@ -87,6 +97,29 @@ describe('MCP Apps views', () => {
     expect(tool?._meta?.ui?.resourceUri).toBe(NOT_FOUND_URI);
     expect(tool?._meta?.['ui/resourceUri']).toBe(NOT_FOUND_URI);
     expect(tool?._meta).toEqual(appToolMeta('not-found'));
+  });
+
+  it('reads the stats view as one self-contained HTML document', async () => {
+    const { token } = await newAccount();
+    const resources = await listResources(token);
+    expect(resources.find((r) => r.uri === STATS_URI)).toMatchObject({
+      name: 'slingshot-stats',
+      title: 'Click statistics',
+      mimeType: 'text/html;profile=mcp-app',
+      _meta: { ui: { prefersBorder: true } },
+    });
+    const [content] = await readResource(token, STATS_URI);
+    expect(content?.mimeType).toBe('text/html;profile=mcp-app');
+    expect(content?.text).toBe(viewHtml('stats'));
+    expect(content?.text).not.toMatch(/(src|href)\s*=\s*["']?https?:/i);
+  });
+
+  it('links get_stats to the stats view', async () => {
+    const { token } = await newAccount();
+    const tools = await listTools(token);
+    const tool = tools.find((t) => t.name === 'get_stats');
+    expect(tool?._meta?.ui?.resourceUri).toBe(STATS_URI);
+    expect(tool?._meta).toEqual(appToolMeta('stats'));
   });
 
   it('answers a read of an unknown view with an error, then serves the next request', async () => {

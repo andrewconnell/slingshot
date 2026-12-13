@@ -195,3 +195,34 @@ img {
   stroke-dasharray: 4 3;
   color: var(--sl-text-danger);
 }
+
+.cutover-label {
+  fill: var(--sl-text-danger);
+  font-size: 11px;
+}
+
+svg.chart {
+  display: block;
+  height: auto;
+  margin: 0 0 8px;
+}
+
+.range {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  margin: 0 0 8px;
+}
+
+.range label {
+  margin: 0;
+}
+
+.swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  vertical-align: middle;
+}

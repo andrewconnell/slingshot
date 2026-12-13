@@ -50,6 +50,26 @@ const breakdownSql = (linkSet: string, rowFilter: string) => `
   ) WHERE rank <= ${BREAKDOWN_TOP}
   ORDER BY dimension, clicks DESC, value`;
 
+// The short.io cutover of each domain that has an in-scope link with
+// short.io history: the domain's first day with edge clicks, over all
+// of its links and all time (the redirect Worker records nothing for a
+// domain before its DNS moves). A domain with no edge clicks yet has
+// no group, so it is absent rather than listed with a null day. The
+// alias is `cutover`, not `date`: a bare `date` in a HAVING or ORDER BY
+// can resolve to the column c.date.
+const cutoverSql = (linkSet: string) => `
+  SELECT d.hostname AS domain, MIN(c.date) AS cutover
+    FROM click_daily c
+    JOIN link l ON l.id = c.link_id
+    JOIN domain d ON d.id = l.domain_id
+   WHERE c.source = 'edge' AND c.clicks > 0
+     AND l.domain_id IN (
+       SELECT hl.domain_id
+         FROM click_daily h JOIN link hl ON hl.id = h.link_id
+        WHERE h.link_id IN (${linkSet}) AND h.source = 'shortio' AND h.clicks > 0)
+   GROUP BY d.id
+   ORDER BY cutover, domain`;
+
 function emptyBreakdowns(): Breakdowns {
   return { country: [], referrer_host: [], browser: [], os: [], device_class: [] };
 }
@@ -101,7 +121,7 @@ export async function getStats(ctx: ServiceContext, query: StatsQueryInput): Pro
 
   const linkSet = LINK_SET(filter.where);
   const db = ctx.env.DB;
-  const [daily, dated, imported] = await db.batch([
+  const [daily, dated, imported, cutovers] = await db.batch([
     db
       .prepare(
         `SELECT date, source, SUM(clicks) AS clicks FROM click_daily
@@ -115,6 +135,7 @@ export async function getStats(ctx: ServiceContext, query: StatsQueryInput): Pro
     db
       .prepare(breakdownSql(linkSet, "period = 'all' AND source = 'shortio'"))
       .bind(...filter.values),
+    db.prepare(cutoverSql(linkSet)).bind(...filter.values),
   ]);
 
   const days = new Map<string, { date: string; edge: number; shortio: number }>();
@@ -132,6 +153,10 @@ export async function getStats(ctx: ServiceContext, query: StatsQueryInput): Pro
     to,
     totals,
     daily: [...days.values()],
+    cutovers: (cutovers!.results as Array<{ domain: string; cutover: string }>).map((row) => ({
+      domain: row.domain,
+      date: row.cutover,
+    })),
     breakdowns: breakdownsOf(dated!.results as unknown as BreakdownRow[]),
     importedBreakdowns: breakdownsOf(imported!.results as unknown as BreakdownRow[]),
   };

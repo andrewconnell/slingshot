@@ -10,13 +10,18 @@ export const RESOURCE_MIME_TYPE = 'text/html;profile=mcp-app';
 // official registerAppTool writes it next to ui.resourceUri.
 export const RESOURCE_URI_META_KEY = 'ui/resourceUri';
 
-// Tasks 6–8 add 'stats', 'bulk-diff' and 'link-editor'.
-export type ViewName = 'not-found';
+// Tasks 7–8 add 'bulk-diff' and 'link-editor'.
+export type ViewName = 'not-found' | 'stats';
 
 export const VIEWS: Readonly<Record<ViewName, { title: string; description: string }>> = {
   'not-found': {
     title: 'Not-found report',
     description: 'Paths that answered not found, with a button to create a link for a path.',
+  },
+  stats: {
+    title: 'Click statistics',
+    description:
+      'Clicks per day with the short.io cutover marked, and top countries, referrers, browsers, systems and devices.',
   },
 };
 
