@@ -10,14 +10,27 @@ export const MCP_PROTOCOL_VERSION = '2025-11-25';
 // Every tool the server lists, sorted. Each task that adds tools
 // appends their names here.
 export const EXPECTED_TOOLS: string[] = [
+  'create_domain',
   'create_link',
   'create_link_from_template',
+  'create_template',
+  'create_token',
+  'delete_domain',
   'delete_link',
   'delete_tag',
+  'delete_template',
+  'get_domain',
   'get_link',
+  'get_template',
+  'list_domains',
   'list_tags',
+  'list_templates',
+  'list_tokens',
+  'revoke_token',
   'search_links',
+  'update_domain',
   'update_link',
+  'update_template',
   'whoami',
 ];
 

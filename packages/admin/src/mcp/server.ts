@@ -2,8 +2,11 @@ import { McpServer } from '@modelcontextprotocol/server';
 import { PRODUCT_VERSION } from '../discovery';
 import type { ServiceContext } from '../service/context';
 import { registerAccountTools } from './tools/account';
+import { registerDomainTools } from './tools/domains';
 import { registerLinkTools } from './tools/links';
 import { registerTagTools } from './tools/tags';
+import { registerTemplateTools } from './tools/templates';
+import { registerTokenTools } from './tools/tokens';
 
 // Registers one module's tools on a server, bound to the caller's
 // service context.
@@ -15,6 +18,9 @@ export const MCP_REGISTRARS: readonly ToolRegistrar[] = [
   registerAccountTools,
   registerLinkTools,
   registerTagTools,
+  registerTemplateTools,
+  registerDomainTools,
+  registerTokenTools,
 ];
 
 export const SERVER_INSTRUCTIONS =

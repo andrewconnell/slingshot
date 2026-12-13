@@ -1,11 +1,5 @@
 import { createRoute, z, type OpenAPIHono } from '@hono/zod-openapi';
-import { TagList, UtmPatch } from '../service/schemas';
-import {
-  DefaultExpiry,
-  SlugPattern,
-  TemplateName,
-  TemplateSchema,
-} from '../templates/schemas';
+import { CreateTemplateBody, TemplateSchema, UpdateTemplateBody } from '../templates/schemas';
 import {
   createTemplate,
   deleteTemplate,
@@ -16,31 +10,6 @@ import {
 import type { ApiEnv } from './app';
 import { serviceContext } from './context';
 import { errorResponse } from './errors';
-
-const CreateTemplateBodySchema = z
-  .strictObject({
-    name: TemplateName,
-    domain: z.string().min(1),
-    tags: TagList.optional(),
-    utm: UtmPatch.optional(),
-    slugPattern: SlugPattern.optional(),
-    defaultExpiry: DefaultExpiry.optional(),
-    ogPassthrough: z.boolean().optional(),
-  })
-  .openapi('CreateTemplateBody');
-
-// At least one key is required; the service refuses an empty change.
-// null clears slugPattern, defaultExpiry and a utm value; tags replaces.
-const UpdateTemplateBodySchema = z
-  .strictObject({
-    name: TemplateName.optional(),
-    tags: TagList.optional(),
-    utm: UtmPatch.optional(),
-    slugPattern: SlugPattern.nullable().optional(),
-    defaultExpiry: DefaultExpiry.nullable().optional(),
-    ogPassthrough: z.boolean().optional(),
-  })
-  .openapi('UpdateTemplateBody');
 
 const NameParams = z.object({ name: z.string().min(1) });
 const ListQuery = z.object({ domain: z.string().min(1).optional() });
@@ -76,7 +45,7 @@ const createTemplateRoute = createRoute({
   request: {
     body: {
       required: true,
-      content: { 'application/json': { schema: CreateTemplateBodySchema } },
+      content: { 'application/json': { schema: CreateTemplateBody } },
     },
   },
   responses: {
@@ -116,7 +85,7 @@ const updateTemplateRoute = createRoute({
     params: NameParams,
     body: {
       required: true,
-      content: { 'application/json': { schema: UpdateTemplateBodySchema } },
+      content: { 'application/json': { schema: UpdateTemplateBody } },
     },
   },
   responses: {

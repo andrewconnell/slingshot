@@ -2,7 +2,7 @@ import { isValidSlugPattern, parseIsoDuration } from '@andrewconnell/slingshot-c
 // The z of @hono/zod-openapi (it adds .openapi()), so there is one zod
 // copy in the bundle.
 import { z } from '@hono/zod-openapi';
-import { UtmSchema } from '../service/schemas';
+import { TagList, UtmPatch, UtmSchema } from '../service/schemas';
 
 export const TEMPLATE_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
@@ -39,3 +39,28 @@ export const TemplateSchema = z
   .openapi('Template');
 
 export type Template = z.output<typeof TemplateSchema>;
+
+export const CreateTemplateBody = z
+  .strictObject({
+    name: TemplateName,
+    domain: z.string().min(1),
+    tags: TagList.optional(),
+    utm: UtmPatch.optional(),
+    slugPattern: SlugPattern.optional(),
+    defaultExpiry: DefaultExpiry.optional(),
+    ogPassthrough: z.boolean().optional(),
+  })
+  .openapi('CreateTemplateBody');
+
+// At least one key is required; the service refuses an empty change.
+// null clears slugPattern, defaultExpiry and a utm value; tags replaces.
+export const UpdateTemplateBody = z
+  .strictObject({
+    name: TemplateName.optional(),
+    tags: TagList.optional(),
+    utm: UtmPatch.optional(),
+    slugPattern: SlugPattern.nullable().optional(),
+    defaultExpiry: DefaultExpiry.nullable().optional(),
+    ogPassthrough: z.boolean().optional(),
+  })
+  .openapi('UpdateTemplateBody');
