@@ -1,8 +1,8 @@
 ---
 number: "0016"
 title: The short.io migration runs through an archived, idempotent CLI
-status: Proposed
-approval_date:
+status: Accepted
+approval_date: 2026-12-13
 ---
 
 # The short.io migration runs through an archived, idempotent CLI
@@ -62,7 +62,7 @@ Five domains move from short.io to Slingshot, and no link may break. The move mu
 | Rejected Alternatives | Option 2 (no restart point); Option 3 (loses data and is not repeatable) |
 | Key Assumptions | short.io's `displayPath ?? path` is the slug as created. A daily series exists for the accounts being moved, or the breakdowns-only fallback is acceptable |
 | Implementation Outline | `packages/cli/src/commands/` (`inventory.ts`, `import-links.ts`, `history.ts`), `packages/cli/src/import/map.ts`, `packages/cli/src/history/transform.ts`, `packages/admin/src/history/service.ts` for `PUT /api/links/{id}/history` |
-| Approval | Pending |
+| Approval | 2026-12-13 |
 
 The rules:
 

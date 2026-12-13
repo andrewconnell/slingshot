@@ -1,8 +1,8 @@
 ---
 number: "0018"
 title: The CLI ships as an esbuild bundle published by OIDC on release events only
-status: Proposed
-approval_date:
+status: Accepted
+approval_date: 2026-12-13
 ---
 
 # The CLI ships as an esbuild bundle published by OIDC on release events only
@@ -61,7 +61,7 @@ approval_date:
 | Rejected Alternatives | Option 2 (a second public package for private code); Option 3 (a long-lived token) |
 | Key Assumptions | npm trusted publishing is configured for repository `andrewconnell/slingshot` and workflow `publish-slingshot-cli.yml`. The deny rules in `.claude/settings.json` are a guard against an agent publishing by accident, not a guarantee. Trusted publishing, with no token, is the control |
 | Implementation Outline | `packages/cli/build.mts`, `.github/workflows/publish-slingshot-cli.yml`, `docs/build-code-release.md` section 4 |
-| Approval | Pending |
+| Approval | 2026-12-13 |
 
 The rules:
 

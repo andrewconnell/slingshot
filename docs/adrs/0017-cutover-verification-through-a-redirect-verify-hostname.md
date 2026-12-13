@@ -1,8 +1,8 @@
 ---
 number: "0017"
 title: Cutover verification through a redirect verify hostname
-status: Proposed
-approval_date:
+status: Accepted
+approval_date: 2026-12-13
 ---
 
 # Cutover verification through a redirect verify hostname
@@ -62,7 +62,7 @@ Before a domain's DNS moves, the operator must prove that Slingshot answers ever
 | Rejected Alternatives | Option 2 (impossible, the routing is by `Host`); Option 3 (finds problems after visitors do) |
 | Key Assumptions | A redirect deploy leaves a Custom Domain attached through the API alone (ADR 0011), checked at the first cutover. Links are public, so the seam adds no exposure |
 | Implementation Outline | `packages/redirect/src/verify-host.ts`, `packages/core/src/verify.ts` (`VERIFY_HOST_HEADER`), `packages/cli/src/commands/verify.ts`, `packages/cli/src/commands/domain-attach.ts` |
-| Approval | Pending |
+| Approval | 2026-12-13 |
 
 The rules:
 

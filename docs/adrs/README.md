@@ -14,8 +14,8 @@ Architecture decisions for Slingshot. Use the [template](0000-adr-template.md) f
 | [0010](0010-kv-link-records-are-a-versioned-disposable-cache.md) | KV link records are a disposable cache with a versioned shape | Proposed | `v`, unknown `v` is a miss, never rewrite an unservable record, `LINK_KV_TTL_SECONDS`, reader support ships first, expand/contract D1 columns |
 | [0011](0011-shortlink-hostnames-are-custom-domains-outside-wrangler-config.md) | Shortlink hostnames are Workers Custom Domains attached outside Wrangler config | Proposed | Custom Domains, no `routes`, `workers_dev = false`, CLI attaches, verify at first cutover |
 | [0014](0014-admin-writes-go-through-services-with-kv-write-through-and-reconcile.md) | Admin writes go through services: one D1 batch with `change_log` and a write guard, awaited KV write-through, delayed reconcile | Proposed | `change_log`, `updated_at` guard, write token, write-through, write-back race, reconcile, `waitUntil`, `href`, `toISOString` |
-| [0016](0016-short-io-migration-runs-through-an-archived-idempotent-cli.md) | The short.io migration runs through an archived, idempotent CLI | Proposed | `inventory`, `shortioId`, archive, probe, checkpoint, `displayPath`, breakdowns-only, skipped features |
-| [0017](0017-cutover-verification-through-a-redirect-verify-hostname.md) | Cutover verification through a redirect verify hostname | Proposed | `x-slingshot-host`, verify hostname, `verify-expected.json`, Custom Domain, rollback, `no-store` |
+| [0016](0016-short-io-migration-runs-through-an-archived-idempotent-cli.md) | The short.io migration runs through an archived, idempotent CLI | Accepted | `inventory`, `shortioId`, archive, probe, checkpoint, `displayPath`, breakdowns-only, skipped features |
+| [0017](0017-cutover-verification-through-a-redirect-verify-hostname.md) | Cutover verification through a redirect verify hostname | Accepted | `x-slingshot-host`, verify hostname, `verify-expected.json`, Custom Domain, rollback, `no-store` |
 
 ## Build & release
 
@@ -42,7 +42,7 @@ Architecture decisions for Slingshot. Use the [template](0000-adr-template.md) f
 | [0012](0012-no-invocation-logs-on-either-worker.md) | No persisted invocation logs on either Worker | Proposed | `invocation_logs = false`, traces off, OAuth codes, client IP, user agent, application logs |
 | [0013](0013-admin-sign-in-is-an-oauth-server-with-an-allow-list.md) | Admin sign-in: one Worker as OAuth server, upstream GitHub and Microsoft, allow-list as a Worker secret, hashed API tokens | Proposed | `OAuthProvider`, DCR, CIMD, GitHub, Microsoft `tid`/`oid`, allow-list secret, `tokenExchangeCallback`, `slt_` tokens, SHA-256 |
 | [0015](0015-outbound-opengraph-fetching-policy.md) | Outbound OpenGraph fetching policy | Proposed | SSRF, `global_fetch_strictly_public`, manual redirects, `HTMLRewriter`, 256 KiB, 5 s, embedded IPv4, DNS residual |
-| [0018](0018-cli-ships-as-an-esbuild-bundle-published-by-oidc-on-release.md) | The CLI ships as an esbuild bundle published by OIDC on release events only | Proposed | esbuild, trusted publishing, OIDC, provenance, `--ignore-scripts`, tag on `main` |
+| [0018](0018-cli-ships-as-an-esbuild-bundle-published-by-oidc-on-release.md) | The CLI ships as an esbuild bundle published by OIDC on release events only | Accepted | esbuild, trusted publishing, OIDC, provenance, `--ignore-scripts`, tag on `main` |
 
 ---
 
