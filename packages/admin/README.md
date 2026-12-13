@@ -19,7 +19,7 @@ Every request must use the configured admin origin (`https://<CLOUDFLARE_WORKER_
 | `/.well-known/api-catalog` | API catalog (RFC 9727) | no |
 | `/openapi.json` | OpenAPI document for `/api` | no |
 | `/api/*` | REST API | yes |
-| `/mcp` | MCP server (answers `501` until issue [#6](https://github.com/andrewconnell/slingshot/issues/6)) | yes |
+| `/mcp` | MCP server (streamable HTTP) | yes |
 
 A protected path takes an OAuth access token or an API token as `Authorization: Bearer <token>`. Without one it answers `401` with a `WWW-Authenticate` header that points at the protected resource metadata. A request body that is not valid JSON gets `400 invalid_request`. `GET /api/me` shows which account a token belongs to and how it signed in (`oauth` or `api_token`). Its response, like every token response, is `Cache-Control: no-store`.
 
@@ -85,6 +85,116 @@ curl -X DELETE https://links.example.com/api/tokens/<id> \
 
 A token is `slt_` plus 43 base64url characters (32 random bytes). Only its SHA-256 (lowercase hex) is stored, so the plaintext cannot be recovered: copy it when it is created. No slow hash is needed. A slow hash protects low-entropy passwords from offline guessing, and a 256-bit random token cannot be guessed whatever the hash speed. With a deterministic hash, the lookup can also use an index.
 
+## MCP server
+
+The MCP server is at `https://<admin host>/mcp`, over streamable HTTP. Its tools call the same services as the REST API, in-process, and validate their input with the same zod schemas, so a tool and its REST operation answer the same way. The design is in ADR [0019](../../docs/adrs/0019-the-mcp-server-is-a-stateless-agents-sdk-handler.md).
+
+### Connect a client
+
+`/mcp` takes the same credentials as `/api`:
+
+1. An MCP client that supports OAuth gets a `401` with a `WWW-Authenticate` header that points at `/.well-known/oauth-protected-resource`. From there it finds the authorization server, registers with DCR or a CIMD client id, and sends the user through [Sign in](#sign-in). The allow-list applies.
+1. Any other client sends an API token as `Authorization: Bearer <token>` (see [API tokens](#api-tokens)). The allow-list does not apply.
+
+The server is stateless. Each request gets a fresh server, with no MCP session and no Durable Object. Clients send JSON-RPC with `POST`, and `GET /mcp` answers `405`, because there is no server-initiated stream. With no session, no tool asks the user a question mid-call: a confirm is always a second tool call. Clients that speak protocol `2025-11-25` or older are served the same way, one request at a time.
+
+A request with an `Origin` header (a browser page) is refused with `403` unless the origin is on `localhost`, so the MCP Inspector works locally and a web page on another site cannot call the server. Non-browser clients send no `Origin`. Every `/mcp` response is `Cache-Control: no-store`, because a `create_token` result carries a plaintext token.
+
+### Tools
+
+The Kind column is the tool's annotations: read-only is `readOnlyHint: true`, writes is `readOnlyHint: false` with `destructiveHint: false`, and destructive is `readOnlyHint: false` with `destructiveHint: true`, which a client may ask the user to approve. `bulk_dry_run` is read-only: it stores its plan but writes no link.
+
+| Tool | What it does | REST operation | Kind |
+| --- | --- | --- | --- |
+| `whoami` | Shows the account and how the caller signed in (`oauth` or `api_token`) | `GET /api/me` | read-only |
+| `create_link` | Creates a link. Takes the `POST /api/links` body without `source`, `shortioId` and `createdAt` | `POST /api/links` | writes |
+| `create_link_from_template` | Creates a link from a template: `template`, `destination`, and optional `variables`, `slug`, `title`. Always fetches OpenGraph | `POST /api/links` with `template` | writes |
+| `get_link` | Returns one link by `id` or by `shortUrl` (exactly one). A short URL is read the way the redirect Worker reads it: the host's case does not matter, a trailing slash is ignored, and the slug's case is kept | `GET /api/links/{id}`; by short URL, `GET /api/links?domain=<host>&slug=<slug>` | read-only |
+| `update_link` | Changes a link by `id`. Returns the link and `changed`, the names of the fields that changed | `PATCH /api/links/{id}` | destructive |
+| `delete_link` | Deletes a link by `id`, with its click history | `DELETE /api/links/{id}` | destructive |
+| `search_links` | Searches links with the [search](#search) filters, `limit` (1 to 200, default 50) and `cursor` | `GET /api/links` | read-only |
+| `list_tags` | Lists the tags with their link counts | `GET /api/tags` | read-only |
+| `delete_tag` | Deletes a tag that no link has | `DELETE /api/tags/{name}` | destructive |
+| `list_templates` | Lists the templates, optionally of one `domain` | `GET /api/templates` | read-only |
+| `get_template` | Returns one template by `name` | `GET /api/templates/{name}` | read-only |
+| `create_template` | Creates a template | `POST /api/templates` | writes |
+| `update_template` | Changes a template. `name` picks it and `newName` renames it | `PATCH /api/templates/{name}` | writes |
+| `delete_template` | Deletes a template that is no domain's default | `DELETE /api/templates/{name}` | destructive |
+| `list_domains` | Lists the domains | `GET /api/domains` | read-only |
+| `get_domain` | Returns one domain by `hostname` | `GET /api/domains/{hostname}` | read-only |
+| `create_domain` | Adds a domain. Attaching the hostname to the redirect Worker is a separate CLI step | `POST /api/domains` | writes |
+| `update_domain` | Changes a domain's `rootDestination`, `fallback` or `defaultTemplate` | `PATCH /api/domains/{hostname}` | writes |
+| `delete_domain` | Deletes a domain without links | `DELETE /api/domains/{hostname}` | destructive |
+| `list_tokens` | Lists the account's API tokens, without their secrets | `GET /api/tokens` | read-only |
+| `create_token` | Creates an API token. The plaintext is in the result once, and so becomes part of the conversation | `POST /api/tokens` | writes |
+| `revoke_token` | Revokes an API token by `id`. Revoking a revoked token succeeds; an unknown id is `not_found` | `DELETE /api/tokens/{id}` | destructive |
+| `get_stats` | Click statistics of one link, tag or domain (see [Stats and reports](#stats-and-reports)) | `GET /api/stats` | read-only |
+| `top_links` | The links with the most clicks in a range | `GET /api/stats/top-links` | read-only |
+| `not_found_report` | The paths that answered not found in a range | `GET /api/reports/not-found` | read-only |
+| `health_report` | Health and schedule counts and the links with a problem | `GET /api/reports/health` | read-only |
+| `bulk_dry_run` | Plans one change to every link a filter matches and stores the plan. Writes no link | `POST /api/bulk/dry-run` | read-only |
+| `bulk_confirm` | Applies a stored plan by `planId` and `digest` | `POST /api/bulk/{planId}/apply` | destructive |
+
+Tool inputs take JSON numbers, not strings. An unknown key or a value the schema refuses gets an `isError` result whose text starts with `Input validation error:`, and the tool does not run.
+
+### Tool results
+
+A tool that succeeds returns:
+
+1. A text block with a one-line summary, for example `Created https://go.example.net/my-post-li → https://www.example.com/posts/my-post`.
+1. A text block with the data as JSON, for clients that ignore structured content.
+1. `structuredContent`: the same data as an object, the shape of the matching REST response (`{ link }`, `{ links, nextCursor }`, the `Stats` object, and so on, as `/openapi.json` publishes them).
+
+A refusal returns `isError: true`, a text block `<code>: <message>` and `structuredContent: { "error": { "code", "message" } }`, with the same codes and messages as the REST API (see [Error codes](#error-codes)). Any other failure returns `internal_error: Something went wrong.` and logs only the tool name and the error name, never the input or the error message.
+
+### Bulk changes
+
+A bulk change is always a dry run, then a confirm (ADR [0020](../../docs/adrs/0020-bulk-changes-are-stored-dry-run-plans.md)):
+
+1. `bulk_dry_run` (`POST /api/bulk/dry-run`) takes a `filter` and an `operation`. The filter is the [search](#search) filters without `limit` and `cursor`, and it needs at least one key. The operation is one of `{ "kind": "addTag", "tag" }`, `{ "kind": "removeTag", "tag" }`, `{ "kind": "moveDomain", "domain" }` or `{ "kind": "setExpiry", "expiresAt" }` (an ISO date, or `null` to clear).
+1. Show the result to the user: `changes` (each link's `field`, `before` and `after`), the `unchanged` count, and `errors`, the links the change would be refused for. Nothing in the links has been written.
+1. `bulk_confirm` (`POST /api/bulk/{planId}/apply` with `{ "digest": "..." }`) with the dry run's `planId` and `digest`, within 15 minutes.
+
+```shell
+curl -X POST https://links.example.com/api/bulk/dry-run \
+  -H "Authorization: Bearer $SLINGSHOT_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"filter":{"domain":"go.example.net","tag":"social"},"operation":{"kind":"addTag","tag":"2026"}}'
+
+curl -X POST https://links.example.com/api/bulk/<planId>/apply \
+  -H "Authorization: Bearer $SLINGSHOT_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"digest":"<digest>"}'
+```
+
+The dry run refuses before it stores anything when the filter is empty (`filter_required`), more than 100 links match (`too_many_links`), or a `moveDomain` names a domain not in the account (`unknown_domain`). Narrow the filter and run it again: a confirm runs in one Worker invocation, and 100 links keep it inside the per-invocation D1 and KV limits.
+
+A link the change cannot apply to is in `errors`, never in the plan:
+
+| Code | When |
+| --- | --- |
+| `too_many_tags` | `addTag` would give the link a 21st tag |
+| `slug_taken` | `moveDomain`: the target domain already has the slug, or an earlier link of the same plan moves the same slug there |
+| `destination_loops` | `moveDomain`: the destination or expired destination would be the link's own new short URL |
+| `invalid_schedule` | `setExpiry`: the expiry is not after `startsAt`, or `null` while the link has an `expiredDestination` |
+
+A filter that matches nothing stores an empty plan; confirming it applies nothing.
+
+The confirm checks the plan, then claims it once:
+
+| Status | Code | When |
+| --- | --- | --- |
+| `404` | `not_found` | No such plan in the account, including a plan a later dry run has pruned |
+| `400` | `digest_mismatch` | The digest is not the one the dry run returned |
+| `409` | `plan_applied` | The plan was already confirmed |
+| `409` | `plan_expired` | The 15 minutes have passed. Run the dry run again |
+
+It then applies each change in plan order, through the same write path as `PATCH /api/links/{id}`, and only if the link's `updatedAt` is still the one the dry run read. The result lists `applied` and `refused` links. A link edited since the dry run is refused as `changed`, a deleted one as `gone`, and any other refusal keeps the write's own code (for example `slug_taken` when another link took the slug in between). Refused links are left as they are, and the rest apply. Each applied change's `change_log` row has `batch_id` set to the plan id. Each row's `shortUrl` is the one the dry run showed, so after a `moveDomain` it is the old short URL; use `linkId` to find the link.
+
+Each dry run deletes the account's plans whose 15 minutes have passed, confirmed or not. Confirming an old plan can therefore answer `404 not_found` instead of `409 plan_expired` or `409 plan_applied`.
+
+If a confirm fails partway with `500`, the changes applied before the failure stay applied and the plan stays claimed. Find them with `change_log.batch_id = <planId>`, then run a new dry run for the rest.
+
 ## REST API
 
 Every route is under `/api`, takes a token as described above, and answers `Cache-Control: no-store`. `/openapi.json` publishes the full contract, built from the same zod schemas that validate requests. Request bodies are JSON objects: an unknown key, a wrong type or a value out of range gets `400 invalid_request`. Every query is scoped to the token's account. Another account's domain, template, tag or link answers `404`, or `400 unknown_*` when a body names it.
@@ -109,6 +219,12 @@ Every route is under `/api`, takes a token as described above, and answers `Cach
 | `PATCH` | `/api/links/{id}` | Changes a link. An absent key keeps its value, `null` clears it, `tags` replaces the list, `utm` and `ogOverrides` merge per key |
 | `DELETE` | `/api/links/{id}` | Deletes a link and removes it from KV. Its click history goes with it, imported short.io history included |
 | `PUT` | `/api/links/{id}/history` | Replaces an imported link's short.io click history: `source: "shortio"`, optional `daily` (`date`, `clicks`, at most 10000) and `breakdowns` (`dimension`, `value`, `clicks`, at most 2000). Without `daily` the stored daily counts stay as they are; `daily: []` removes them. Only a link with `source: "shortio-import"`. Edge rows are never touched, and no `change_log` row or KV write is made |
+| `GET` | `/api/stats` | Clicks of one `link`, `tag` or `domain` over a range (see [Stats and reports](#stats-and-reports)) |
+| `GET` | `/api/stats/top-links` | The links with the most clicks in a range (`from`, `to`, `domain`, `tag`, `limit`) |
+| `GET` | `/api/reports/not-found` | The paths that answered not found in a range (`from`, `to`, `domain`, `limit`) |
+| `GET` | `/api/reports/health` | Health and schedule counts, and the links with a problem (`domain`, `tag`, `limit`) |
+| `POST` | `/api/bulk/dry-run` | Plans one change to every link a `filter` matches and stores the plan for 15 minutes. Writes no link (see [Bulk changes](#bulk-changes)) |
+| `POST` | `/api/bulk/{planId}/apply` | Applies a stored plan, once, given its `digest` |
 
 A domain hostname accepts Unicode and is stored as lowercase punycode with no trailing dot. A domain is a D1 row only: the API never attaches the hostname to a Worker (ADR [0011](../../docs/adrs/0011-shortlink-hostnames-are-custom-domains-outside-wrangler-config.md)). Links are addressed by id, because a slug repeats across domains. Slugs are case-sensitive: `Ab` and `ab` are two links. For the short.io importer, `POST /api/links` with `source: "shortio-import"` also takes `shortioId` and `createdAt`. An import takes no defaults from the domain's `defaultTemplate`, so an imported link keeps the expiry, UTM parameters, tags and passthrough it had on short.io. A template the import names in `template` still applies.
 
@@ -129,7 +245,11 @@ Every error is `{ "error": { "code": "...", "message": "..." } }`.
 | `400` | `missing_variable` | The template's slug pattern needs a variable the request does not send |
 | `400` | `destination_loops` | The destination or expired destination is the link's own short URL, or a domain's `rootDestination` or fallback `url` is on the domain itself |
 | `400` | `admin_hostname` | The domain is the admin Worker's own hostname |
-| `404` | `not_found` | No such domain, template, tag or link in the account, or no such API route |
+| `400` | `invalid_range` | A stats or not-found range has `from` after `to`, or covers more than 3660 days |
+| `400` | `filter_required` | A bulk dry run names no filter |
+| `400` | `too_many_links` | More than 100 links match a bulk dry run's filter |
+| `400` | `digest_mismatch` | A bulk confirm's digest is not the one its dry run returned |
+| `404` | `not_found` | No such domain, template, tag, link, token or bulk plan in the account, or no such API route |
 | `409` | `slug_taken` | The slug is already a link on that domain |
 | `409` | `not_imported` | The link is not a `source: "shortio-import"` link, so it takes no short.io history |
 | `409` | `shortio_id_taken` | A link with that short.io id exists |
@@ -139,6 +259,8 @@ Every error is `{ "error": { "code": "...", "message": "..." } }`.
 | `409` | `template_exists` | The template name is taken in the account |
 | `409` | `template_in_use` | The template is a domain's default |
 | `409` | `tag_in_use` | A link still has the tag |
+| `409` | `plan_applied` | The bulk plan was already confirmed |
+| `409` | `plan_expired` | The bulk plan's 15 minutes have passed. Run the dry run again |
 
 ### Templates
 
@@ -239,6 +361,41 @@ A destination with non-ASCII characters is returned percent-encoded.
 
 Pages are keyset-paged by `(createdAt, id)`, newest first. `nextCursor` is `null` on the last page. A cursor stays valid while links are added. Treat it as opaque.
 
+### Stats and reports
+
+Stats and reports read only the D1 roll-up tables: `click_daily`, `click_breakdown`, `not_found_daily`, and the health columns of `link`. They never query Analytics Engine. The short.io import writes the `shortio` rows (`PUT /api/links/{id}/history`). Until the nightly roll-ups and health checks of issue [#9](https://github.com/andrewconnell/slingshot/issues/9) run, edge clicks, not-found paths and health are empty.
+
+A range is `from` and `to` as `YYYY-MM-DD`, inclusive UTC days. Without them it is the last 30 days, ending on today's UTC date. `from` after `to`, or a range longer than 3660 days, answers `400 invalid_range`.
+
+`GET /api/stats` (`get_stats`) needs exactly one of `link` (an id), `tag` or `domain`; none or more than one answers `400 invalid_request`, and an unknown one `404 not_found`. The response has:
+
+| Field | What it holds |
+| --- | --- |
+| `subject` | The link (`id`, `shortUrl`), tag (`name`) or domain (`hostname`) |
+| `totals` | `clicks`, `edge` and `shortio` over the range |
+| `daily` | Only the days with clicks, oldest first, each split into `edge` and `shortio`, so a chart shows where short.io history stops and edge clicks start |
+| `breakdowns` | The dated breakdown rows in the range, both sources summed: the top 20 values per dimension by clicks, ties by value |
+| `importedBreakdowns` | The short.io whole-period breakdowns. They have no date, so they are never added to a range |
+
+Each breakdown object has every dimension key (`country`, `referrer_host`, `browser`, `os`, `device_class`), with an empty list when there is no data.
+
+Stats count the account's current links and current tag membership. A deleted link's clicks are deleted with it, so they leave its domain's and tags' stats too. A tag's stats cover the links that have the tag now, for the whole range, and none of the links that had it before.
+
+`GET /api/stats/top-links` (`top_links`) lists the links with clicks in the range, most clicks first (ties by id), with `id`, `shortUrl`, `title`, `destination` and `clicks`. Links with no clicks are left out. `domain` and `tag` narrow it (unknown → `404`), and `limit` is 1 to 100 (default 10).
+
+`GET /api/reports/not-found` (`not_found_report`) lists the paths that answered not found, per domain and path, over the range: `hits` summed, `lastSeen` (the latest day with hits) and `lastReferrerHost` (that day's referrer host). Days with 0 hits are left out. The list is ordered by hits, most first, then by hostname and path. `domain` narrows it (unknown → `404`), and `limit` is 1 to 200 (default 50).
+
+`GET /api/reports/health` (`health_report`) covers the account's links, narrowed by `domain` and `tag` (unknown → `404`):
+
+| Field | What it holds |
+| --- | --- |
+| `total`, `checked`, `unchecked` | Link counts. A link is unchecked while its health status is `null` |
+| `byStatus` | Every health status set on a link, with its link count, by status |
+| `schedule` | `active`, `scheduled` and `expired` counts, by the same rules as the search `schedule` filter |
+| `problems` | Up to `limit` (1 to 200, default 50) links whose status is set and is not `ok`, newest check first, with `status`, `httpStatus` and `checkedAt` |
+
+`ok` is the status the health check (issue [#9](https://github.com/andrewconnell/slingshot/issues/9)) writes for a healthy link (`HEALTHY_STATUS` in `src/reports/service.ts`). Any other status is a problem.
+
 ## Auth seam for contributors
 
 | Piece | Where | What it does |
@@ -248,11 +405,12 @@ Pages are keyset-paged by `(createdAt, id)`, newest first. `nextCursor` is `null
 | `GRANTED_SCOPES` | `src/auth/scopes.ts` | The one scope list (`admin`), read-only. The provider advertises and requires it, consent and sign-in grant it, and the OpenAPI security requirement names it. Copy it (`[...GRANTED_SCOPES]`) where a mutable `string[]` is needed. |
 | `requireAuth`, `c.var.auth` | `src/api/app.ts` | Hono middleware that exposes the validated `AuthProps` to routes. |
 | `register<Resource>Routes(app)` | `src/api/*.ts` | One module per REST resource. It defines routes with `createRoute` (paths relative to `/api`), reads `c.var.auth.accountId`, and is called from `createApiApp()`. |
-| `apiHandlers['/mcp']` | `src/provider.ts` | Where the MCP handler goes. Keep it wrapped as `guardApi(<handler>)`: without the wrapper the allow-list re-check is skipped silently. Tools read `parseAuthProps(getMcpAuthContext().props)`. |
+| `apiHandlers['/mcp']` | `src/provider.ts` | `guardApi(mcpHandler)`. Keep the wrapper: without it the allow-list re-check is skipped silently. `mcpHandler` (`src/mcp/handler.ts`) builds the caller's `ServiceContext` and hands it to every tool registrar; `getMcpAuthContext().props` also works inside a tool. |
+| `ToolRegistrar`, `MCP_REGISTRARS` | `src/mcp/server.ts` | One registrar per tool module. Add a module's registrar to `MCP_REGISTRARS`, and build results with `toolResult` and `runTool` from `src/mcp/result.ts`. |
 
 Scope every query by `accountId` from the props, never by anything in the request. Import `z` from `@hono/zod-openapi` so there is one zod copy. Return errors with `apiError()` from `src/http.ts`. The allow-list check is `isAllowed()` in `src/config.ts`; nothing else parses the list.
 
-MCP tools (issue [#6](https://github.com/andrewconnell/slingshot/issues/6)) and CSV apply (issue [#7](https://github.com/andrewconnell/slingshot/issues/7)) call the services in `src/{links,domains,templates,tags}/` in-process. A service trusts its input to be the output of the zod schema its REST route validates with: `CreateLinkBody` and `UpdateLinkBody` in `src/links/schemas.ts`, and the domain and template body schemas in `src/api/domains.ts` and `src/api/templates.ts`. Parse every input through that schema before the call, so URLs are stored as `href`, dates in UTC and tags trimmed. A key whose value is `undefined` means "not given", the same as an absent key. `null` clears a value.
+MCP tools and CSV apply (issue [#7](https://github.com/andrewconnell/slingshot/issues/7)) call the services in `src/{links,domains,templates,tags}/` in-process. A service trusts its input to be the output of the zod schema its REST route validates with: `CreateLinkBody` and `UpdateLinkBody` in `src/links/schemas.ts`, `CreateDomainBody` and `UpdateDomainBody` in `src/domains/schemas.ts`, and `CreateTemplateBody` and `UpdateTemplateBody` in `src/templates/schemas.ts`. Parse every input through that schema before the call, so URLs are stored as `href`, dates in UTC and tags trimmed. A key whose value is `undefined` means "not given", the same as an absent key. `null` clears a value.
 
 The test helpers are in `test/helpers/`:
 
@@ -266,6 +424,13 @@ The test helpers are in `test/helpers/`:
 | `callApi(token, method, path, body?, envOverride?)` | Sends one request to `/api<path>` through the whole Worker and waits for its `waitUntil` work, such as the KV reconcile. `envOverride` replaces bindings, for example a failing `LINKS` |
 | `racingDb(race)` | A `DB` whose first `batch()` runs `race` first, to test a change that lands between a service's read and its write |
 | `freshHost()` | A hostname no other test uses (`<8 hex>.example.net`) |
+| `seedLinks(accountId, domain, n, opts?)` | Inserts `n` links (slugs `seed0` to `seed<n-1>`, optional `tags`) in one D1 batch, for tests that need many matching rows |
+| `mcpPost(token, message, options?)` | Sends one JSON-RPC message to `/mcp` through the whole Worker, reads the JSON or SSE reply, then waits for its `waitUntil` work |
+| `callTool(token, name, args?, envOverride?)` | Calls one tool and returns `isError`, `structured`, the `text` blocks, and `rpcError` when the reply is a JSON-RPC error |
+| `listTools(token)` | Returns the server's tool list, with input schemas and annotations |
+| `seedDaily(linkId, rows)`, `seedBreakdown(linkId, rows)` | Insert `click_daily` and `click_breakdown` rows directly, in `test/helpers/clicks.ts`. They stand in for the short.io import and the nightly roll-up |
+| `seedNotFound(domainId, rows)` | Inserts `not_found_daily` rows directly |
+| `setHealth(linkId, status, httpStatus, checkedAt)` | Sets a link's health columns directly, standing in for the health check |
 | `test/setup-kv-timing.ts` | Setup file that stubs `kvTiming.sleep`, so no test waits for the 1.1 s KV retry or the 10 s reconcile |
 
 `test/no-network.ts` installs `mockFetch({})` before every test, so any outbound `fetch` a test does not mock throws.
