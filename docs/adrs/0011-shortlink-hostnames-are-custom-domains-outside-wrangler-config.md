@@ -58,7 +58,7 @@ The redirect Worker must answer on every shortlink domain an operator adds, and 
 | Rationale | Hostnames are runtime data, the repo is public, and the deploy token stays small |
 | Rejected Alternatives | Option 2 (puts instance values in CI and ties domains to deploys); Option 3 (not automatable) |
 | Key Assumptions | A deploy with no `routes` in its config leaves Custom Domains attached through the API alone, as Cloudflare documents for routes managed outside Wrangler |
-| Implementation Outline | No `route`, `routes` or `zone_name` in either `wrangler.toml`; the CLI (issue #5) attaches and detaches hostnames; the Worker answers by `domain` row |
+| Implementation Outline | No `route`, `routes` or `zone_name` in either `wrangler.toml`; the CLI (issue #5) attaches hostnames; detaching is a dashboard step (ADR 0017); the Worker answers by `domain` row |
 | Approval | Pending |
 
 The assumption has not been exercised against a real account. Verify it at the first cutover (issue #5): deploy the Worker again after a hostname is attached and confirm the hostname still resolves to it.

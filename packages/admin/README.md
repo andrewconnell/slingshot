@@ -72,15 +72,15 @@ Create, list and revoke with an existing token (an OAuth access token works too)
 
 ```shell
 curl -X POST https://links.example.com/api/tokens \
-  -H "Authorization: Bearer $SLINGSHOT_TOKEN" \
+  -H "Authorization: Bearer $SLINGSHOT_API_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"name":"laptop cli"}'
 
 curl https://links.example.com/api/tokens \
-  -H "Authorization: Bearer $SLINGSHOT_TOKEN"
+  -H "Authorization: Bearer $SLINGSHOT_API_TOKEN"
 
 curl -X DELETE https://links.example.com/api/tokens/<id> \
-  -H "Authorization: Bearer $SLINGSHOT_TOKEN"
+  -H "Authorization: Bearer $SLINGSHOT_API_TOKEN"
 ```
 
 A token is `slt_` plus 43 base64url characters (32 random bytes). Only its SHA-256 (lowercase hex) is stored, so the plaintext cannot be recovered: copy it when it is created. No slow hash is needed. A slow hash protects low-entropy passwords from offline guessing, and a 256-bit random token cannot be guessed whatever the hash speed. With a deterministic hash, the lookup can also use an index.
@@ -108,6 +108,7 @@ Every route is under `/api`, takes a token as described above, and answers `Cach
 | `GET` | `/api/links/{id}` | Returns one link |
 | `PATCH` | `/api/links/{id}` | Changes a link. An absent key keeps its value, `null` clears it, `tags` replaces the list, `utm` and `ogOverrides` merge per key |
 | `DELETE` | `/api/links/{id}` | Deletes a link and removes it from KV. Its click history goes with it, imported short.io history included |
+| `PUT` | `/api/links/{id}/history` | Replaces an imported link's short.io click history: `source: "shortio"`, optional `daily` (`date`, `clicks`, at most 10000) and `breakdowns` (`dimension`, `value`, `clicks`, at most 2000). Without `daily` the stored daily counts stay as they are; `daily: []` removes them. Only a link with `source: "shortio-import"`. Edge rows are never touched, and no `change_log` row or KV write is made |
 
 A domain hostname accepts Unicode and is stored as lowercase punycode with no trailing dot. A domain is a D1 row only: the API never attaches the hostname to a Worker (ADR [0011](../../docs/adrs/0011-shortlink-hostnames-are-custom-domains-outside-wrangler-config.md)). Links are addressed by id, because a slug repeats across domains. Slugs are case-sensitive: `Ab` and `ab` are two links. For the short.io importer, `POST /api/links` with `source: "shortio-import"` also takes `shortioId` and `createdAt`. An import takes no defaults from the domain's `defaultTemplate`, so an imported link keeps the expiry, UTM parameters, tags and passthrough it had on short.io. A template the import names in `template` still applies.
 
@@ -130,6 +131,7 @@ Every error is `{ "error": { "code": "...", "message": "..." } }`.
 | `400` | `admin_hostname` | The domain is the admin Worker's own hostname |
 | `404` | `not_found` | No such domain, template, tag or link in the account, or no such API route |
 | `409` | `slug_taken` | The slug is already a link on that domain |
+| `409` | `not_imported` | The link is not a `source: "shortio-import"` link, so it takes no short.io history |
 | `409` | `shortio_id_taken` | A link with that short.io id exists |
 | `409` | `conflict` | The link changed between the read and the write of an edit or delete. Fetch it and try again |
 | `409` | `domain_exists` | The hostname is already a domain |
@@ -152,12 +154,12 @@ A `slugPattern` is slug characters plus `{name}` variables. This template gives 
 
 ```shell
 curl -X POST https://links.example.com/api/templates \
-  -H "Authorization: Bearer $SLINGSHOT_TOKEN" \
+  -H "Authorization: Bearer $SLINGSHOT_API_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"name":"linkedin","domain":"go.example.net","slugPattern":"{stem}-li","tags":["social"],"utm":{"source":"linkedin"}}'
 
 curl -X POST https://links.example.com/api/links \
-  -H "Authorization: Bearer $SLINGSHOT_TOKEN" \
+  -H "Authorization: Bearer $SLINGSHOT_API_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"template":"linkedin","destination":"https://www.example.com/posts/my-post","variables":{"stem":"my-post"}}'
 ```

@@ -92,13 +92,26 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_WORKER_ADMIN_HOSTNAME: ${{ secrets.CLOUDFLARE_WORKER_ADMIN_HOSTNAME }}
+          CLOUDFLARE_WORKER_REDIRECT_VERIFY_HOSTNAME: ${{ secrets.CLOUDFLARE_WORKER_REDIRECT_VERIFY_HOSTNAME }}
         run: |
           # wrangler prints its bindings table in the public log. These
           # values are secrets, which GitHub already masks, so the
           # masks are a backstop in case one is ever moved back to a var
           [[ -n "$CLOUDFLARE_ACCOUNT_ID" ]] && echo "::add-mask::$CLOUDFLARE_ACCOUNT_ID"
           [[ -n "$CLOUDFLARE_WORKER_ADMIN_HOSTNAME" ]] && echo "::add-mask::$CLOUDFLARE_WORKER_ADMIN_HOSTNAME"
+          [[ -n "$CLOUDFLARE_WORKER_REDIRECT_VERIFY_HOSTNAME" ]] && echo "::add-mask::$CLOUDFLARE_WORKER_REDIRECT_VERIFY_HOSTNAME"
           # wrangler versions that print plain-text vars cut values of 40+
           # characters to 37 plus "...", so mask that prefix too
           [[ ${#CLOUDFLARE_WORKER_ADMIN_HOSTNAME} -ge 40 ]] && echo "::add-mask::${CLOUDFLARE_WORKER_ADMIN_HOSTNAME:0:37}"
-          npx wrangler deploy --var "CLOUDFLARE_WORKER_ADMIN_HOSTNAME:$CLOUDFLARE_WORKER_ADMIN_HOSTNAME"
+          [[ ${#CLOUDFLARE_WORKER_REDIRECT_VERIFY_HOSTNAME} -ge 40 ]] && echo "::add-mask::${CLOUDFLARE_WORKER_REDIRECT_VERIFY_HOSTNAME:0:37}"
+          # Like the admin hostname, the verify hostname reaches the
+          # Worker as a plain-text var, so wrangler's bindings table
+          # prints it (cut to 37 characters plus "..." at 40 or more,
+          # which the prefix mask covers). It names a public Custom
+          # Domain that certificate logs show anyway. Unset the secret
+          # after the last cutover.
+          args=(--var "CLOUDFLARE_WORKER_ADMIN_HOSTNAME:$CLOUDFLARE_WORKER_ADMIN_HOSTNAME")
+          if [[ -n "$CLOUDFLARE_WORKER_REDIRECT_VERIFY_HOSTNAME" ]]; then
+            args+=(--var "CLOUDFLARE_WORKER_REDIRECT_VERIFY_HOSTNAME:$CLOUDFLARE_WORKER_REDIRECT_VERIFY_HOSTNAME")
+          fi
+          npx wrangler deploy "${args[@]}"

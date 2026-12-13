@@ -47,6 +47,7 @@ export function testEnv(overrides: Partial<Env> = {}): TestEnv {
   const testEnv: Env = {
     ...env,
     CLOUDFLARE_WORKER_ADMIN_HOSTNAME: 'links.example.com',
+    CLOUDFLARE_WORKER_REDIRECT_VERIFY_HOSTNAME: '',
     EVENTS: {
       writeDataPoint(point?: AnalyticsEngineDataPoint) {
         if (point) points.push(point);

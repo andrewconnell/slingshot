@@ -2,7 +2,6 @@ import {
   API_CATALOG_CONTENT_TYPE,
   apiCatalog,
   isHostname,
-  normalizeHostname,
   parsePath,
 } from '@andrewconnell/slingshot-core';
 import type {
@@ -24,6 +23,7 @@ import {
 } from './responses';
 import { getDomain, getLink, LookupError } from './store';
 import { classifyUserAgent } from './ua';
+import { forVerification, servedHost } from './verify-host';
 
 function wellKnown(url: URL, env: Env): Response {
   const parsed = parsePath(url.pathname);
@@ -125,18 +125,22 @@ function served(
   host: string,
   path: string,
   result: Served,
+  verifying: boolean,
 ): Response {
-  recordEvent(
-    env,
-    clickEvent({
-      request,
-      hostname: host,
-      path,
-      linkId: result.linkId ?? null,
-      outcome: result.outcome,
-      ua: classifyUserAgent(request.headers.get('user-agent')),
-    }),
-  );
+  // verification traffic is not a click
+  if (!verifying) {
+    recordEvent(
+      env,
+      clickEvent({
+        request,
+        hostname: host,
+        path,
+        linkId: result.linkId ?? null,
+        outcome: result.outcome,
+        ua: classifyUserAgent(request.headers.get('user-agent')),
+      }),
+    );
+  }
   return result.response;
 }
 
@@ -160,19 +164,14 @@ async function companion(
     : previewResponse(data, request.headers.get('accept'));
 }
 
-async function route(
+async function dispatch(
   request: Request,
   env: Env,
   ctx: ExecutionContext,
+  url: URL,
+  host: string,
+  verifying: boolean,
 ): Promise<Response> {
-  const url = new URL(request.url);
-  if (
-    url.pathname === '/.well-known' ||
-    url.pathname.startsWith('/.well-known/')
-  ) {
-    return wellKnown(url, env);
-  }
-  const host = normalizeHostname(url.hostname);
   const parsed = parsePath(url.pathname);
   switch (parsed.kind) {
     case 'root':
@@ -191,6 +190,7 @@ async function route(
           url.search,
           classifyUserAgent(request.headers.get('user-agent')).bot,
         ),
+        verifying,
       );
     case 'preview':
     case 'qr':
@@ -210,8 +210,34 @@ async function route(
         host,
         url.pathname.slice(1),
         await fallback(env, ctx, host),
+        verifying,
       );
   }
+}
+
+async function route(
+  request: Request,
+  env: Env,
+  ctx: ExecutionContext,
+): Promise<Response> {
+  const url = new URL(request.url);
+  if (
+    url.pathname === '/.well-known' ||
+    url.pathname.startsWith('/.well-known/')
+  ) {
+    return wellKnown(url, env);
+  }
+  const target = servedHost(request, url, env);
+  if (!target) return notFound();
+  const res = await dispatch(
+    request,
+    env,
+    ctx,
+    url,
+    target.host,
+    target.verifying,
+  );
+  return target.verifying ? forVerification(res) : res;
 }
 
 export default {

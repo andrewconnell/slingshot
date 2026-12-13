@@ -40,6 +40,12 @@ Only the services in `packages/admin/src/links/`, `src/domains/`, `src/templates
 - Store every URL as `new URL(x).href` (the `HttpUrl` schema) and every date as `toISOString()` within the years 0000 to 9999 (the `IsoDateTime` schema or `toD1Time()`). Core's readers fail a record closed otherwise, so the redirect Worker would not serve it.
 - Every link or domain update or delete keeps its awaited KV write and also schedules the delayed KV reconcile (`scheduleLinkReconcile` or `scheduleDomainReconcile`), which undoes a late redirect Worker write-back. Only `src/service/kv-sync.ts` touches `env.LINKS`. See ADR [0014](../../docs/adrs/0014-admin-writes-go-through-services-with-kv-write-through-and-reconcile.md).
 
+- `packages/admin/src/history/service.ts` is the only writer of `source = 'shortio'` rows in `click_daily` and `click_breakdown`. Issue #9's roll-up owns the `edge` rows, and the history import never touches them.
+
+## The redirect verify hostname stays off outside cutovers
+
+The redirect Worker's optional `CLOUDFLARE_WORKER_REDIRECT_VERIFY_HOSTNAME` is a GitHub secret that the deploy passes with `--var` only when it is set. A request to that hostname is served as the domain named in its `x-slingshot-host` header, and records no event. Every lookup of such a request is keyed by that domain, and every answer is `Cache-Control: no-store` with `Vary: x-slingshot-host`. Keep the secret unset outside cutovers, and never set it to a live shortlink hostname. See ADR [0017](../../docs/adrs/0017-cutover-verification-through-a-redirect-verify-hostname.md) and `packages/cli/README.md`.
+
 ## Generated binding types
 
 Each Worker package commits `worker-configuration.d.ts`. After any change to a binding or var in its `wrangler.toml`, regenerate it with `npm run types -w packages/<p>`. The package's `typecheck` script runs `types:check` first, so `npm run typecheck` and CI fail when the file is stale.

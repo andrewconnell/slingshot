@@ -20,6 +20,10 @@ The preview and QR of an unknown, scheduled or expired-without-destination link 
 
 Failures: a D1 error answers `503` with `Retry-After: 30`, uncached and with no event. A KV read error is treated as a miss, and Cache API errors are ignored.
 
+## Verify hostname
+
+When `CLOUDFLARE_WORKER_REDIRECT_VERIFY_HOSTNAME` is a hostname, a request to it is answered as the domain in its `x-slingshot-host` header. A missing or invalid header, or one that names the verify hostname itself, is a plain `404`. On any other hostname the header is ignored. A verifying request records no event, keys every KV, Cache API and D1 lookup by the target domain (the same keys a real request for that domain uses), and builds the preview `shortUrl` from the target. Every verifying answer is `Cache-Control: no-store` with `Vary: x-slingshot-host`, the QR code included. The hostname must never be a live shortlink domain. See ADR [0017](../../docs/adrs/0017-cutover-verification-through-a-redirect-verify-hostname.md).
+
 ## Lookup order
 
 1. KV: key `link:<hostname>:<slug>`. A value that does not parse, or has an unknown `v`, is a miss.
@@ -60,6 +64,7 @@ The case-insensitive substring lists are in `src/ua.ts`: `SEARCH_CRAWLERS`, `PRE
 | Name | Kind | Description |
 | --- | --- | --- |
 | `CLOUDFLARE_WORKER_ADMIN_HOSTNAME` | var | The admin Worker's hostname for the api-catalog. `wrangler.toml` holds an empty default and CI sets it at deploy with `wrangler deploy --var` |
+| `CLOUDFLARE_WORKER_REDIRECT_VERIFY_HOSTNAME` | var | Optional. A hostname that serves the domain named in the `x-slingshot-host` request header, so the CLI can verify a domain before its DNS moves. CI sets it at deploy with `--var` only when the GitHub secret is set; empty turns it off. Keep it unset outside cutovers |
 | `DB` | D1 binding | The `slingshot` database, source of truth |
 | `LINKS` | KV binding | Link and domain records, a disposable cache |
 | `EVENTS` | Analytics Engine binding | Dataset `slingshot_events` |

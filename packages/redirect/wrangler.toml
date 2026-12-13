@@ -39,3 +39,8 @@ dataset = "slingshot_events"
 # while it is empty.
 [vars]
 CLOUDFLARE_WORKER_ADMIN_HOSTNAME = ""
+
+# CI sets this with `wrangler deploy --var`, only when the secret is
+# set. Optional. A hostname that serves the domain named in the
+# x-slingshot-host header, for cutover verification. Empty turns it off.
+CLOUDFLARE_WORKER_REDIRECT_VERIFY_HOSTNAME = ""
