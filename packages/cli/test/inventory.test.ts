@@ -112,7 +112,7 @@ describe('inventory', () => {
     const dir = mkdtempSync(join(tmpdir(), 'slingshot-inv-'));
     expect(await inventory(['--archive-dir', dir], deps)).toBe(0);
     expect(deps.stdout[0]).toBe('aconn.me: 2 links, 0 with findings');
-    expect(deps.stdout[1]).toBe('other.example: 1 links, 0 with findings');
+    expect(deps.stdout[1]).toBe('other.example: 1 link, 0 with findings');
     expect(readdirSync(dir).sort()).toContain('other.example');
   });
 
@@ -128,7 +128,7 @@ describe('inventory', () => {
       domains: [domainA],
     });
     expect(await inventory([], deps)).toBe(1);
-    expect(deps.stdout[0]).toBe('aconn.me: 1 links, 1 with findings');
+    expect(deps.stdout[0]).toBe('aconn.me: 1 link, 1 with findings');
     expect(deps.stdout[1]).toBe(
       '  abc+  lnk_p  plus, invalid-slug, misrouted → routes as preview of "abc"',
     );
@@ -157,7 +157,7 @@ describe('inventory', () => {
     });
     expect(await inventory([], deps)).toBe(1);
     expect(deps.stdout.join('\n')).toContain('case-insensitive');
-    expect(deps.stdout[0]).toBe('aconn.me: 1 links, 0 with findings');
+    expect(deps.stdout[0]).toBe('aconn.me: 1 link, 0 with findings');
     expect(deps.stdout[1]).toBe('  domain features: case-insensitive');
   });
 
@@ -181,8 +181,18 @@ describe('inventory', () => {
       links: { 101: [shortioLink(), { junk: true }] },
     });
     expect(await inventory([], deps)).toBe(1);
-    expect(deps.stdout).toContain('  1 links could not be parsed.');
-    expect(deps.stdout).toContain('1 domains could not be parsed.');
+    expect(deps.stdout).toContain('  1 link could not be parsed.');
+    expect(deps.stdout).toContain('1 domain could not be parsed.');
+  });
+
+  it('says links and domains when several could not be parsed', async () => {
+    const { deps } = setup({
+      domains: [domainA, { junk: true }, { junk: 2 }],
+      links: { 101: [shortioLink(), { junk: true }, { junk: 2 }] },
+    });
+    expect(await inventory([], deps)).toBe(1);
+    expect(deps.stdout).toContain('  2 links could not be parsed.');
+    expect(deps.stdout).toContain('2 domains could not be parsed.');
   });
 
   it('lists a link whose date was refused and exits 1', async () => {

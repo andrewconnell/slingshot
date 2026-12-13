@@ -4,6 +4,7 @@ import {
   EXIT,
   parseHostnameArg,
   parseOptions,
+  plural,
 } from '../config.ts';
 import type { Deps } from '../deps.ts';
 import { isObj } from '../json.ts';
@@ -64,11 +65,13 @@ export async function inventory(args: string[], deps: Deps): Promise<number> {
 
   let problems = listed.unparsed > 0;
   if (listed.unparsed > 0) {
-    deps.out(`${listed.unparsed} domains could not be parsed.`);
+    deps.out(
+      `${listed.unparsed} ${plural(listed.unparsed, 'domain', 'domains')} could not be parsed.`,
+    );
   }
   for (const domain of report.domains) {
     deps.out(
-      `${domain.hostname}: ${domain.links} links, ${domain.findings.length} with findings`,
+      `${domain.hostname}: ${domain.links} ${plural(domain.links, 'link', 'links')}, ${domain.findings.length} with findings`,
     );
     if (domain.domainFeatures.length > 0) {
       deps.out(`  domain features: ${domain.domainFeatures.join(', ')}`);
@@ -77,7 +80,9 @@ export async function inventory(args: string[], deps: Deps): Promise<number> {
       deps.out(`  twins: ${a} and ${b}`);
     }
     if (domain.unparsed > 0) {
-      deps.out(`  ${domain.unparsed} links could not be parsed.`);
+      deps.out(
+        `  ${domain.unparsed} ${plural(domain.unparsed, 'link', 'links')} could not be parsed.`,
+      );
     }
     for (const finding of domain.findings) {
       const what = [...finding.slugFindings, ...finding.features].join(', ');
