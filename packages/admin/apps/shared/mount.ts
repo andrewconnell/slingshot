@@ -45,15 +45,13 @@ function formValues(form: HTMLFormElement | null): Record<string, string> {
   return values;
 }
 
-// A submit button inside a form[data-action]: its click submits that
-// form, whose action then runs on submit. A type-less <button> outside
-// any form also reports type 'submit' but submits nothing.
-function submitsActionForm(el: Element): boolean {
-  return (
-    (el instanceof HTMLButtonElement || el instanceof HTMLInputElement) &&
-    el.type === 'submit' &&
-    el.form?.dataset.action !== undefined
-  );
+// The form[data-action] that `el` submits, when `el` is one of its
+// submit buttons; else null. A type-less <button> outside any form also
+// reports type 'submit' but submits nothing.
+function actionFormOf(el: Element): HTMLFormElement | null {
+  if (!(el instanceof HTMLButtonElement || el instanceof HTMLInputElement)) return null;
+  if (el.type !== 'submit' || el.form?.dataset.action === undefined) return null;
+  return el.form;
 }
 
 export function mountView<S>(doc: Document, bridge: Bridge, spec: ViewSpec<S>): { state(): S } {
@@ -132,16 +130,31 @@ export function mountView<S>(doc: Document, bridge: Bridge, spec: ViewSpec<S>): 
 
   root.addEventListener('click', (event) => {
     const target = event.target as Element;
+    // A submit button of a form[data-action] runs the form's action on
+    // its click: a host's iframe sandbox without allow-forms blocks form
+    // submission before the submit event fires. Enter in a field clicks
+    // the form's default button, so it lands here too.
+    const submitter = target.closest('button, input');
+    const form = submitter ? actionFormOf(submitter) : null;
+    if (form) {
+      event.preventDefault();
+      if (form.reportValidity()) runNamed(form.dataset.action as string, form, form);
+      return;
+    }
     const el = target.closest<HTMLElement>('[data-action]');
-    // a form's action runs on submit, and a submit button submits it
-    if (!el || el instanceof HTMLFormElement || submitsActionForm(el)) return;
+    // a form's own action runs only through its submit buttons or submit
+    if (!el || el instanceof HTMLFormElement) return;
     runNamed(el.dataset.action as string, el, el.closest('form'));
   });
 
+  // The fallback for a submit with no submit button behind it (Enter in a
+  // form without one, or requestSubmit()).
   root.addEventListener('submit', (event) => {
     // a view never navigates; only a form with an action runs anything
     event.preventDefault();
     const form = event.target as HTMLFormElement;
+    // the click on that submit button already ran the action
+    if (event.submitter && actionFormOf(event.submitter) === form) return;
     const name = form.dataset.action;
     if (name !== undefined) runNamed(name, form, form);
   });

@@ -101,12 +101,20 @@ export function findRow(state: State, key: string): Row | undefined {
   return state.report?.paths.find((row) => rowKey(row) === key);
 }
 
-/** A new not_found_report result replaces the report and closes any form. */
-export function withToolResult(_state: State, outcome: ToolOutcome): State {
+/**
+ * A new not_found_report result replaces the report and closes any form.
+ * Links created for paths still in the report stay shown as created, so
+ * a re-delivered result does not offer Create again.
+ */
+export function withToolResult(state: State, outcome: ToolOutcome): State {
   if (!outcome.ok) return { ...initialState, status: 'error', error: outcome.message };
   const report = parseReport(outcome.data);
   if (report === null) return { ...initialState, status: 'error', error: UNEXPECTED_RESULT };
-  return { ...initialState, status: 'ready', report };
+  const keys = new Set(report.paths.map(rowKey));
+  const created = Object.fromEntries(
+    Object.entries(state.created).filter(([key]) => keys.has(key)),
+  );
+  return { ...initialState, status: 'ready', report, created };
 }
 
 /** The shortUrl of a create_link result ({ link }), or null. */

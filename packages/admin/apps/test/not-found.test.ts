@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ToolOutcome } from '../shared/bridge';
 import { mountView } from '../shared/mount';
 import { initialState, parseReport, rowKey, slugOf, type State } from '../not-found/model';
@@ -185,6 +185,36 @@ describe('not-found view', () => {
     expect(app().querySelector('tbody td:last-child')?.textContent?.trim()).toBe(
       'Created https://aconn.me/Promo',
     );
+  });
+
+  it('saves on the Save click in a sandbox that blocks form submission', async () => {
+    vi.spyOn(HTMLFormElement.prototype, 'requestSubmit').mockImplementation(() => {});
+    const { bridge } = await shown();
+    bridge.callTool.mockResolvedValue(ok({ link: { shortUrl: 'https://aconn.me/Promo' } }));
+    button('Save', await openForm()).click();
+    await flush();
+    expect(bridge.callTool).toHaveBeenCalledTimes(1);
+    expect(app().textContent).toContain('Created https://aconn.me/Promo');
+  });
+
+  it('does not save an empty required destination on the Save click', async () => {
+    const { bridge } = await shown();
+    button('Save', await openForm('')).click();
+    await flush();
+    expect(bridge.callTool).not.toHaveBeenCalled();
+    expect(app().querySelector('form')).not.toBeNull();
+  });
+
+  it('keeps a created link when the same report arrives again', async () => {
+    const { bridge, view } = await shown(report([ROW, { ...ROW, path: 'other' }]));
+    bridge.callTool.mockResolvedValue(ok({ link: { shortUrl: 'https://aconn.me/Promo' } }));
+    button('Save', await openForm()).click();
+    await flush();
+    bridge.emitResult(ok(report([ROW, { ...ROW, path: 'other' }])));
+    expect(view.state().created).toEqual({ 'aconn.me\nPromo': 'https://aconn.me/Promo' });
+    expect(app().textContent).toContain('Created https://aconn.me/Promo');
+    bridge.emitResult(ok(report([{ ...ROW, path: 'other' }])));
+    expect(view.state().created).toEqual({});
   });
 
   it('creates the slug without the leading slash of a path', async () => {

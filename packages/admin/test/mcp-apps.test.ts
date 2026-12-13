@@ -9,7 +9,7 @@ import {
   viewUri,
 } from '../src/mcp/apps/views';
 import { newAccount } from './helpers/api';
-import { listResources, listTools, readResource } from './helpers/mcp';
+import { listResources, listTools, mcpPost, readResource } from './helpers/mcp';
 
 const NOT_FOUND_URI = 'ui://slingshot/not-found.html';
 
@@ -62,8 +62,9 @@ describe('MCP Apps views', () => {
       title: 'Not-found report',
       description: 'Paths that answered not found, with a button to create a link for a path.',
       mimeType: 'text/html;profile=mcp-app',
-      _meta: { ui: { prefersBorder: true } },
     });
+    // no csp: the spec's restrictive default is all the views need
+    expect(notFound?._meta).toEqual({ ui: { prefersBorder: true } });
   });
 
   it('reads the not-found view as one self-contained HTML document', async () => {
@@ -85,6 +86,22 @@ describe('MCP Apps views', () => {
     const tool = tools.find((t) => t.name === 'not_found_report');
     expect(tool?._meta?.ui?.resourceUri).toBe(NOT_FOUND_URI);
     expect(tool?._meta?.['ui/resourceUri']).toBe(NOT_FOUND_URI);
+    expect(tool?._meta).toEqual(appToolMeta('not-found'));
+  });
+
+  it('answers a read of an unknown view with an error, then serves the next request', async () => {
+    const { token } = await newAccount();
+    const res = await mcpPost(token, {
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'resources/read',
+      params: { uri: 'ui://slingshot/nope.html' },
+    });
+    const reply = res.messages.find((m) => m.id === 1);
+    expect(reply.result).toBeUndefined();
+    expect(typeof reply.error.code).toBe('number');
+    const contents = await readResource(token, NOT_FOUND_URI);
+    expect(contents[0]?.uri).toBe(NOT_FOUND_URI);
   });
 
   it('leaves the link tools without a view', async () => {

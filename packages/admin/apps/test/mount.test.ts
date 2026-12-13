@@ -204,6 +204,80 @@ describe('mountView', () => {
     expect(save).toHaveBeenCalledTimes(1);
   });
 
+  it('runs the form action on a submit button click when form submission is blocked', async () => {
+    // an iframe sandbox without allow-forms blocks submission before the
+    // submit event fires; a no-op requestSubmit plays that here
+    vi.spyOn(HTMLFormElement.prototype, 'requestSubmit').mockImplementation(() => {});
+    const save = vi.fn();
+    mountView(document, fakeBridge(), counterSpec({ actions: { save } }));
+    await flush();
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true });
+    (document.getElementById('submit') as HTMLElement).dispatchEvent(event);
+    await flush();
+    expect(event.defaultPrevented).toBe(true);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save.mock.calls[0]?.[0].element.id).toBe('form');
+  });
+
+  it('runs the form action once on Enter in a field (a click on the default button)', async () => {
+    const save = vi.fn();
+    mountView(document, fakeBridge(), counterSpec({ actions: { save } }));
+    await flush();
+    // implicit submission: the browser clicks the form's first submit button
+    const button = document.querySelector('#form [type="submit"], #form button:not([type])');
+    const enter = new MouseEvent('click', { bubbles: true, cancelable: true });
+    (button as HTMLElement).dispatchEvent(enter);
+    await flush();
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs nothing when a required field is empty', async () => {
+    const save = vi.fn();
+    const inc = vi.fn();
+    mountView(document, fakeBridge(), counterSpec({ actions: { save, inc } }));
+    await flush();
+    const title = document.querySelector('input[name="title"]') as HTMLInputElement;
+    title.required = true;
+    title.value = '';
+    click('submit');
+    click('submit-input');
+    await flush();
+    expect(save).not.toHaveBeenCalled();
+    expect(inc).not.toHaveBeenCalled();
+  });
+
+  it('does not run the form action again on a submit after a handled click', async () => {
+    const save = vi.fn();
+    mountView(document, fakeBridge(), counterSpec({ actions: { save } }));
+    await flush();
+    const submitter = document.getElementById('submit') as HTMLButtonElement;
+    submitter.click();
+    const event = new SubmitEvent('submit', { bubbles: true, cancelable: true, submitter });
+    (document.getElementById('form') as HTMLFormElement).dispatchEvent(event);
+    await flush();
+    expect(event.defaultPrevented).toBe(true);
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs the form action once on a submit event alone', async () => {
+    const save = vi.fn();
+    mountView(document, fakeBridge(), counterSpec({ actions: { save } }));
+    await flush();
+    const event = new SubmitEvent('submit', { bubbles: true, cancelable: true });
+    (document.getElementById('form') as HTMLFormElement).dispatchEvent(event);
+    await flush();
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs the form action once on requestSubmit()', async () => {
+    const save = vi.fn();
+    mountView(document, fakeBridge(), counterSpec({ actions: { save } }));
+    await flush();
+    (document.getElementById('form') as HTMLFormElement).requestSubmit();
+    await flush();
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
   it('submits the form, not its own action, when a submit input with an action is clicked', async () => {
     const save = vi.fn();
     const inc = vi.fn();
