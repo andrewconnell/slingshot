@@ -27,6 +27,8 @@ const RESOURCE_OPERATIONS: Record<string, Record<string, string>> = {
   '/api/links': { get: 'searchLinks', post: 'createLink' },
   '/api/links/{id}': { get: 'getLink', patch: 'updateLink', delete: 'deleteLink' },
   '/api/links/{id}/history': { put: 'importLinkHistory' },
+  '/api/stats': { get: 'getStats' },
+  '/api/stats/top-links': { get: 'getTopLinks' },
 };
 
 // #3's paths, left as they are
@@ -97,7 +99,7 @@ describe('OpenAPI resources', () => {
   it('names the resource schemas', async () => {
     const doc = await served();
     expect(Object.keys(doc.components.schemas)).toEqual(
-      expect.arrayContaining(['Domain', 'Template', 'Tag', 'Link', 'Utm', 'HistoryImport']),
+      expect.arrayContaining(['Domain', 'Template', 'Tag', 'Link', 'Utm', 'HistoryImport', 'Stats', 'TopLinks']),
     );
   });
 });
@@ -105,7 +107,7 @@ describe('OpenAPI resources', () => {
 describe('authorization on every route', () => {
   it('answers 401 on every operation without a token or with an unknown one', async () => {
     const ops = operations(await served());
-    expect(ops).toHaveLength(22);
+    expect(ops).toHaveLength(24);
     for (const { method, path, url } of ops) {
       const label = `${method} ${path}`;
       const write = method === 'post' || method === 'patch' || method === 'put';
@@ -139,7 +141,7 @@ describe('authorization on every route', () => {
 });
 
 describe('no-store on resource lists', () => {
-  it.each(['/api/domains', '/api/templates', '/api/tags', '/api/links'])(
+  it.each(['/api/domains', '/api/templates', '/api/tags', '/api/links', '/api/stats/top-links'])(
     'GET %s answers 200 with Cache-Control no-store',
     async (path) => {
       const { token } = await newAccount();

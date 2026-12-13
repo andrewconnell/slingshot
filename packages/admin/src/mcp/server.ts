@@ -4,6 +4,7 @@ import type { ServiceContext } from '../service/context';
 import { registerAccountTools } from './tools/account';
 import { registerDomainTools } from './tools/domains';
 import { registerLinkTools } from './tools/links';
+import { registerStatsTools } from './tools/stats';
 import { registerTagTools } from './tools/tags';
 import { registerTemplateTools } from './tools/templates';
 import { registerTokenTools } from './tools/tokens';
@@ -21,6 +22,7 @@ export const MCP_REGISTRARS: readonly ToolRegistrar[] = [
   registerTemplateTools,
   registerDomainTools,
   registerTokenTools,
+  registerStatsTools,
 ];
 
 export const SERVER_INSTRUCTIONS =

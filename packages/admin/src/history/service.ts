@@ -3,7 +3,7 @@ import { findAccountLink, linkNotFound } from '../links/read';
 import type { ServiceContext } from '../service/context';
 import { rethrowAs } from '../service/d1-errors';
 import { ApiFailure } from '../service/errors';
-import { CONTROL } from '../service/schemas';
+import { CONTROL, Day } from '../service/schemas';
 
 // With the u flag a whole pair is one code point, so only an unpaired
 // surrogate matches.
@@ -17,17 +17,6 @@ export const BREAKDOWN_DIMENSIONS = [
   'os',
   'device_class',
 ] as const;
-
-const Day = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/)
-  .refine(
-    // an impossible month makes an invalid Date, which cannot be printed
-    (v) =>
-      !Number.isNaN(Date.parse(v + 'T00:00:00.000Z')) &&
-      new Date(v + 'T00:00:00.000Z').toISOString().slice(0, 10) === v,
-    'must be a real date such as 2024-01-31',
-  );
 
 const Count = z.number().int().min(0).max(2147483647);
 
