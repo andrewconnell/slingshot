@@ -291,6 +291,18 @@ describe('host requests', () => {
     expect(sent).toEqual([{ jsonrpc: '2.0', id: 'td-1', result: {} }]);
   });
 
+  it('answers ui/resource-teardown even when a teardown callback throws', async () => {
+    const { bridge, deliver, sent } = await connected();
+    const later = vi.fn();
+    bridge.onTeardown(() => {
+      throw new Error('teardown');
+    });
+    bridge.onTeardown(later);
+    expect(() => deliver({ jsonrpc: '2.0', id: 4, method: 'ui/resource-teardown', params: {} })).not.toThrow();
+    expect(later).toHaveBeenCalledTimes(1);
+    expect(sent).toEqual([{ jsonrpc: '2.0', id: 4, result: {} }]);
+  });
+
   it('answers any other host request with Method not found', async () => {
     const { deliver, sent } = await connected();
     deliver({ jsonrpc: '2.0', id: 9, method: 'ui/open-link', params: {} });
@@ -379,6 +391,54 @@ describe('host notifications', () => {
     deliver({ jsonrpc: '2.0', method: 'ui/notifications/tool-input-partial', params: { arguments: {} } });
     expect(cb).not.toHaveBeenCalled();
     expect(sent).toEqual([]);
+  });
+});
+
+describe('a post that throws', () => {
+  // postMessage throws a DataCloneError for a value it cannot clone
+  function throwingIo(): { io: BridgeIo; deliver(message: unknown): void } {
+    const listeners = new Set<(data: unknown) => void>();
+    return {
+      io: {
+        post: () => {
+          throw new DOMException('could not clone', 'DataCloneError');
+        },
+        subscribe: (listener) => {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+      },
+      deliver: (message) => {
+        for (const listener of listeners) listener(message);
+      },
+    };
+  }
+
+  it('resolves callTool as rpc_error, clears its timer and ignores a later answer', async () => {
+    const { io, deliver } = throwingIo();
+    const bridge = createBridge(io, 'v');
+    await expect(bridge.callTool('get_stats', {})).resolves.toEqual({
+      ok: false,
+      code: 'rpc_error',
+      message: 'The view could not send the request.',
+    });
+    expect(vi.getTimerCount()).toBe(0);
+    expect(() => deliver({ jsonrpc: '2.0', id: 1, result: {} })).not.toThrow();
+  });
+
+  it('rejects connect with the same message', async () => {
+    const bridge = createBridge(throwingIo().io, 'v');
+    await expect(bridge.connect()).rejects.toThrow('The view could not send the request.');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('never throws from notifySize or from answering a host request', () => {
+    const { io, deliver } = throwingIo();
+    const bridge = createBridge(io, 'v');
+    expect(() => bridge.notifySize(10)).not.toThrow();
+    expect(() => deliver({ jsonrpc: '2.0', id: 1, method: 'ping' })).not.toThrow();
+    expect(() => deliver({ jsonrpc: '2.0', id: 2, method: 'nope' })).not.toThrow();
+    expect(() => deliver({ jsonrpc: '2.0', id: 3, method: 'ui/resource-teardown' })).not.toThrow();
   });
 });
 

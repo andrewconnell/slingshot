@@ -14,6 +14,7 @@ export const REQUEST_TIMEOUT_MS = 60000;
 
 const TIMEOUT_MESSAGE = 'The host did not answer.';
 const RPC_ERROR_MESSAGE = 'The host returned an error.';
+const SEND_ERROR_MESSAGE = 'The view could not send the request.';
 
 export interface BridgeIo {
   post(message: unknown): void;
@@ -122,6 +123,17 @@ export function createBridge(io: BridgeIo, appName: string): Bridge {
   const contextCallbacks: ((ctx: HostContext) => void)[] = [];
   const teardownCallbacks: (() => void)[] = [];
 
+  // Posts a message; false when posting throws (for example a
+  // DataCloneError), so nothing here throws at the caller or the host.
+  function send(message: Record<string, unknown>): boolean {
+    try {
+      io.post(message);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   function request(
     method: string,
     params: Record<string, unknown>,
@@ -133,16 +145,20 @@ export function createBridge(io: BridgeIo, appName: string): Bridge {
         pending.delete(id);
         resolve({ kind: 'timeout' });
       }, timeoutMs);
-      pending.set(id, (reply) => {
+      const settle = (reply: Reply): void => {
         clearTimeout(timer);
+        pending.delete(id);
         resolve(reply);
-      });
-      io.post({ jsonrpc: '2.0', id, method, params });
+      };
+      pending.set(id, settle);
+      if (!send({ jsonrpc: '2.0', id, method, params })) {
+        settle({ kind: 'error', message: SEND_ERROR_MESSAGE });
+      }
     });
   }
 
   function notify(method: string, params: Record<string, unknown>): void {
-    io.post({ jsonrpc: '2.0', method, params });
+    send({ jsonrpc: '2.0', method, params });
   }
 
   function emitResult(outcome: ToolOutcome): void {
@@ -151,12 +167,19 @@ export function createBridge(io: BridgeIo, appName: string): Bridge {
 
   function onHostRequest(id: string | number, method: string): void {
     if (method === 'ping') {
-      io.post({ jsonrpc: '2.0', id, result: {} });
+      send({ jsonrpc: '2.0', id, result: {} });
     } else if (method === 'ui/resource-teardown') {
-      for (const cb of teardownCallbacks) cb();
-      io.post({ jsonrpc: '2.0', id, result: {} });
+      for (const cb of teardownCallbacks) {
+        // a failing callback must not keep the host waiting for the answer
+        try {
+          cb();
+        } catch {
+          // ignored: the view is going away
+        }
+      }
+      send({ jsonrpc: '2.0', id, result: {} });
     } else {
-      io.post({ jsonrpc: '2.0', id, error: { code: -32601, message: 'Method not found' } });
+      send({ jsonrpc: '2.0', id, error: { code: -32601, message: 'Method not found' } });
     }
   }
 
@@ -192,10 +215,7 @@ export function createBridge(io: BridgeIo, appName: string): Bridge {
       return;
     }
     if (typeof id !== 'number') return;
-    const settle = pending.get(id);
-    if (!settle) return;
-    pending.delete(id);
-    settle(replyOf(data));
+    pending.get(id)?.(replyOf(data));
   });
 
   return {

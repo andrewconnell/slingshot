@@ -45,9 +45,14 @@ function formValues(form: HTMLFormElement | null): Record<string, string> {
   return values;
 }
 
-function isSubmitButton(el: Element): boolean {
+// A submit button inside a form[data-action]: its click submits that
+// form, whose action then runs on submit. A type-less <button> outside
+// any form also reports type 'submit' but submits nothing.
+function submitsActionForm(el: Element): boolean {
   return (
-    (el instanceof HTMLButtonElement || el instanceof HTMLInputElement) && el.type === 'submit'
+    (el instanceof HTMLButtonElement || el instanceof HTMLInputElement) &&
+    el.type === 'submit' &&
+    el.form?.dataset.action !== undefined
   );
 }
 
@@ -60,7 +65,9 @@ export function mountView<S>(doc: Document, bridge: Bridge, spec: ViewSpec<S>): 
   }
   const root: HTMLElement = app;
   let state = spec.initial;
-  let actionFailed = false;
+  // set when an action or a view function threw; shows the notice above
+  // the view until the next state change
+  let failed = false;
   let connectFailed = false;
   let connected = false;
   let lastHeight: number | null = null;
@@ -74,17 +81,23 @@ export function mountView<S>(doc: Document, bridge: Bridge, spec: ViewSpec<S>): 
   }
 
   function render(): void {
-    const notice = actionFailed ? html`<p class="error">Something went wrong.</p>` : null;
-    const view = connectFailed
-      ? html`<p class="error">Could not connect to the host.</p>`
-      : html`${notice}${spec.render(state)}`;
+    let view = html`<p class="error">Could not connect to the host.</p>`;
+    if (!connectFailed) {
+      let body: Html | null = null;
+      try {
+        body = spec.render(state);
+      } catch {
+        failed = true;
+      }
+      view = html`${failed ? html`<p class="error">Something went wrong.</p>` : null}${body}`;
+    }
     root.innerHTML = view.__html;
     reportSize();
   }
 
   function set(next: S): void {
     state = next;
-    actionFailed = false;
+    failed = false;
     render();
   }
 
@@ -105,7 +118,7 @@ export function mountView<S>(doc: Document, bridge: Bridge, spec: ViewSpec<S>): 
     try {
       await action(ctx);
     } catch {
-      actionFailed = true;
+      failed = true;
       render();
     }
   }
@@ -121,7 +134,7 @@ export function mountView<S>(doc: Document, bridge: Bridge, spec: ViewSpec<S>): 
     const target = event.target as Element;
     const el = target.closest<HTMLElement>('[data-action]');
     // a form's action runs on submit, and a submit button submits it
-    if (!el || el instanceof HTMLFormElement || isSubmitButton(el)) return;
+    if (!el || el instanceof HTMLFormElement || submitsActionForm(el)) return;
     runNamed(el.dataset.action as string, el, el.closest('form'));
   });
 
@@ -133,15 +146,30 @@ export function mountView<S>(doc: Document, bridge: Bridge, spec: ViewSpec<S>): 
     if (name !== undefined) runNamed(name, form, form);
   });
 
+  // A view function that throws on host data shows the notice and keeps
+  // the state; nothing escapes to the bridge's message listener.
   bridge.onToolInput((args) => {
     if (!spec.toolInput) return;
-    state = spec.toolInput(state, args);
+    try {
+      state = spec.toolInput(state, args);
+      failed = false;
+    } catch {
+      failed = true;
+    }
     render();
   });
 
   bridge.onToolResult((outcome) => {
     if (connectFailed) return;
-    set(spec.toolResult(state, outcome));
+    let next: S;
+    try {
+      next = spec.toolResult(state, outcome);
+    } catch {
+      failed = true;
+      render();
+      return;
+    }
+    set(next);
     if (spec.afterToolResult) void run(spec.afterToolResult, root, {});
   });
 

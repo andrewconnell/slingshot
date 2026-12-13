@@ -35,7 +35,8 @@ function counterSpec(extra: Partial<ViewSpec<State>> = {}): ViewSpec<State> {
         <button id="peek" type="button" data-action="peek">peek</button>
         <button id="submit">Save</button>
       </form>
-      <form id="bare"><button id="bare-submit">Go</button></form>`,
+      <form id="bare"><button id="bare-submit" data-action="inc">Go</button></form>
+      <button id="typeless" data-action="inc">+</button>`,
     toolResult: (s, o) => ({ ...s, last: o.ok ? `ok:${String(o.data.n)}` : o.code }),
     actions: {
       inc: ({ state, set }) => set({ ...state, count: state.count + 1 }),
@@ -214,6 +215,22 @@ describe('mountView', () => {
     expect(inc).not.toHaveBeenCalled();
   });
 
+  it('runs the action of a type-less button outside any form', async () => {
+    const view = mountView(document, fakeBridge(), counterSpec());
+    await flush();
+    click('typeless');
+    await flush();
+    expect(view.state().count).toBe(1);
+  });
+
+  it('runs the own action of a submit button in a form without an action', async () => {
+    const view = mountView(document, fakeBridge(), counterSpec());
+    await flush();
+    click('bare-submit');
+    await flush();
+    expect(view.state().count).toBe(1);
+  });
+
   it('gives a click action the values of its closest form', async () => {
     mountView(document, fakeBridge(), counterSpec());
     await flush();
@@ -388,6 +405,108 @@ describe('mountView', () => {
   });
 });
 
+describe('view functions that throw', () => {
+  const NOTICE = ERROR_ACTION;
+
+  it('shows the notice when the first render throws, and renders once the state allows', async () => {
+    const bridge = fakeBridge();
+    const view = mountView(
+      document,
+      bridge,
+      counterSpec({
+        render: (s) => {
+          if (s.count === 0) throw new Error('render');
+          return html`<p id="count">${s.count}</p>`;
+        },
+        toolResult: (s) => ({ ...s, count: 1 }),
+      }),
+    );
+    const app = document.getElementById('app') as HTMLElement;
+    expect(app.innerHTML).toBe(NOTICE);
+    await flush();
+    expect(view.state()).toEqual(INITIAL);
+    bridge.emitResult({ ok: true, data: {} });
+    expect(app.innerHTML).toBe('<p id="count">1</p>');
+  });
+
+  it('does not throw out of startView when the first render throws', () => {
+    vi.spyOn(window.parent, 'postMessage').mockImplementation(() => undefined);
+    const spec = counterSpec({
+      render: () => {
+        throw new Error('render');
+      },
+    });
+    expect(() => startView(window, 'v', spec)).not.toThrow();
+    expect(document.getElementById('app')?.innerHTML).toBe(NOTICE);
+  });
+
+  it('recovers from a throwing render on the next state change', async () => {
+    const bridge = fakeBridge();
+    mountView(
+      document,
+      bridge,
+      counterSpec({
+        render: (s) => {
+          if (s.last === 'ok:1') throw new Error('render');
+          return html`<p id="last">${s.last}</p>`;
+        },
+      }),
+    );
+    await flush();
+    expect(() => bridge.emitResult({ ok: true, data: { n: 1 } })).not.toThrow();
+    expect(document.getElementById('app')?.innerHTML).toBe(NOTICE);
+    bridge.emitResult({ ok: true, data: { n: 2 } });
+    expect(document.getElementById('app')?.innerHTML).toBe('<p id="last">ok:2</p>');
+  });
+
+  it('keeps the state and shows the notice when toolResult throws, without afterToolResult', async () => {
+    const bridge = fakeBridge();
+    const after = vi.fn();
+    const view = mountView(
+      document,
+      bridge,
+      counterSpec({
+        toolResult: (s, o) => {
+          if (!o.ok) throw new Error('toolResult');
+          return { ...s, last: 'fine' };
+        },
+        afterToolResult: after,
+      }),
+    );
+    await flush();
+    expect(() => bridge.emitResult({ ok: false, code: 'x', message: 'y' })).not.toThrow();
+    await flush();
+    expect(view.state()).toEqual(INITIAL);
+    expect(document.getElementById('app')?.innerHTML.startsWith(NOTICE)).toBe(true);
+    expect(text('count')).toBe('0');
+    expect(after).not.toHaveBeenCalled();
+    bridge.emitResult({ ok: true, data: {} });
+    expect(document.getElementById('app')?.innerHTML).not.toContain('Something went wrong.');
+    expect(after).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the state and shows the notice when toolInput throws, clearing it on the next input', async () => {
+    const bridge = fakeBridge();
+    const view = mountView(
+      document,
+      bridge,
+      counterSpec({
+        toolInput: (s, args) => {
+          if (args.bad) throw new Error('toolInput');
+          return { ...s, seen: 'input' };
+        },
+      }),
+    );
+    await flush();
+    expect(() => bridge.emitInput({ bad: true })).not.toThrow();
+    expect(view.state()).toEqual(INITIAL);
+    expect(document.getElementById('app')?.innerHTML.startsWith(NOTICE)).toBe(true);
+    bridge.emitInput({});
+    expect(view.state().seen).toBe('input');
+    expect(document.getElementById('app')?.innerHTML).not.toContain('Something went wrong.');
+  });
+});
+
 describe('applyHostContext', () => {
   it('sets data-theme and each CSS variable on <html>', () => {
     applyHostContext(document, {
@@ -433,9 +552,37 @@ describe('startView', () => {
 });
 
 describe('network', () => {
-  it('blocks fetch and XHR in view tests', () => {
+  it('blocks fetch and XHR in view tests and records each attempt', () => {
     expect(() => fetch('https://www.example.com/')).toThrow('network access is blocked in tests');
+    expect(() => fetch(new Request('https://www.example.com/r'))).toThrow(
+      'network access is blocked in tests',
+    );
     expect(() => new XMLHttpRequest()).toThrow('network access is blocked in tests');
+    expect(blockedRequests.splice(0)).toEqual([
+      'fetch https://www.example.com/',
+      'fetch https://www.example.com/r',
+      'XMLHttpRequest',
+    ]);
+  });
+
+  it('records a fetch from an action even though the view catches its throw', async () => {
+    mountView(
+      document,
+      fakeBridge(),
+      counterSpec({
+        actions: {
+          inc: async () => {
+            await fetch('https://www.example.com/api');
+          },
+        },
+      }),
+    );
+    await flush();
+    click('inc');
+    await flush();
+    expect(document.getElementById('app')?.innerHTML.startsWith(ERROR_ACTION)).toBe(true);
+    // the setup's afterEach would fail this test on a non-empty list
+    expect(blockedRequests.splice(0)).toEqual(['fetch https://www.example.com/api']);
   });
 
   it('makes no request when a view renders remote URLs', async () => {
