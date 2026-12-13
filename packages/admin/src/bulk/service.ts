@@ -332,10 +332,10 @@ export async function applyBulk(
   if (claim.meta.changes === 0) {
     const state = await db
       .prepare(
-        `SELECT EXISTS (SELECT 1 FROM bulk_plan WHERE id = ? AND applied_at IS NOT NULL)
+        `SELECT EXISTS (SELECT 1 FROM bulk_plan WHERE id = ? AND account_id = ? AND applied_at IS NOT NULL)
            AS applied`,
       )
-      .bind(planId)
+      .bind(planId, ctx.accountId)
       .first<{ applied: number }>();
     if (state!.applied === 1) {
       throw new ApiFailure(409, 'plan_applied', 'This plan was already confirmed.');

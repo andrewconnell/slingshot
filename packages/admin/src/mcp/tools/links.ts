@@ -57,7 +57,7 @@ export const registerLinkTools: ToolRegistrar = (server, ctx) => {
     'create_link',
     {
       description:
-        'Creates a shortlink to a destination URL. Omit the slug for a random one and the domain for the default one. Returns the new link.',
+        'Creates a shortlink to a destination URL. Name a domain, or a template that sets one; omit the slug for a random one. Returns the new link.',
       inputSchema: CreateLinkInput,
       annotations: { readOnlyHint: false, destructiveHint: false },
     },

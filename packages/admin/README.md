@@ -118,12 +118,12 @@ The Kind column is the tool's annotations: read-only is `readOnlyHint: true`, wr
 | `list_templates` | Lists the templates, optionally of one `domain` | `GET /api/templates` | read-only |
 | `get_template` | Returns one template by `name` | `GET /api/templates/{name}` | read-only |
 | `create_template` | Creates a template | `POST /api/templates` | writes |
-| `update_template` | Changes a template. `name` picks it and `newName` renames it | `PATCH /api/templates/{name}` | writes |
+| `update_template` | Changes a template. `name` picks it and `newName` renames it | `PATCH /api/templates/{name}` | destructive |
 | `delete_template` | Deletes a template that is no domain's default | `DELETE /api/templates/{name}` | destructive |
 | `list_domains` | Lists the domains | `GET /api/domains` | read-only |
 | `get_domain` | Returns one domain by `hostname` | `GET /api/domains/{hostname}` | read-only |
 | `create_domain` | Adds a domain. Attaching the hostname to the redirect Worker is a separate CLI step | `POST /api/domains` | writes |
-| `update_domain` | Changes a domain's `rootDestination`, `fallback` or `defaultTemplate` | `PATCH /api/domains/{hostname}` | writes |
+| `update_domain` | Changes a domain's `rootDestination`, `fallback` or `defaultTemplate` | `PATCH /api/domains/{hostname}` | destructive |
 | `delete_domain` | Deletes a domain without links | `DELETE /api/domains/{hostname}` | destructive |
 | `list_tokens` | Lists the account's API tokens, without their secrets | `GET /api/tokens` | read-only |
 | `create_token` | Creates an API token. The plaintext is in the result once, and so becomes part of the conversation | `POST /api/tokens` | writes |
@@ -191,7 +191,7 @@ The confirm checks the plan, then claims it once:
 
 It then applies each change in plan order, through the same write path as `PATCH /api/links/{id}`, and only if the link's `updatedAt` is still the one the dry run read. The result lists `applied` and `refused` links. A link edited since the dry run is refused as `changed`, a deleted one as `gone`, and any other refusal keeps the write's own code (for example `slug_taken` when another link took the slug in between). Refused links are left as they are, and the rest apply. Each applied change's `change_log` row has `batch_id` set to the plan id. Each row's `shortUrl` is the one the dry run showed, so after a `moveDomain` it is the old short URL; use `linkId` to find the link.
 
-Each dry run deletes the account's plans whose 15 minutes have passed, confirmed or not. Confirming an old plan can therefore answer `404 not_found` instead of `409 plan_expired` or `409 plan_applied`.
+Each dry run that stores a plan first deletes the account's plans whose 15 minutes have passed, confirmed or not. A refused dry run (`filter_required`, `too_many_links`, `unknown_domain`) stores nothing and prunes nothing. Confirming an old plan can therefore answer `404 not_found` instead of `409 plan_expired` or `409 plan_applied`.
 
 If a confirm fails partway with `500`, the changes applied before the failure stay applied and the plan stays claimed. Find them with `change_log.batch_id = <planId>`, then run a new dry run for the rest.
 
@@ -392,7 +392,7 @@ Stats count the account's current links and current tag membership. A deleted li
 | `total`, `checked`, `unchecked` | Link counts. A link is unchecked while its health status is `null` |
 | `byStatus` | Every health status set on a link, with its link count, by status |
 | `schedule` | `active`, `scheduled` and `expired` counts, by the same rules as the search `schedule` filter |
-| `problems` | Up to `limit` (1 to 200, default 50) links whose status is set and is not `ok`, newest check first, with `status`, `httpStatus` and `checkedAt` |
+| `problems` | Up to `limit` (1 to 200, default 50) links whose status is set and is not `ok`, newest check first, each with `id`, `shortUrl`, `destination` and `health` (`status`, `httpStatus`, `checkedAt`) |
 
 `ok` is the status the health check (issue [#9](https://github.com/andrewconnell/slingshot/issues/9)) writes for a healthy link (`HEALTHY_STATUS` in `src/reports/service.ts`). Any other status is a problem.
 

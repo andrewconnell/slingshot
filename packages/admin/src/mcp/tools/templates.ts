@@ -73,11 +73,14 @@ export const registerTemplateTools: ToolRegistrar = (server, ctx) => {
         name: Name,
         newName: TemplateName.optional(),
       }),
-      annotations: { readOnlyHint: false, destructiveHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true },
     },
     ({ name, newName, ...change }) =>
       runTool('update_template', async () => {
-        const template = await updateTemplate(ctx, name, { ...change, name: newName });
+        const template = await updateTemplate(ctx, name, {
+          ...change,
+          ...(newName !== undefined && { name: newName }),
+        });
         return toolResult(`Updated template ${template.name}.`, { template });
       }),
   );

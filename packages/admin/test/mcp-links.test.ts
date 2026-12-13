@@ -211,6 +211,31 @@ describe('update_link', () => {
     expect(updates).toHaveLength(1);
   });
 
+  it('refuses an unknown key with the schema error', async () => {
+    const { token, host } = await setup();
+    const link = await create(token, host, 'Ab');
+    const res = await callTool(token, 'update_link', { id: link.id, title: 'T', extra: 1 });
+    expect(res.isError).toBe(true);
+    expect(res.text.join('\n')).toMatch(/unrecognized key|extra/i);
+    expect(res.text[0]).not.toMatch(/^(invalid_request|not_found|conflict):/);
+    const same = await callTool(token, 'get_link', { id: link.id });
+    expect(same.structured.link.title).toBe(link.title);
+  });
+
+  it("answers not_found for another account's link and leaves it alone", async () => {
+    const mine = await newAccount();
+    const theirs = await setup();
+    const link = await create(theirs.token, theirs.host, 'Ab');
+    const upd = await callTool(mine.token, 'update_link', { id: link.id, title: 'Mine' });
+    expect(upd.isError).toBe(true);
+    expect(upd.text[0]).toMatch(/^not_found:/);
+    const del = await callTool(mine.token, 'delete_link', { id: link.id });
+    expect(del.isError).toBe(true);
+    expect(del.text[0]).toMatch(/^not_found:/);
+    const after = await callTool(theirs.token, 'get_link', { id: link.id });
+    expect(after.structured.link).toEqual(link);
+  });
+
   it('refuses an empty change', async () => {
     const { token, host } = await setup();
     const link = await create(token, host, 'Ab');

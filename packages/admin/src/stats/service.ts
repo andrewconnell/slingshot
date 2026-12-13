@@ -1,4 +1,4 @@
-import { LINK_FROM, findAccountLink, linkNotFound, toLink } from '../links/read';
+import { LINK_FROM, findAccountLink, linkNotFound, shortUrlOf, toLink } from '../links/read';
 import type { ServiceContext } from '../service/context';
 import { ApiFailure } from '../service/errors';
 import { scopedLinkFilter } from './scope';
@@ -170,7 +170,7 @@ export async function getTopLinks(
     to,
     links: results.map((r) => ({
       id: r.id,
-      shortUrl: `https://${r.hostname}/${r.slug}`,
+      shortUrl: shortUrlOf(r.hostname, r.slug),
       title: r.title,
       destination: r.destination,
       clicks: r.clicks,

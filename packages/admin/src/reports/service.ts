@@ -1,4 +1,4 @@
-import { ACTIVE_SQL, EXPIRED_SQL, LINK_FROM, SCHEDULED_SQL } from '../links/read';
+import { ACTIVE_SQL, EXPIRED_SQL, LINK_FROM, SCHEDULED_SQL, shortUrlOf } from '../links/read';
 import type { ServiceContext } from '../service/context';
 import { toD1Time } from '../service/d1-errors';
 import { resolveScope, scopedLinkFilter } from '../stats/scope';
@@ -125,7 +125,7 @@ export async function getHealthReport(
       }>
     ).map((r) => ({
       id: r.id,
-      shortUrl: `https://${r.hostname}/${r.slug}`,
+      shortUrl: shortUrlOf(r.hostname, r.slug),
       destination: r.destination,
       health: {
         status: r.health_status,

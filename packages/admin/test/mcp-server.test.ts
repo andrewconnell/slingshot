@@ -46,6 +46,49 @@ describe('MCP server at /mcp', () => {
     }
   });
 
+  it('annotates every tool as read-only, writes or destructive', async () => {
+    const { token } = await newAccount();
+    const RO = { readOnlyHint: true };
+    const C = { readOnlyHint: false, destructiveHint: false };
+    const D = { readOnlyHint: false, destructiveHint: true };
+    const expected: Record<string, { readOnlyHint: boolean; destructiveHint?: boolean }> = {
+      whoami: RO,
+      create_link: C,
+      create_link_from_template: C,
+      get_link: RO,
+      update_link: D,
+      delete_link: D,
+      search_links: RO,
+      list_tags: RO,
+      delete_tag: D,
+      list_templates: RO,
+      get_template: RO,
+      create_template: C,
+      update_template: D,
+      delete_template: D,
+      list_domains: RO,
+      get_domain: RO,
+      create_domain: C,
+      update_domain: D,
+      delete_domain: D,
+      list_tokens: RO,
+      create_token: C,
+      revoke_token: D,
+      get_stats: RO,
+      top_links: RO,
+      not_found_report: RO,
+      health_report: RO,
+      bulk_dry_run: RO,
+      bulk_confirm: D,
+    };
+    expect(Object.keys(expected).sort()).toEqual(EXPECTED_TOOLS);
+    for (const tool of await listTools(token)) {
+      const want = expected[tool.name]!;
+      expect(tool.annotations?.readOnlyHint, tool.name).toBe(want.readOnlyHint);
+      expect(tool.annotations?.destructiveHint, tool.name).toBe(want.destructiveHint);
+    }
+  });
+
   it('whoami with an API token', async () => {
     const { accountId, token } = await newAccount();
     const result = await callTool(token, 'whoami');

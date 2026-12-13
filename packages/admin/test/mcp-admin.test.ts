@@ -107,6 +107,33 @@ describe('template tools', () => {
   });
 });
 
+describe('template tools across accounts', () => {
+  it("answers not_found for another account's template and leaves it alone", async () => {
+    const mine = await newAccount();
+    const other = await newAccount();
+    const host = await createDomainViaApi(other.token);
+    const made = await callTool(other.token, 'create_template', {
+      name: 'theirs',
+      domain: host,
+      tags: ['keep'],
+    });
+    expect(made.isError, made.text[0]).toBe(false);
+
+    for (const [tool, args] of [
+      ['get_template', { name: 'theirs' }],
+      ['update_template', { name: 'theirs', tags: ['hijacked'] }],
+      ['delete_template', { name: 'theirs' }],
+    ] as const) {
+      const res = await callTool(mine.token, tool, args);
+      expect(res.isError, tool).toBe(true);
+      expect(res.text[0], tool).toMatch(/^not_found:/);
+    }
+
+    const after = await callTool(other.token, 'get_template', { name: 'theirs' });
+    expect(after.structured.template).toEqual(made.structured.template);
+  });
+});
+
 describe('token tools', () => {
   it('returns the plaintext once and logs nothing', async () => {
     const logs = captureLogs();
@@ -133,9 +160,11 @@ describe('token tools', () => {
     expect(list.structured.tokens).toContainEqual(expect.objectContaining({ id, name: 'agent' }));
     expect(JSON.stringify(list.structured)).not.toContain(plaintext);
     expect(list.text.join('\n')).not.toContain(plaintext);
+    expect(list.text[0]).toMatch(/^\d+ API tokens?\.$/);
 
     const revoked = await callTool(token, 'revoke_token', { id });
     expect(revoked.structured).toEqual({ revoked: id });
+    expect(revoked.text[0]).toBe(`Revoked API token ${id}.`);
     const after = await mcpPost(plaintext, {
       jsonrpc: '2.0',
       id: 1,

@@ -126,6 +126,11 @@ export function rowFromD1(raw: unknown): AdminLinkRow {
   };
 }
 
+// The short URL of a link: the one place it is built.
+export function shortUrlOf(hostname: string, slug: string): string {
+  return `https://${hostname}/${slug}`;
+}
+
 // The API's view of a row. Pure: create and update build the row in
 // memory and return toLink of it.
 export function toLink(row: AdminLinkRow): Link {
@@ -133,7 +138,7 @@ export function toLink(row: AdminLinkRow): Link {
     id: row.id,
     domain: row.hostname,
     slug: row.slug,
-    shortUrl: `https://${row.hostname}/${row.slug}`,
+    shortUrl: shortUrlOf(row.hostname, row.slug),
     destination: row.destination,
     title: row.title,
     // the table's CHECK constraints keep status and source in range

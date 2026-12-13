@@ -66,7 +66,7 @@ export const registerDomainTools: ToolRegistrar = (server, ctx) => {
       description:
         'Changes a domain: its root destination, fallback or default template. Send at least one field; null clears rootDestination and defaultTemplate.',
       inputSchema: UpdateDomainBody.extend({ hostname: Hostname }),
-      annotations: { readOnlyHint: false, destructiveHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true },
     },
     ({ hostname, ...change }) =>
       runTool('update_domain', async () => {
@@ -78,7 +78,7 @@ export const registerDomainTools: ToolRegistrar = (server, ctx) => {
   server.registerTool(
     'delete_domain',
     {
-      description: 'Deletes a domain. Refused while the domain still has links.',
+      description: 'Deletes a domain and its templates. Refused while the domain still has links.',
       inputSchema: z.strictObject({ hostname: Hostname }),
       annotations: { readOnlyHint: false, destructiveHint: true },
     },

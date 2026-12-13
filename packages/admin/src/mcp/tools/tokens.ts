@@ -19,7 +19,7 @@ export const registerTokenTools: ToolRegistrar = (server, ctx) => {
     () =>
       runTool('list_tokens', async () => {
         const tokens = await listApiTokens(ctx.env.DB, ctx.accountId);
-        return toolResult(`${plural(tokens.length, 'token')}.`, { tokens });
+        return toolResult(`${plural(tokens.length, 'API token')}.`, { tokens });
       }),
   );
 
@@ -27,7 +27,7 @@ export const registerTokenTools: ToolRegistrar = (server, ctx) => {
     'create_token',
     {
       description:
-        'Creates an API token. The result carries the token itself, shown this once: tell the user to copy it now.',
+        'Creates an API token. The result carries the plaintext token, returned this once, and it becomes part of the conversation. Tell the user to copy it now.',
       inputSchema: z.strictObject(CreateTokenBodySchema.shape),
       annotations: { readOnlyHint: false, destructiveHint: false },
     },
@@ -53,7 +53,7 @@ export const registerTokenTools: ToolRegistrar = (server, ctx) => {
         if (!(await revokeApiToken(ctx.env.DB, ctx.accountId, id, ctx.now))) {
           throw new ApiFailure(404, 'not_found', 'No such token.');
         }
-        return toolResult(`Revoked token ${id}.`, { revoked: id });
+        return toolResult(`Revoked API token ${id}.`, { revoked: id });
       }),
   );
 };
