@@ -1,0 +1,169 @@
+// Runs a view: renders its state into #app through `html`, turns host
+// notifications into state changes, and runs the view's named actions
+// on clicks and form submits (event delegation on #app).
+import { type Bridge, createBridge, type HostContext, type ToolOutcome, windowIo } from './bridge';
+import { type Html, html } from './html';
+
+export interface ActionContext<S> {
+  /** The current state (read when accessed, so it is fresh after an await). */
+  state: S;
+  /** The [data-action] element or form; #app for afterToolResult. */
+  element: HTMLElement;
+  /** The closest form's values; each checkbox as 'true' or 'false'. */
+  form: Record<string, string>;
+  bridge: Bridge;
+  set(next: S): void;
+}
+
+export interface ViewSpec<S> {
+  initial: S;
+  render(state: S): Html;
+  toolResult(state: S, outcome: ToolOutcome): S;
+  toolInput?(state: S, args: Record<string, unknown>): S;
+  afterToolResult?(ctx: ActionContext<S>): void | Promise<void>;
+  actions: Record<string, (ctx: ActionContext<S>) => void | Promise<void>>;
+}
+
+/** Sets data-theme and the host's CSS variables on <html>. */
+export function applyHostContext(doc: Document, ctx: HostContext): void {
+  const root = doc.documentElement;
+  if (ctx.theme) root.setAttribute('data-theme', ctx.theme);
+  for (const [name, value] of Object.entries(ctx.variables ?? {})) {
+    root.style.setProperty(name, value);
+  }
+}
+
+function formValues(form: HTMLFormElement | null): Record<string, string> {
+  const values: Record<string, string> = {};
+  if (!form) return values;
+  for (const [name, value] of new FormData(form)) {
+    if (typeof value === 'string') values[name] = value;
+  }
+  for (const box of form.querySelectorAll<HTMLInputElement>('input[type="checkbox"][name]')) {
+    values[box.name] = box.checked ? 'true' : 'false';
+  }
+  return values;
+}
+
+function isSubmitButton(el: Element): boolean {
+  return (
+    (el instanceof HTMLButtonElement || el instanceof HTMLInputElement) && el.type === 'submit'
+  );
+}
+
+export function mountView<S>(doc: Document, bridge: Bridge, spec: ViewSpec<S>): { state(): S } {
+  let app = doc.getElementById('app');
+  if (!app) {
+    app = doc.createElement('div');
+    app.id = 'app';
+    doc.body.append(app);
+  }
+  const root: HTMLElement = app;
+  let state = spec.initial;
+  let actionFailed = false;
+  let connectFailed = false;
+  let connected = false;
+  let lastHeight: number | null = null;
+
+  function reportSize(): void {
+    if (!connected) return;
+    const height = Math.ceil(doc.documentElement.getBoundingClientRect().height);
+    if (height === lastHeight) return;
+    lastHeight = height;
+    bridge.notifySize(height);
+  }
+
+  function render(): void {
+    const notice = actionFailed ? html`<p class="error">Something went wrong.</p>` : null;
+    const view = connectFailed
+      ? html`<p class="error">Could not connect to the host.</p>`
+      : html`${notice}${spec.render(state)}`;
+    root.innerHTML = view.__html;
+    reportSize();
+  }
+
+  function set(next: S): void {
+    state = next;
+    actionFailed = false;
+    render();
+  }
+
+  async function run(
+    action: ViewSpec<S>['actions'][string],
+    element: HTMLElement,
+    form: Record<string, string>,
+  ): Promise<void> {
+    const ctx: ActionContext<S> = {
+      get state() {
+        return state;
+      },
+      element,
+      form,
+      bridge,
+      set,
+    };
+    try {
+      await action(ctx);
+    } catch {
+      actionFailed = true;
+      render();
+    }
+  }
+
+  function runNamed(name: string, element: HTMLElement, form: HTMLFormElement | null): void {
+    // own properties only, so data-action="constructor" runs nothing
+    if (!Object.hasOwn(spec.actions, name)) return;
+    const action = spec.actions[name] as ViewSpec<S>['actions'][string];
+    void run(action, element, formValues(form));
+  }
+
+  root.addEventListener('click', (event) => {
+    const target = event.target as Element;
+    const el = target.closest<HTMLElement>('[data-action]');
+    // a form's action runs on submit, and a submit button submits it
+    if (!el || el instanceof HTMLFormElement || isSubmitButton(el)) return;
+    runNamed(el.dataset.action as string, el, el.closest('form'));
+  });
+
+  root.addEventListener('submit', (event) => {
+    // a view never navigates; only a form with an action runs anything
+    event.preventDefault();
+    const form = event.target as HTMLFormElement;
+    const name = form.dataset.action;
+    if (name !== undefined) runNamed(name, form, form);
+  });
+
+  bridge.onToolInput((args) => {
+    if (!spec.toolInput) return;
+    state = spec.toolInput(state, args);
+    render();
+  });
+
+  bridge.onToolResult((outcome) => {
+    if (connectFailed) return;
+    set(spec.toolResult(state, outcome));
+    if (spec.afterToolResult) void run(spec.afterToolResult, root, {});
+  });
+
+  bridge.onHostContext((ctx) => applyHostContext(doc, ctx));
+
+  render();
+  bridge.connect().then(
+    (ctx) => {
+      applyHostContext(doc, ctx);
+      connected = true;
+      reportSize();
+    },
+    () => {
+      connectFailed = true;
+      render();
+    },
+  );
+
+  return { state: () => state };
+}
+
+/** Starts a view in an MCP Apps iframe: the one call each apps/<view>/main.ts makes. */
+export function startView<S>(win: Window, name: string, spec: ViewSpec<S>): { state(): S } {
+  return mountView(win.document, createBridge(windowIo(win), name), spec);
+}
