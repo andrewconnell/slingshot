@@ -114,17 +114,27 @@ export const UpdateLinkBody = z
 
 export type UpdateLinkInput = z.output<typeof UpdateLinkBody>;
 
-// GET /links filters. Every one is optional and they combine with AND.
+// The link filters, shared by GET /links, the search_links tool and the
+// bulk operations. Every one is optional and they combine with AND.
+export const LINK_FILTER_SHAPE = {
+  q: z.string().min(1).max(200).optional(),
+  tag: TagName.optional(),
+  domain: z.string().max(253).optional(),
+  slug: z.string().min(1).max(200).optional(),
+  health: z.string().min(1).max(32).optional(),
+  schedule: z.enum(['active', 'scheduled', 'expired']).optional(),
+  expiresBefore: IsoDateTime.optional(),
+  shortioId: z.string().min(1).max(64).optional(),
+};
+
+export const LinkFilter = z.strictObject(LINK_FILTER_SHAPE);
+
+export type LinkFilterInput = z.output<typeof LinkFilter>;
+
+// GET /links: the filters plus keyset paging.
 export const SearchQuery = z
   .object({
-    q: z.string().min(1).max(200).optional(),
-    tag: TagName.optional(),
-    domain: z.string().max(253).optional(),
-    slug: z.string().min(1).max(200).optional(),
-    health: z.string().min(1).max(32).optional(),
-    schedule: z.enum(['active', 'scheduled', 'expired']).optional(),
-    expiresBefore: IsoDateTime.optional(),
-    shortioId: z.string().min(1).max(64).optional(),
+    ...LINK_FILTER_SHAPE,
     limit: z.coerce.number().int().min(1).max(200).default(50),
     cursor: z.string().min(1).max(512).optional(),
   })

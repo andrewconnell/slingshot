@@ -1,6 +1,9 @@
 import { env } from 'cloudflare:workers';
 import { kvLinkKey, parseLinkRecord } from '@andrewconnell/slingshot-core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { updateLink } from '../src/links/write';
+import type { ServiceContext } from '../src/service/context';
+import { ApiFailure } from '../src/service/errors';
 import { KV_RECONCILE_DELAY_MS, kvTiming } from '../src/service/kv-sync';
 import {
   callApi,
@@ -699,5 +702,64 @@ describe('DELETE /links/{id}', () => {
     expect(res.status).toBe(204);
     expect((await callApi(token, 'GET', `/links/${link.id}`)).status).toBe(404);
     expect(logs.text()).toContain('kv sync failed');
+  });
+});
+
+describe('updateLink options (Decision 14)', () => {
+  // A service context for the account's API token, as the REST API
+  // builds one.
+  function contextOf(accountId: string, tokenId: string): ServiceContext {
+    return {
+      env,
+      accountId,
+      actor: { kind: 'api_token', id: tokenId },
+      now: new Date(),
+      waitUntil: () => {},
+    };
+  }
+
+  async function account() {
+    const { accountId, token, tokenId } = await newAccount();
+    const host = await createDomainViaApi(token);
+    return { ctx: contextOf(accountId, tokenId), token, host };
+  }
+
+  it('refuses a stale expectUpdatedAt and writes nothing', async () => {
+    const { ctx, token, host } = await account();
+    const link = await newLink(token, host, { title: 'T1' });
+    const err = await updateLink(
+      ctx,
+      link.id,
+      { title: 'T2' },
+      { expectUpdatedAt: '2000-01-01T00:00:00.000Z' },
+    ).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApiFailure);
+    expect(err).toMatchObject({ status: 409, code: 'conflict', message: CONFLICT });
+    expect(await get(token, link.id)).toMatchObject({ title: 'T1', updatedAt: link.updatedAt });
+    expect(await changeLogOf(link.id, 'update')).toHaveLength(0);
+  });
+
+  it('writes batchId to the change_log row', async () => {
+    const { ctx, token, host } = await account();
+    const link = await newLink(token, host, { title: 'T1' });
+    const updated = await updateLink(
+      ctx,
+      link.id,
+      { title: 'T2' },
+      { expectUpdatedAt: link.updatedAt, batchId: 'b1' },
+    );
+    expect(updated.title).toBe('T2');
+    const [row] = await changeLogOf(link.id, 'update');
+    expect(row!.batch_id).toBe('b1');
+  });
+
+  it('leaves batch_id NULL without options', async () => {
+    const { ctx, token, host } = await account();
+    const link = await newLink(token, host, { title: 'T1' });
+    await updateLink(ctx, link.id, { title: 'T2' });
+    const [row] = await changeLogOf(link.id, 'update');
+    expect(row!.batch_id).toBeNull();
+    const [created] = await changeLogOf(link.id, 'create');
+    expect(created!.batch_id).toBeNull();
   });
 });

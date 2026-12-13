@@ -52,6 +52,18 @@ export const IsoDateTime = z
   })
   .openapi({ format: 'date-time' });
 
+// A UTC calendar day, `YYYY-MM-DD`. An impossible month or day makes an
+// invalid Date, which cannot be printed, so the guard comes first.
+export const Day = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .refine(
+    (v) =>
+      !Number.isNaN(Date.parse(`${v}T00:00:00.000Z`)) &&
+      new Date(`${v}T00:00:00.000Z`).toISOString().slice(0, 10) === v,
+    'must be a day such as 2026-12-13',
+  );
+
 export const TagName = z
   .string()
   .trim()

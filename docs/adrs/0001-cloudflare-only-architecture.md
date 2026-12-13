@@ -16,7 +16,7 @@ Slingshot replaces a hosted shortlink service with one the owner operates. Redir
 ### Current State
 
 - A new repo. The design is in `docs/superpowers/specs/issue-1066-20261212-slingshot-shortlinks-design.md`; this ADR records its core architectural choice.
-- The admin side needs an OAuth server, an MCP server (Durable Objects through the Agents SDK), a REST API with OpenAPI, and crons. The redirect side needs only a fast lookup and an event write.
+- The admin side needs an OAuth server, an MCP server (the Agents SDK's stateless handler, with no Durable Object; see ADR [0019](0019-the-mcp-server-is-a-stateless-agents-sdk-handler.md)), a REST API with OpenAPI, and crons. The redirect side needs only a fast lookup and an event write.
 
 ### Goals
 

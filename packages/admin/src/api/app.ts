@@ -5,10 +5,13 @@ import { parseAuthProps, type AuthProps } from '../auth/props';
 import { adminOrigin } from '../config';
 import { apiError, unauthorized } from '../http';
 import { ApiFailure } from '../service/errors';
+import { registerBulkRoutes } from './bulk';
 import { registerDomainRoutes } from './domains';
 import { registerHistoryRoutes } from './history';
 import { registerLinkRoutes } from './links';
 import { registerMeRoutes } from './me';
+import { registerReportRoutes } from './reports';
+import { registerStatsRoutes } from './stats';
 import { registerTagRoutes } from './tags';
 import { registerTemplateRoutes } from './templates';
 import { registerTokenRoutes } from './tokens';
@@ -65,5 +68,8 @@ export function createApiApp(): OpenAPIHono<ApiEnv> {
   registerLinkRoutes(app);
   registerHistoryRoutes(app);
   registerTagRoutes(app);
+  registerStatsRoutes(app);
+  registerReportRoutes(app);
+  registerBulkRoutes(app);
   return app;
 }

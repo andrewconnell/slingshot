@@ -1,10 +1,10 @@
-import type { LinkRow } from '@andrewconnell/slingshot-core';
+import { parsePath, type LinkRow } from '@andrewconnell/slingshot-core';
 import { base64url, base64urlDecode } from '../encoding';
 import type { ServiceContext } from '../service/context';
 import { toD1Time } from '../service/d1-errors';
 import { ApiFailure } from '../service/errors';
 import { parseHostnameInput } from '../service/schemas';
-import type { Link, SearchQueryInput } from './schemas';
+import type { Link, LinkFilterInput, SearchQueryInput } from './schemas';
 
 // A link row with everything the API returns: core's LinkRow plus the
 // admin-only columns, the domain's hostname and the tag names.
@@ -126,6 +126,11 @@ export function rowFromD1(raw: unknown): AdminLinkRow {
   };
 }
 
+// The short URL of a link: the one place it is built.
+export function shortUrlOf(hostname: string, slug: string): string {
+  return `https://${hostname}/${slug}`;
+}
+
 // The API's view of a row. Pure: create and update build the row in
 // memory and return toLink of it.
 export function toLink(row: AdminLinkRow): Link {
@@ -133,7 +138,7 @@ export function toLink(row: AdminLinkRow): Link {
     id: row.id,
     domain: row.hostname,
     slug: row.slug,
-    shortUrl: `https://${row.hostname}/${row.slug}`,
+    shortUrl: shortUrlOf(row.hostname, row.slug),
     destination: row.destination,
     title: row.title,
     // the table's CHECK constraints keep status and source in range
@@ -198,6 +203,38 @@ export async function getLink(ctx: ServiceContext, id: string): Promise<Link> {
   return toLink(row);
 }
 
+// A link by its short URL, read the way the redirect Worker reads a
+// request: the host through parseHostnameInput, the path through core's
+// parsePath (a trailing slash is ignored, the slug's case is kept).
+export async function findLinkByShortUrl(ctx: ServiceContext, shortUrl: string): Promise<Link> {
+  let url: URL;
+  try {
+    url = new URL(shortUrl);
+  } catch {
+    throw invalidShortUrl();
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw invalidShortUrl();
+  }
+  const hostname = parseHostnameInput(url.hostname);
+  const path = parsePath(url.pathname);
+  if (hostname === null || path.kind !== 'link') {
+    throw linkNotFound();
+  }
+  const raw = await ctx.env.DB.prepare(
+    `SELECT ${LINK_COLUMNS} ${LINK_FROM} WHERE d.hostname = ? AND l.slug = ? AND d.account_id = ?`,
+  )
+    .bind(hostname, path.slug, ctx.accountId)
+    .first();
+  if (raw === null) {
+    throw linkNotFound();
+  }
+  return toLink(rowFromD1(raw));
+}
+
+const invalidShortUrl = () =>
+  new ApiFailure(400, 'invalid_request', 'shortUrl must be a URL such as https://aconn.me/abc');
+
 export function encodeCursor(row: { created_at: string; id: string }): string {
   return base64url(new TextEncoder().encode(JSON.stringify([row.created_at, row.id])));
 }
@@ -227,24 +264,32 @@ export function decodeCursor(text: string): { createdAt: string; id: string } {
   return { createdAt: parsed[0], id: parsed[1] };
 }
 
-// The caller's links, newest first, filtered and keyset-paged. Only
-// fixed SQL fragments are joined; every value (the limit included) is
-// bound. Text search uses instr(lower(...)) because D1 caps LIKE
-// patterns at 50 bytes; the ASCII-only folding matches SQLite's lower().
-export async function searchLinks(
+// The schedule rules, as SQL over a link `l`, each with `?` for the
+// current time (ACTIVE_SQL has two). One definition for the search
+// filter, the health report and the bulk filter.
+export const SCHEDULED_SQL = 'l.starts_at IS NOT NULL AND l.starts_at > ?';
+export const EXPIRED_SQL = 'l.expires_at IS NOT NULL AND l.expires_at <= ?';
+export const ACTIVE_SQL =
+  '(l.starts_at IS NULL OR l.starts_at <= ?) AND (l.expires_at IS NULL OR l.expires_at > ?)';
+
+// The WHERE fragments (each parenthesised by the caller) and bound
+// values of a link filter, starting with the account scope. Only fixed
+// SQL fragments are joined; every value is bound. Text search uses
+// instr(lower(...)) because D1 caps LIKE patterns at 50 bytes; the
+// ASCII-only folding matches SQLite's lower(). Null when the domain is
+// not a hostname, so no link can match.
+export function linkFilterSql(
   ctx: ServiceContext,
-  query: SearchQueryInput,
-): Promise<{ links: Link[]; nextCursor: string | null }> {
-  // decoded first, so a bad cursor is refused whatever the filters are
-  const cursor = query.cursor === undefined ? null : decodeCursor(query.cursor);
+  filter: LinkFilterInput,
+): { where: string[]; values: (string | number)[] } | null {
   const where = ['d.account_id = ?'];
   const values: (string | number)[] = [ctx.accountId];
   const add = (fragment: string, ...bound: (string | number)[]) => {
     where.push(fragment);
     values.push(...bound);
   };
-  if (query.q !== undefined) {
-    const needle = query.q.replace(/[A-Z]/g, (ch) => ch.toLowerCase());
+  if (filter.q !== undefined) {
+    const needle = filter.q.replace(/[A-Z]/g, (ch) => ch.toLowerCase());
     add(
       `(instr(lower(l.slug), ?) > 0 OR instr(lower(l.destination), ?) > 0
         OR instr(lower(coalesce(l.title, '')), ?) > 0
@@ -255,52 +300,64 @@ export async function searchLinks(
       needle,
     );
   }
-  if (query.tag !== undefined) {
+  if (filter.tag !== undefined) {
     add(
       `EXISTS (SELECT 1 FROM link_tag lt JOIN tag t ON t.id = lt.tag_id
         WHERE lt.link_id = l.id AND t.account_id = d.account_id AND t.name = ?)`,
-      query.tag,
+      filter.tag,
     );
   }
-  if (query.domain !== undefined) {
-    const hostname = parseHostnameInput(query.domain);
+  if (filter.domain !== undefined) {
+    const hostname = parseHostnameInput(filter.domain);
     if (hostname === null) {
-      return { links: [], nextCursor: null };
+      return null;
     }
     add('d.hostname = ?', hostname);
   }
-  if (query.slug !== undefined) {
-    add('l.slug = ?', query.slug);
+  if (filter.slug !== undefined) {
+    add('l.slug = ?', filter.slug);
   }
-  if (query.health !== undefined) {
-    if (query.health === 'unchecked') {
+  if (filter.health !== undefined) {
+    if (filter.health === 'unchecked') {
       add('l.health_status IS NULL');
     } else {
-      add('l.health_status = ?', query.health);
+      add('l.health_status = ?', filter.health);
     }
   }
-  if (query.schedule !== undefined) {
+  if (filter.schedule !== undefined) {
     const now = toD1Time(ctx.now);
-    if (query.schedule === 'scheduled') {
-      add('l.starts_at IS NOT NULL AND l.starts_at > ?', now);
-    } else if (query.schedule === 'expired') {
-      add('l.expires_at IS NOT NULL AND l.expires_at <= ?', now);
+    if (filter.schedule === 'scheduled') {
+      add(SCHEDULED_SQL, now);
+    } else if (filter.schedule === 'expired') {
+      add(EXPIRED_SQL, now);
     } else {
-      add(
-        '(l.starts_at IS NULL OR l.starts_at <= ?) AND (l.expires_at IS NULL OR l.expires_at > ?)',
-        now,
-        now,
-      );
+      add(ACTIVE_SQL, now, now);
     }
   }
-  if (query.expiresBefore !== undefined) {
-    add('l.expires_at IS NOT NULL AND l.expires_at < ?', toD1Time(new Date(query.expiresBefore)));
+  if (filter.expiresBefore !== undefined) {
+    add('l.expires_at IS NOT NULL AND l.expires_at < ?', toD1Time(new Date(filter.expiresBefore)));
   }
-  if (query.shortioId !== undefined) {
-    add('l.shortio_id = ?', query.shortioId);
+  if (filter.shortioId !== undefined) {
+    add('l.shortio_id = ?', filter.shortioId);
   }
+  return { where, values };
+}
+
+// The caller's links, newest first, filtered and keyset-paged.
+export async function searchLinks(
+  ctx: ServiceContext,
+  query: SearchQueryInput,
+): Promise<{ links: Link[]; nextCursor: string | null }> {
+  // decoded first, so a bad cursor is refused whatever the filters are
+  const cursor = query.cursor === undefined ? null : decodeCursor(query.cursor);
+  const filter = linkFilterSql(ctx, query);
+  if (filter === null) {
+    return { links: [], nextCursor: null };
+  }
+  const { where, values } = filter;
   if (cursor !== null) {
-    add('(l.created_at < ? OR (l.created_at = ? AND l.id < ?))', cursor.createdAt, cursor.createdAt, cursor.id);
+    where.push('(l.created_at < ? OR (l.created_at = ? AND l.id < ?))');
+    values.push(cursor.createdAt, cursor.createdAt, cursor.id);
   }
   const { results } = await ctx.env.DB.prepare(
     `SELECT ${LINK_COLUMNS} ${LINK_FROM} WHERE ${where.map((w) => `(${w})`).join(' AND ')}

@@ -27,6 +27,12 @@ const RESOURCE_OPERATIONS: Record<string, Record<string, string>> = {
   '/api/links': { get: 'searchLinks', post: 'createLink' },
   '/api/links/{id}': { get: 'getLink', patch: 'updateLink', delete: 'deleteLink' },
   '/api/links/{id}/history': { put: 'importLinkHistory' },
+  '/api/stats': { get: 'getStats' },
+  '/api/stats/top-links': { get: 'getTopLinks' },
+  '/api/reports/not-found': { get: 'getNotFoundReport' },
+  '/api/reports/health': { get: 'getHealthReport' },
+  '/api/bulk/dry-run': { post: 'bulkDryRun' },
+  '/api/bulk/{planId}/apply': { post: 'bulkApply' },
 };
 
 // #3's paths, left as they are
@@ -36,6 +42,7 @@ const PATH_PARAMS: Record<string, () => string> = {
   hostname: () => 'x.example.net',
   name: () => 'x',
   id: () => crypto.randomUUID(),
+  planId: () => crypto.randomUUID(),
 };
 
 const UNKNOWN_TOKEN = `slt_${'A'.repeat(43)}`;
@@ -97,7 +104,7 @@ describe('OpenAPI resources', () => {
   it('names the resource schemas', async () => {
     const doc = await served();
     expect(Object.keys(doc.components.schemas)).toEqual(
-      expect.arrayContaining(['Domain', 'Template', 'Tag', 'Link', 'Utm', 'HistoryImport']),
+      expect.arrayContaining(['Domain', 'Template', 'Tag', 'Link', 'Utm', 'HistoryImport', 'Stats', 'TopLinks', 'NotFoundReport', 'HealthReport', 'BulkPlan', 'BulkResult']),
     );
   });
 });
@@ -105,7 +112,7 @@ describe('OpenAPI resources', () => {
 describe('authorization on every route', () => {
   it('answers 401 on every operation without a token or with an unknown one', async () => {
     const ops = operations(await served());
-    expect(ops).toHaveLength(22);
+    expect(ops).toHaveLength(28);
     for (const { method, path, url } of ops) {
       const label = `${method} ${path}`;
       const write = method === 'post' || method === 'patch' || method === 'put';
@@ -139,7 +146,7 @@ describe('authorization on every route', () => {
 });
 
 describe('no-store on resource lists', () => {
-  it.each(['/api/domains', '/api/templates', '/api/tags', '/api/links'])(
+  it.each(['/api/domains', '/api/templates', '/api/tags', '/api/links', '/api/stats/top-links', '/api/reports/not-found', '/api/reports/health'])(
     'GET %s answers 200 with Cache-Control no-store',
     async (path) => {
       const { token } = await newAccount();

@@ -16,6 +16,8 @@ Architecture decisions for Slingshot. Use the [template](0000-adr-template.md) f
 | [0014](0014-admin-writes-go-through-services-with-kv-write-through-and-reconcile.md) | Admin writes go through services: one D1 batch with `change_log` and a write guard, awaited KV write-through, delayed reconcile | Proposed | `change_log`, `updated_at` guard, write token, write-through, write-back race, reconcile, `waitUntil`, `href`, `toISOString` |
 | [0016](0016-short-io-migration-runs-through-an-archived-idempotent-cli.md) | The short.io migration runs through an archived, idempotent CLI | Accepted | `inventory`, `shortioId`, archive, probe, checkpoint, `displayPath`, breakdowns-only, skipped features |
 | [0017](0017-cutover-verification-through-a-redirect-verify-hostname.md) | Cutover verification through a redirect verify hostname | Accepted | `x-slingshot-host`, verify hostname, `verify-expected.json`, Custom Domain, rollback, `no-store` |
+| [0019](0019-the-mcp-server-is-a-stateless-agents-sdk-handler.md) | The MCP server is a stateless Agents SDK handler behind the OAuth provider | Accepted | `createMcpHandler`, no Durable Object, no session, `McpAgent` deprecated, `guardApi`, `no-store`, `ToolRegistrar`, `MCP_REGISTRARS` |
+| [0020](0020-bulk-changes-are-stored-dry-run-plans.md) | Bulk changes are stored dry-run plans confirmed by id and digest | Accepted | `bulk_plan`, dry run, `planId`, digest, 100 links, 15 minutes, single-use claim, `expectUpdatedAt`, `batch_id` |
 
 ## Build & release
 

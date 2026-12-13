@@ -15,6 +15,8 @@ export interface ChangeLogEntry {
   // only if the link is in that state, so it never records a change
   // that did not happen
   guardUpdatedAt: string;
+  // the bulk plan this change applies, if any
+  batchId?: string;
 }
 
 // The change_log row of one link change, for the change's own batch.
@@ -28,7 +30,7 @@ export function changeLogStatement(db: D1Database, e: ChangeLogEntry): D1Prepare
     .prepare(
       `INSERT INTO change_log (id, link_id, actor_kind, actor_id, action,
          batch_id, before_json, after_json, created_at)
-       SELECT ?1, ?2, ?3, ?4, ?5, NULL, ?6, ?7, ?8
+       SELECT ?1, ?2, ?3, ?4, ?5, ?10, ?6, ?7, ?8
        WHERE EXISTS (SELECT 1 FROM link WHERE id = ?2 AND updated_at = ?9)`,
     )
     .bind(
@@ -41,5 +43,6 @@ export function changeLogStatement(db: D1Database, e: ChangeLogEntry): D1Prepare
       e.after === null ? null : JSON.stringify(e.after),
       e.at,
       e.guardUpdatedAt,
+      e.batchId ?? null,
     );
 }

@@ -6,28 +6,10 @@ import {
   listDomains,
   updateDomain,
 } from '../domains/service';
-import { DomainSchema, FallbackSchema } from '../domains/schemas';
-import { HttpUrl } from '../service/schemas';
+import { CreateDomainBody, DomainSchema, UpdateDomainBody } from '../domains/schemas';
 import type { ApiEnv } from './app';
 import { serviceContext } from './context';
 import { errorResponse } from './errors';
-
-const CreateDomainBodySchema = z
-  .strictObject({
-    hostname: z.string().min(1),
-    rootDestination: HttpUrl.nullable().optional(),
-    fallback: FallbackSchema.optional(),
-  })
-  .openapi('CreateDomainBody');
-
-// At least one key is required; the service refuses an empty change.
-const UpdateDomainBodySchema = z
-  .strictObject({
-    rootDestination: HttpUrl.nullable().optional(),
-    fallback: FallbackSchema.optional(),
-    defaultTemplate: z.string().min(1).nullable().optional(),
-  })
-  .openapi('UpdateDomainBody');
 
 const HostnameParams = z.object({ hostname: z.string().min(1) });
 
@@ -59,7 +41,7 @@ const createDomainRoute = createRoute({
   request: {
     body: {
       required: true,
-      content: { 'application/json': { schema: CreateDomainBodySchema } },
+      content: { 'application/json': { schema: CreateDomainBody } },
     },
   },
   responses: {
@@ -99,7 +81,7 @@ const updateDomainRoute = createRoute({
     params: HostnameParams,
     body: {
       required: true,
-      content: { 'application/json': { schema: UpdateDomainBodySchema } },
+      content: { 'application/json': { schema: UpdateDomainBody } },
     },
   },
   responses: {

@@ -13,14 +13,10 @@ import { DEFAULT_ACCOUNT_ID } from '../src/auth/identity';
 import { onTokenExchange } from '../src/provider';
 import { createApiToken, revokeApiToken } from '../src/tokens/store';
 import { captureLogs } from './helpers/fetch-mock';
+import { mcpPost } from './helpers/mcp';
 
 const ORIGIN = 'https://example.test';
 const RESOURCE_METADATA = `resource_metadata="${ORIGIN}/.well-known/oauth-protected-resource"`;
-const MCP_NOT_AVAILABLE = {
-  jsonrpc: '2.0',
-  error: { code: -32601, message: 'MCP tools are not available yet.' },
-  id: null,
-};
 
 function get(path: string, token?: string): Promise<Response> {
   return exports.default.fetch(`${ORIGIN}${path}`, {
@@ -117,15 +113,13 @@ describe('protected routes', () => {
     expect(res.headers.get('WWW-Authenticate')).toContain(RESOURCE_METADATA);
   });
 
-  it('answers the MCP placeholder after auth', async () => {
+  it('serves MCP after auth', async () => {
     const { token } = await newApiToken();
-    const res = await exports.default.fetch(`${ORIGIN}/mcp`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', method: 'tools/list', id: 1 }),
-    });
-    expect(res.status).toBe(501);
-    expect(await res.json()).toEqual(MCP_NOT_AVAILABLE);
+    const res = await mcpPost(token, { jsonrpc: '2.0', method: 'tools/list', id: 1 });
+    expect(res.status).toBe(200);
+    const reply = res.messages.find((m) => m.id === 1);
+    expect(reply.jsonrpc).toBe('2.0');
+    expect(reply.result.tools.map((t: { name: string }) => t.name)).toContain('whoami');
   });
 
   it('answers 404 not_found for an unknown API route', async () => {

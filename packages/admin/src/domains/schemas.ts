@@ -25,3 +25,20 @@ export const DomainSchema = z
   .openapi('Domain');
 
 export type Domain = z.output<typeof DomainSchema>;
+
+export const CreateDomainBody = z
+  .strictObject({
+    hostname: z.string().min(1),
+    rootDestination: HttpUrl.nullable().optional(),
+    fallback: FallbackSchema.optional(),
+  })
+  .openapi('CreateDomainBody');
+
+// At least one key is required; the service refuses an empty change.
+export const UpdateDomainBody = z
+  .strictObject({
+    rootDestination: HttpUrl.nullable().optional(),
+    fallback: FallbackSchema.optional(),
+    defaultTemplate: z.string().min(1).nullable().optional(),
+  })
+  .openapi('UpdateDomainBody');
