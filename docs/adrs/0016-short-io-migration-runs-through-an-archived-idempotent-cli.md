@@ -102,6 +102,6 @@ Follow-Up Actions:
 ## References
 
 - Issue: [#5](https://github.com/andrewconnell/slingshot/issues/5)
-- PR: pending
+- PR: [#21](https://github.com/andrewconnell/slingshot/pull/21)
 - Code: `packages/cli/`, `packages/admin/src/history/service.ts`
 - Related ADRs: [0014](0014-admin-writes-go-through-services-with-kv-write-through-and-reconcile.md), [0017](0017-cutover-verification-through-a-redirect-verify-hostname.md)

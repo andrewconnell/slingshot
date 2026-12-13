@@ -102,6 +102,6 @@ Follow-Up Actions:
 ## References
 
 - Issue: [#5](https://github.com/andrewconnell/slingshot/issues/5)
-- PR: pending
+- PR: [#21](https://github.com/andrewconnell/slingshot/pull/21)
 - Code: `packages/cli/build.mts`, `.github/workflows/publish-slingshot-cli.yml`
 - Related ADRs: [0002](0002-one-release-unit-for-the-product.md), [0006](0006-tests-gate-prs-not-deploys.md), [0007](0007-least-privilege-workflows-and-zizmor.md), [0009](0009-naming-conventions.md)

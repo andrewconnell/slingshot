@@ -102,6 +102,6 @@ Follow-Up Actions:
 ## References
 
 - Issue: [#5](https://github.com/andrewconnell/slingshot/issues/5)
-- PR: pending
+- PR: [#21](https://github.com/andrewconnell/slingshot/pull/21)
 - Code: `packages/redirect/src/verify-host.ts`, `packages/cli/src/commands/verify.ts`, `packages/cli/src/commands/domain-attach.ts`
 - Related ADRs: [0011](0011-shortlink-hostnames-are-custom-domains-outside-wrangler-config.md), [0016](0016-short-io-migration-runs-through-an-archived-idempotent-cli.md)
