@@ -47,7 +47,10 @@ describe('GET /reports/not-found', () => {
       ['/old', '2026-12-03', 70, 'c.example'],
       ['/zero', '2026-12-01', 0, null],
     ]);
-    await seedNotFound(await domainId(sibling), [['/sib', '2026-12-01', 2, null]]);
+    await seedNotFound(await domainId(sibling), [
+      ['/sib', '2026-12-01', 2, null],
+      ['/old', '2026-12-02', 5, 's.example'],
+    ]);
     await seedNotFound(stranger.id, [['/old', '2026-12-01', 900, 'z.example']]);
 
     const res = await callApi(token, 'GET', '/reports/not-found?domain=' + host + '&from=2026-12-01&to=2026-12-02');
@@ -61,8 +64,38 @@ describe('GET /reports/not-found', () => {
     ]);
 
     const all = await callApi(token, 'GET', '/reports/not-found?from=2026-12-01&to=2026-12-02');
-    expect(all.body.paths.map((p: { path: string }) => p.path)).toEqual(['/old', '/sib', '/x']);
-    expect(all.body.paths.map((p: { hits: number }) => p.hits)).toEqual([7, 2, 1]);
+    expect(all.body.paths).toEqual([
+      { domain: host, path: '/old', hits: 7, lastSeen: '2026-12-02', lastReferrerHost: 'b.example' },
+      { domain: sibling, path: '/old', hits: 5, lastSeen: '2026-12-02', lastReferrerHost: 's.example' },
+      { domain: sibling, path: '/sib', hits: 2, lastSeen: '2026-12-01', lastReferrerHost: null },
+      { domain: host, path: '/x', hits: 1, lastSeen: '2026-12-02', lastReferrerHost: null },
+    ]);
+  });
+
+  it('reports a null referrer when the latest day has none', async () => {
+    const { token, id } = await setup();
+    await seedNotFound(id, [
+      ['/p', '2026-12-02', 1, null],
+      ['/p', '2026-12-01', 2, 'r.example'],
+    ]);
+    const res = await callApi(token, 'GET', '/reports/not-found?from=2026-12-01&to=2026-12-02');
+    expect(res.body.paths).toEqual([
+      expect.objectContaining({ path: '/p', hits: 3, lastSeen: '2026-12-02', lastReferrerHost: null }),
+    ]);
+  });
+
+  it('orders by the summed hits, not the largest row', async () => {
+    const { token, id } = await setup();
+    await seedNotFound(id, [
+      ['/single', '2026-12-01', 5, null],
+      ['/sum', '2026-12-01', 3, null],
+      ['/sum', '2026-12-02', 3, null],
+    ]);
+    const res = await callApi(token, 'GET', '/reports/not-found?from=2026-12-01&to=2026-12-02');
+    expect(res.body.paths.map((p: { path: string; hits: number }) => [p.path, p.hits])).toEqual([
+      ['/sum', 6],
+      ['/single', 5],
+    ]);
   });
 
   it('orders ties by hostname, then path', async () => {
@@ -231,6 +264,23 @@ describe('report tools', () => {
       limit: 1,
     });
     expect(one.text[0]).toBe('1 not-found path from 2026-12-01 to 2026-12-02.');
+  });
+
+  it('not_found_report narrows to a domain and refuses an unknown one', async () => {
+    const { token, host, id } = await setup();
+    const other = await createDomainViaApi(token);
+    await seedNotFound(id, [['/a', '2026-12-01', 1, null]]);
+    await seedNotFound(await domainId(other), [['/b', '2026-12-01', 1, null]]);
+    const res = await callTool(token, 'not_found_report', {
+      domain: host,
+      from: '2026-12-01',
+      to: '2026-12-01',
+    });
+    expect(res.text[0]).toBe('1 not-found path from 2026-12-01 to 2026-12-01.');
+    expect(res.structured.paths.map((p: { path: string }) => p.path)).toEqual(['/a']);
+    const bad = await callTool(token, 'not_found_report', { domain: 'nope.example.net' });
+    expect(bad.isError).toBe(true);
+    expect(bad.text[0]).toBe('not_found: No such domain.');
   });
 
   it('health_report counts links needing attention by status, not by the limit', async () => {
