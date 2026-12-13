@@ -12,6 +12,13 @@ preview_urls = false
 # public addresses.
 compatibility_flags = ["global_fetch_strictly_public"]
 
+# Builds the MCP Apps views into src/mcp/apps/views.gen.ts, which is
+# gitignored: wrangler runs this before deploy and dev (and types), so
+# the bundle always serves views built from apps/.
+[build]
+command = "npm run apps:build"
+watch_dir = "apps"
+
 [observability]
 enabled = true
 

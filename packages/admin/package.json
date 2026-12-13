@@ -7,9 +7,10 @@
   "scripts": {
     "types": "wrangler types --include-runtime=false --strict-vars=false",
     "types:check": "wrangler types --include-runtime=false --strict-vars=false --check",
-    "typecheck": "npm run types:check && tsc --noEmit && tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.apps.json",
-    "test": "vitest run && vitest run -c vitest.apps.config.mts",
-    "test:coverage": "vitest run --coverage && vitest run --coverage -c vitest.apps.config.mts"
+    "apps:build": "node build-apps.mts",
+    "typecheck": "npm run apps:build && npm run types:check && tsc --noEmit && tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.apps.json",
+    "test": "npm run apps:build && vitest run && vitest run -c vitest.apps.config.mts",
+    "test:coverage": "npm run apps:build && vitest run --coverage && vitest run --coverage -c vitest.apps.config.mts"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.11.3",
@@ -17,6 +18,7 @@
     "@modelcontextprotocol/ext-apps": "2.0.4",
     "@types/node": "^26.6.12",
     "@vitest/coverage-istanbul": "^5.1.2",
+    "esbuild": "^0.28.2",
     "happy-dom": "^21.0.4",
     "vitest": "^5.1.2",
     "wrangler": "^4.173.1"

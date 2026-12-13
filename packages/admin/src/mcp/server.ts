@@ -1,6 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import { PRODUCT_VERSION } from '../discovery';
 import type { ServiceContext } from '../service/context';
+import { registerAppResources } from './apps/views';
 import { registerAccountTools } from './tools/account';
 import { registerBulkTools } from './tools/bulk';
 import { registerCsvTools } from './tools/csv';
@@ -16,8 +17,8 @@ import { registerTokenTools } from './tools/tokens';
 // service context.
 export type ToolRegistrar = (server: McpServer, ctx: ServiceContext) => void;
 
-// Every module's registrar, in order. Tasks that add tools, and issue
-// #7's UI resources, append theirs here.
+// Every module's registrar, in order. Tasks that add tools append
+// theirs before registerAppResources, which serves the MCP Apps views.
 export const MCP_REGISTRARS: readonly ToolRegistrar[] = [
   registerAccountTools,
   registerLinkTools,
@@ -29,6 +30,7 @@ export const MCP_REGISTRARS: readonly ToolRegistrar[] = [
   registerReportTools,
   registerBulkTools,
   registerCsvTools,
+  registerAppResources,
 ];
 
 export const SERVER_INSTRUCTIONS =

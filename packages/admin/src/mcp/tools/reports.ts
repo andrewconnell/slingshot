@@ -1,6 +1,7 @@
 import { z } from '@hono/zod-openapi';
 import { HEALTHY_STATUS, getHealthReport, getNotFoundReport } from '../../reports/service';
 import { HealthQuery, NotFoundQuery } from '../../reports/schemas';
+import { appToolMeta } from '../apps/views';
 import { plural, runTool, toolResult } from '../result';
 import type { ToolRegistrar } from '../server';
 
@@ -17,6 +18,7 @@ export const registerReportTools: ToolRegistrar = (server, ctx) => {
         'The paths that answered not found, per domain, over a range of UTC days (from, to, as 2026-12-13; default: the last 30), most hits first. Optionally narrow to one domain. Shows hits, the last day seen and its referrer host.',
       inputSchema: NotFoundInput,
       annotations: { readOnlyHint: true },
+      _meta: appToolMeta('not-found'),
     },
     (args) =>
       runTool('not_found_report', async () => {

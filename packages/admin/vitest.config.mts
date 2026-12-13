@@ -36,6 +36,8 @@ export default defineConfig({
       // the default v8 provider does not work in the Workers runtime
       provider: 'istanbul',
       include: ['src/**/*.ts'],
+      // views.gen.ts is the generated HTML of the views (build-apps.mts)
+      exclude: ['src/**/*.gen.ts'],
       reportsDirectory: '.build/coverage',
       reporter: ['text-summary', 'cobertura', 'lcov'],
       // measured coverage, floored; a drop fails test:coverage and so

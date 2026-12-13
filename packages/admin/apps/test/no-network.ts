@@ -21,12 +21,16 @@ function urlOf(input: unknown): string {
   return String(input);
 }
 
-const settings = (window as unknown as { happyDOM: { settings: IBrowserSettings } }).happyDOM
-  .settings;
-settings.fetch.interceptor = {
-  beforeAsyncRequest: async ({ request }) => blocked(`happy-dom ${request.url}`),
-  beforeSyncRequest: ({ request }) => blocked(`happy-dom ${request.url}`),
-};
+// build.test.ts runs in Node's environment, which has no window and no
+// happy-dom loader; fetch and XHR are still stubbed there.
+if (typeof window !== 'undefined') {
+  const settings = (window as unknown as { happyDOM: { settings: IBrowserSettings } }).happyDOM
+    .settings;
+  settings.fetch.interceptor = {
+    beforeAsyncRequest: async ({ request }) => blocked(`happy-dom ${request.url}`),
+    beforeSyncRequest: ({ request }) => blocked(`happy-dom ${request.url}`),
+  };
+}
 
 beforeEach(() => {
   blockedRequests.length = 0;
