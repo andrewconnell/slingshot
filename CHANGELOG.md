@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.0](https://github.com/andrewconnell/slingshot/compare/slingshot@1.1.0...slingshot@1.2.0) (2026-12-13)
+
+
+### Features
+
+* **admin:** add the MCP server and its tools (PR [#23](https://github.com/andrewconnell/slingshot/issues/23)) ([2512f26](https://github.com/andrewconnell/slingshot/commit/2512f26ddbedcca330287b6415bb866714f8a97e)), closes [#6](https://github.com/andrewconnell/slingshot/issues/6)
+
 ## [1.1.0](https://github.com/andrewconnell/slingshot/compare/slingshot@1.0.0...slingshot@1.1.0) (2026-12-13)
 
 
