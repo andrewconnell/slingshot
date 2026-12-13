@@ -1,6 +1,8 @@
 import { createRoute, z, type OpenAPIHono } from '@hono/zod-openapi';
 import { BulkApplyBody, BulkDryRunBody, BulkPlanSchema, BulkResultSchema } from '../bulk/schemas';
 import { applyBulk, dryRunBulk } from '../bulk/service';
+import { CsvExportQuery } from '../csv/schemas';
+import { exportCsv } from '../csv/service';
 import type { ApiEnv } from './app';
 import { serviceContext } from './context';
 import { errorResponse } from './errors';
@@ -60,8 +62,33 @@ const bulkApplyRoute = createRoute({
   },
 });
 
-// POST /api/bulk/dry-run and POST /api/bulk/{planId}/apply.
+const bulkExportRoute = createRoute({
+  method: 'get',
+  path: '/bulk/export',
+  operationId: 'bulkExport',
+  tags,
+  request: { query: CsvExportQuery },
+  responses: {
+    200: {
+      description:
+        'The links the filters match (at most 1000, newest first) as CSV: a UTF-8 byte order mark, a header row, then one row per link. Tags are separated by `|`; `short_url`, `source`, `created_at` and `updated_at` are read-only.',
+      content: { 'text/csv': { schema: z.string() } },
+    },
+    400: errorResponse('More than 1000 links match (`too_many_links`).'),
+    401: errorResponse('No valid token.'),
+  },
+});
+
+// GET /api/bulk/export, POST /api/bulk/dry-run and POST /api/bulk/{planId}/apply.
 export function registerBulkRoutes(app: OpenAPIHono<ApiEnv>): void {
+  app.openapi(bulkExportRoute, async (c) => {
+    const { csv } = await exportCsv(serviceContext(c), c.req.valid('query'));
+    return c.body(csv, 200, {
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': 'attachment; filename="slingshot-links.csv"',
+      'Cache-Control': 'no-store',
+    });
+  });
   app.openapi(bulkDryRunRoute, async (c) => {
     const plan = await dryRunBulk(serviceContext(c), c.req.valid('json'));
     c.header('Cache-Control', 'no-store');

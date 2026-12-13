@@ -58,6 +58,25 @@ export async function callApi(
   return { status: res.status, body: text === '' ? null : JSON.parse(text), headers: res.headers };
 }
 
+// Like callApi, for a response that is not JSON: the body is returned
+// as text, with a leading byte order mark kept.
+export async function callApiText(
+  token: string,
+  path: string,
+): Promise<{ status: number; text: string; headers: Headers }> {
+  // the type worker.fetch expects; an inline new Request infers it
+  const request: Request<unknown, IncomingRequestCfProperties> = new Request(
+    `${ORIGIN}/api${path}`,
+    { headers: { Authorization: `Bearer ${token}` } },
+  );
+  const ctx = createExecutionContext();
+  const res = await worker.fetch(request, { ...env }, ctx);
+  await waitOnExecutionContext(ctx);
+  // res.text() would drop a leading byte order mark
+  const text = new TextDecoder('utf-8', { fatal: false, ignoreBOM: true }).decode(await res.arrayBuffer());
+  return { status: res.status, text, headers: res.headers };
+}
+
 // A DB whose first batch() awaits `race` (a concurrent change landing
 // between a service's read and its write), then runs the batch. Every
 // service write goes through batch(), so this reaches all of them. The

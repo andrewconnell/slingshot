@@ -80,6 +80,7 @@ describe('MCP server at /mcp', () => {
       health_report: RO,
       bulk_dry_run: RO,
       bulk_confirm: D,
+      csv_export: RO,
     };
     expect(Object.keys(expected).sort()).toEqual(EXPECTED_TOOLS);
     for (const tool of await listTools(token)) {
