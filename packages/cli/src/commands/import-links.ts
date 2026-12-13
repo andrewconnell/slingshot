@@ -96,56 +96,6 @@ export async function importLinks(
     OUTCOMES.map((outcome) => [outcome, 0]),
   ) as Record<ImportOutcome, number>;
   const entries: ImportReport['links'] = [];
-  for (const link of links) {
-    const entry: ImportReport['links'][number] = {
-      idString: link.idString,
-      slug: link.slug,
-      outcome: 'unchanged',
-    };
-    const made = toCreateBody(link, host, og);
-    const found = existing.get(link.idString);
-    if (found !== undefined) entry.linkId = found.id;
-    if (!made.ok) {
-      entry.outcome = 'skipped';
-      entry.reason = made.reason;
-    } else {
-      const warnings: ImportWarning[] = made.warnings;
-      if (warnings.length > 0) entry.warnings = warnings;
-      const patch = found === undefined ? null : toUpdateBody(link, found, og);
-      try {
-        if (found === undefined) {
-          entry.outcome = 'created';
-          if (!dryRun) entry.linkId = (await slingshot.createLink(made.body)).id;
-        } else if (patch !== null) {
-          entry.outcome = 'updated';
-          if (!dryRun) await slingshot.updateLink(found.id, patch);
-        }
-      } catch (error) {
-        // a lost response to a create is picked up by the next run
-        if (!(error instanceof HttpError)) throw error;
-        entry.outcome = 'failed';
-        entry.reason =
-          describeFailure(error) +
-          (error.code === 'shortio_id_taken'
-            ? '; run import-links again to pick it up'
-            : '');
-      }
-    }
-    counts[entry.outcome] += 1;
-    entries.push(entry);
-    if (entry.outcome !== 'unchanged') {
-      const reason = entry.reason === undefined ? '' : `: ${entry.reason}`;
-      deps.out(
-        `${entry.outcome} ${entry.slug ?? '(no slug)'} (${entry.idString})${reason}`,
-      );
-    }
-    if (entry.outcome === 'skipped' && found !== undefined) {
-      deps.out(
-        `${entry.slug ?? '(no slug)'}: skipped (${entry.reason}), but Slingshot still serves the earlier import (link ${found.id}).`,
-      );
-    }
-  }
-
   const listedIds = new Set(links.map((link) => link.idString));
   const orphans: ImportReport['orphans'] = [];
   for (const [shortioId, found] of existing) {
@@ -154,16 +104,70 @@ export async function importLinks(
     }
   }
 
-  if (!dryRun) {
-    const report: ImportReport = {
-      version: 1,
-      domain: host,
-      generatedAt: deps.now().toISOString(),
-      counts,
-      links: entries,
-      orphans,
-    };
-    await archive.writeJson([host, 'import-report.json'], report);
+  // the report lists what this run did even when an error stops it;
+  // a re-run picks up the rest
+  try {
+    for (const link of links) {
+      const entry: ImportReport['links'][number] = {
+        idString: link.idString,
+        slug: link.slug,
+        outcome: 'unchanged',
+      };
+      const made = toCreateBody(link, host, og);
+      const found = existing.get(link.idString);
+      if (found !== undefined) entry.linkId = found.id;
+      if (!made.ok) {
+        entry.outcome = 'skipped';
+        entry.reason = made.reason;
+      } else {
+        const warnings: ImportWarning[] = made.warnings;
+        if (warnings.length > 0) entry.warnings = warnings;
+        const patch = found === undefined ? null : toUpdateBody(link, found, og);
+        try {
+          if (found === undefined) {
+            entry.outcome = 'created';
+            if (!dryRun) entry.linkId = (await slingshot.createLink(made.body)).id;
+          } else if (patch !== null) {
+            entry.outcome = 'updated';
+            if (!dryRun) await slingshot.updateLink(found.id, patch);
+          }
+        } catch (error) {
+          // a lost response to a create is picked up by the next run
+          if (!(error instanceof HttpError)) throw error;
+          entry.outcome = 'failed';
+          entry.reason =
+            describeFailure(error) +
+            (error.code === 'shortio_id_taken'
+              ? '; run import-links again to pick it up'
+              : '');
+        }
+      }
+      counts[entry.outcome] += 1;
+      entries.push(entry);
+      if (entry.outcome !== 'unchanged') {
+        const reason = entry.reason === undefined ? '' : `: ${entry.reason}`;
+        deps.out(
+          `${entry.outcome} ${entry.slug ?? '(no slug)'} (${entry.idString})${reason}`,
+        );
+      }
+      if (entry.outcome === 'skipped' && found !== undefined) {
+        deps.out(
+          `${entry.slug ?? '(no slug)'}: skipped (${entry.reason}), but Slingshot still serves the earlier import (link ${found.id}).`,
+        );
+      }
+    }
+  } finally {
+    if (!dryRun) {
+      const report: ImportReport = {
+        version: 1,
+        domain: host,
+        generatedAt: deps.now().toISOString(),
+        counts,
+        links: entries,
+        orphans,
+      };
+      await archive.writeJson([host, 'import-report.json'], report);
+    }
   }
 
   const kept = (n: number) => plural(n, 'link', 'links');

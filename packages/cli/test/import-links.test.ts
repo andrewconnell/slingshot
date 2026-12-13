@@ -404,6 +404,37 @@ describe('import-links', () => {
     expect(deps.stdout[0]).toBe('skipped (no slug) (lnk_1): no-slug');
   });
 
+  it('writes the report for the links done when a rate limit stops the run', async () => {
+    const limited = jsonReply(429, { error: { code: 'rate_limited', message: 'Slow down.' } });
+    let posts = 0;
+    const { deps } = setup({
+      post: () => {
+        posts += 1;
+        return posts === 1
+          ? jsonReply(
+              201,
+              served(
+                {
+                  domain: 'aconn.me',
+                  slug: 'aaa',
+                  destination: 'https://www.example.com/post',
+                  shortioId: 'lnk_1',
+                  createdAt: '2021-03-04T05:06:07.000Z',
+                },
+                'id-1',
+              ),
+            )
+          : limited;
+      },
+    });
+    expect(await main(['import-links', '--domain', 'aconn.me'], deps)).toBe(3);
+    const report = readArchive(deps, 'aconn.me', 'import-report.json');
+    expect(report.links).toEqual([
+      { idString: 'lnk_1', slug: 'aaa', outcome: 'created', linkId: 'id-1' },
+    ]);
+    expect(report.counts.created).toBe(1);
+  });
+
   it('refuses after cutover, before any request', async () => {
     const { deps, calls } = setup();
     const file = join(deps.cwd, 'slingshot-archive', 'aconn.me', 'verify-report-live.json');
