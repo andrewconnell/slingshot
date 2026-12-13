@@ -178,7 +178,17 @@ export function tagStatements(
   ]);
 }
 
-export async function createLink(ctx: ServiceContext, request: CreateLinkInput): Promise<Link> {
+// How a caller such as a bulk confirm ties a new link to its batch:
+// batchId is written to the create's change_log row.
+export interface CreateLinkOptions {
+  batchId?: string;
+}
+
+export async function createLink(
+  ctx: ServiceContext,
+  request: CreateLinkInput,
+  options: CreateLinkOptions = {},
+): Promise<Link> {
   const { domain, template } = await resolveTarget(ctx, request);
   const input = applyTemplate(request, template, ctx.now);
   if (
@@ -301,6 +311,7 @@ export async function createLink(ctx: ServiceContext, request: CreateLinkInput):
         after,
         at: stamp,
         guardUpdatedAt: stamp,
+        batchId: options.batchId,
       }),
       ...tagStatements(db, ctx.accountId, row.id, row.tags, stamp, writeId),
     ]);

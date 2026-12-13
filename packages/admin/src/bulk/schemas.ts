@@ -1,7 +1,7 @@
 // The z of @hono/zod-openapi (it adds .openapi()), so there is one zod
 // copy in the bundle.
 import { z } from '@hono/zod-openapi';
-import { LinkFilter } from '../links/schemas';
+import { LinkFilter, type CreateLinkInput, type UpdateLinkInput } from '../links/schemas';
 import { IsoDateTime, TagName } from '../service/schemas';
 
 // A plan covers at most this many links, so its confirm fits in one
@@ -64,14 +64,40 @@ export const BulkPlanSchema = z
 
 export type BulkPlan = z.output<typeof BulkPlanSchema>;
 
-// One change a plan will make: the link, the updated_at the dry run
-// saw, and the updateLink input that makes the change.
-export type PlanItem = {
+// What a stored plan was made from: a filter operation, or a CSV.
+export type PlanOperation = BulkOperationInput | { kind: 'csv' };
+
+// The createLink input of a planned new link: the source is always
+// 'created', set at confirm, and a plan never imports or expands a
+// template's variables.
+export type PlanCreateInput = Omit<
+  CreateLinkInput,
+  'source' | 'shortioId' | 'createdAt' | 'variables'
+>;
+
+// A change to one link: the link, the updated_at the dry run saw, and
+// the updateLink input that makes the change. row (the CSV row) is set
+// only by a CSV plan, so a filter plan's items, and so its digest, keep
+// ADR 0020's shape.
+export type UpdatePlanItem = {
   id: string;
   updatedAt: string;
   shortUrl: string;
-  input: { tags: string[] } | { domain: string } | { expiresAt: string | null };
+  input: UpdateLinkInput;
+  row?: number;
 };
+
+// A new link from a CSV row; shortUrl is null when the slug is random
+// (picked at confirm).
+export type CreatePlanItem = {
+  create: true;
+  row: number;
+  shortUrl: string | null;
+  input: PlanCreateInput;
+};
+
+// One write a plan will make.
+export type PlanItem = UpdatePlanItem | CreatePlanItem;
 
 // POST /bulk/{planId}/apply: the digest the dry run returned.
 export const BulkApplyBody = z
@@ -79,15 +105,20 @@ export const BulkApplyBody = z
   .openapi('BulkApplyBody');
 
 // What a confirm did: the changes applied and the ones refused, each in
-// plan order, with the short URL the dry run showed.
+// plan order, with the short URL the dry run showed (an applied new
+// link's own) and, for a CSV plan, the row. A refused new link has no
+// id, and no short URL when its slug was to be random.
 export const BulkResultSchema = z
   .object({
     planId: z.uuid(),
-    applied: z.array(z.object({ linkId: z.string(), shortUrl: z.string() })),
+    applied: z.array(
+      z.object({ linkId: z.string(), shortUrl: z.string(), row: z.number().int().optional() }),
+    ),
     refused: z.array(
       z.object({
-        linkId: z.string(),
-        shortUrl: z.string(),
+        linkId: z.string().nullable(),
+        shortUrl: z.string().nullable(),
+        row: z.number().int().optional(),
         code: z.string(),
         message: z.string(),
       }),

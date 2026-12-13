@@ -1,6 +1,7 @@
 import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import worker from '../../src/index';
+import type { ServiceContext } from '../../src/service/context';
 import { createApiToken } from '../../src/tokens/store';
 import { ORIGIN } from './oauth';
 
@@ -24,6 +25,28 @@ export async function newAccount(): Promise<{
     .run();
   const { token, summary } = await createApiToken(env.DB, accountId, 'test', new Date());
   return { accountId, token, tokenId: summary.id };
+}
+
+// A ServiceContext for an in-process service call (as MCP tools and the
+// CSV apply make) that collects what the service hands to waitUntil,
+// such as a delayed KV reconcile. A test awaits settle() so no
+// background write outlives it.
+export function collectingCtx(accountId: string): {
+  ctx: ServiceContext;
+  promises: Promise<unknown>[];
+  settle(): Promise<unknown[]>;
+} {
+  const promises: Promise<unknown>[] = [];
+  const ctx: ServiceContext = {
+    env,
+    accountId,
+    actor: { kind: 'api_token', id: 't' },
+    now: new Date(),
+    waitUntil: (p) => {
+      promises.push(p);
+    },
+  };
+  return { ctx, promises, settle: () => Promise.all(promises) };
 }
 
 // One request to /api<path> through the whole Worker (host gate, OAuth
