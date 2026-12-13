@@ -9,7 +9,7 @@ import { guardApi } from './auth/guard';
 import { parseAuthProps, type AuthProps } from './auth/props';
 import { GRANTED_SCOPES } from './auth/scopes';
 import { isAllowed } from './config';
-import { mcpPlaceholder } from './mcp';
+import { mcpHandler } from './mcp/handler';
 import { resolveApiToken } from './tokens/store';
 import { createWebApp } from './web/app';
 
@@ -46,7 +46,7 @@ export function buildProvider(origin: string): OAuthProvider<Env> {
   return new OAuthProvider<Env>({
     apiHandlers: {
       '/api': guardApi(createApiApp()),
-      '/mcp': guardApi(mcpPlaceholder),
+      '/mcp': guardApi(mcpHandler),
     },
     defaultHandler: { fetch: (req, env, ctx) => web.fetch(req, env, ctx) },
     authorizeEndpoint: '/authorize',

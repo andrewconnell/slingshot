@@ -19,3 +19,19 @@ export interface ServiceContext {
   now: Date;
   waitUntil(p: Promise<unknown>): void;
 }
+
+// The service context of one authenticated request, for any caller
+// that holds the auth props and its runtime's waitUntil.
+export function serviceContextOf(
+  env: Env,
+  auth: AuthProps,
+  waitUntil: (p: Promise<unknown>) => void,
+): ServiceContext {
+  return {
+    env,
+    accountId: auth.accountId,
+    actor: actorOf(auth),
+    now: new Date(),
+    waitUntil,
+  };
+}

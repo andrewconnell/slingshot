@@ -1,0 +1,30 @@
+import { McpServer } from '@modelcontextprotocol/server';
+import { PRODUCT_VERSION } from '../discovery';
+import type { ServiceContext } from '../service/context';
+import { registerAccountTools } from './tools/account';
+
+// Registers one module's tools on a server, bound to the caller's
+// service context.
+export type ToolRegistrar = (server: McpServer, ctx: ServiceContext) => void;
+
+// Every module's registrar, in order. Tasks that add tools, and issue
+// #7's UI resources, append theirs here.
+export const MCP_REGISTRARS: readonly ToolRegistrar[] = [registerAccountTools];
+
+export const SERVER_INSTRUCTIONS =
+  'Slingshot manages shortlinks. Links are addressed by id; use search_links or get_link with a shortUrl to find one. Slugs are case-sensitive. For changes to many links, call bulk_dry_run, show the result, then call bulk_confirm with its planId and digest.';
+
+// A fresh server for one request, with every registrar's tools.
+export function createSlingshotServer(
+  ctx: ServiceContext,
+  registrars: readonly ToolRegistrar[] = MCP_REGISTRARS,
+): McpServer {
+  const server = new McpServer(
+    { name: 'slingshot', title: 'Slingshot', version: PRODUCT_VERSION },
+    { instructions: SERVER_INSTRUCTIONS },
+  );
+  for (const register of registrars) {
+    register(server, ctx);
+  }
+  return server;
+}
