@@ -1,8 +1,8 @@
 ---
 number: "0020"
 title: Bulk changes are stored dry-run plans confirmed by id and digest
-status: Proposed
-approval_date:
+status: Accepted
+approval_date: 2026-12-13
 ---
 
 # Bulk changes are stored dry-run plans confirmed by id and digest
@@ -63,7 +63,7 @@ Agents change many links at once: tag every link on a domain, move a set of link
 | Rejected Alternatives | Option 1 (one change in between fails the whole confirm; the client resends everything); Option 2 (a new secret, a large token, and single use still needs storage) |
 | Key Assumptions | At most 100 links per plan fit one invocation's D1 and KV limits. A user confirms within 15 minutes |
 | Implementation Outline | `packages/core/migrations/0003_bulk_plan.sql`; `packages/admin/src/bulk/` (`dryRunBulk`, `applyBulk`); `updateLink` options in `src/links/write.ts`; routes in `src/api/bulk.ts`; tools in `src/mcp/tools/bulk.ts` |
-| Approval | Pending |
+| Approval | 2026-12-13 |
 
 The rules:
 

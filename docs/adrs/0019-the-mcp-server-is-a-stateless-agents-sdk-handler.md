@@ -1,8 +1,8 @@
 ---
 number: "0019"
 title: The MCP server is a stateless Agents SDK handler behind the OAuth provider
-status: Proposed
-approval_date:
+status: Accepted
+approval_date: 2026-12-13
 ---
 
 # The MCP server is a stateless Agents SDK handler behind the OAuth provider
@@ -63,7 +63,7 @@ The admin Worker must serve an MCP server at `/mcp` whose tools manage links, te
 | Rejected Alternatives | Option 1 (deprecated, and a DO binding and migration for features no tool uses); Option 2 (re-implements a moving protocol) |
 | Key Assumptions | MCP clients send `POST` and can live without a server-initiated stream. `agents` 0.36.0 and `@modelcontextprotocol/server` 2.4.0 stay pinned exact |
 | Implementation Outline | `packages/admin/src/mcp/handler.ts` (`mcpHandler`), `src/mcp/server.ts` (factory and registrars), `src/mcp/result.ts` (result shapes), `src/mcp/tools/*.ts` (28 tools) |
-| Approval | Pending |
+| Approval | 2026-12-13 |
 
 The rules:
 
