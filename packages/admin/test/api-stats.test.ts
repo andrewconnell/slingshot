@@ -62,9 +62,15 @@ describe('resolveRange', () => {
     ]);
   });
 
-  it('refuses a range over 3660 days and accepts 3652', () => {
+  it('refuses a range over 3660 days and accepts 3660 and 3652', () => {
     const err = failureOf(() => resolveRange(NOW, '2016-12-01', '2026-12-13'));
     expect([err.code, err.message]).toEqual(['invalid_range', 'A range covers at most 3660 days.']);
+    expect(resolveRange(NOW, '2016-12-24', '2026-12-31')).toEqual({
+      from: '2016-12-24',
+      to: '2026-12-31',
+    });
+    const over = failureOf(() => resolveRange(NOW, '2016-12-23', '2026-12-31'));
+    expect(over.code).toBe('invalid_range');
     expect(resolveRange(NOW, '2017-01-01', '2026-12-31')).toEqual({
       from: '2017-01-01',
       to: '2026-12-31',
@@ -109,12 +115,23 @@ describe('GET /stats for a link', () => {
     ]);
   });
 
-  it('keeps imported breakdowns separate from dated ones', async () => {
-    const { token, link } = await setup();
+  it('keeps imported breakdowns separate from dated ones, within the range and the link', async () => {
+    const { token, host, link } = await setup();
+    const sibling = await linkOn(token, host);
+    const stranger = await setup();
     await seedBreakdown(link.id, [
       ['all', 'country', 'US', 'shortio', 40],
+      ['all', 'country', 'FR', 'edge', 7],
       ['2026-12-01', 'country', 'US', 'edge', 2],
+      ['2026-12-01', 'country', 'US', 'shortio', 1],
       ['2026-12-01', 'country', 'DE', 'edge', 1],
+      ['2026-12-01', 'country', 'ZZ', 'edge', 0],
+      ['2026-11-30', 'country', 'US', 'edge', 50],
+    ]);
+    await seedBreakdown(sibling.id, [['2026-12-01', 'country', 'US', 'edge', 300]]);
+    await seedBreakdown(stranger.link.id, [
+      ['2026-12-01', 'country', 'US', 'edge', 4000],
+      ['all', 'country', 'US', 'shortio', 5000],
     ]);
     const res = await callApi(
       token,
@@ -122,11 +139,21 @@ describe('GET /stats for a link', () => {
       `/stats?link=${link.id}&from=2026-12-01&to=2026-12-01`,
     );
     expect(res.body.breakdowns.country).toEqual([
-      { value: 'US', clicks: 2 },
+      { value: 'US', clicks: 3 },
       { value: 'DE', clicks: 1 },
     ]);
     expect(res.body.importedBreakdowns.country).toEqual([{ value: 'US', clicks: 40 }]);
     expect(res.body.breakdowns.os).toEqual([]);
+  });
+
+  it('leaves out days with no clicks', async () => {
+    const { token, link } = await setup();
+    await seedDaily(link.id, [
+      ['2026-12-01', 'edge', 0],
+      ['2026-12-02', 'edge', 2],
+    ]);
+    const res = await callApi(token, 'GET', `/stats?link=${link.id}&from=2026-12-01&to=2026-12-02`);
+    expect(res.body.daily).toEqual([{ date: '2026-12-02', edge: 2, shortio: 0 }]);
   });
 
   it('keeps the top 20 values of a dimension, ties by value', async () => {
@@ -137,6 +164,7 @@ describe('GET /stats for a link', () => {
       rows.push(['2026-12-01', 'referrer_host', `h${String(i).padStart(2, '0')}`, 'edge', i === 0 ? 1 : 2]);
     }
     rows.push(['2026-12-01', 'referrer_host', 'top', 'edge', 9]);
+    rows.push(['2026-12-01', 'os', 'Linux', 'edge', 3], ['2026-12-01', 'os', 'Mac', 'edge', 4]);
     await seedBreakdown(link.id, rows);
     const res = await callApi(
       token,
@@ -148,6 +176,10 @@ describe('GET /stats for a link', () => {
     expect(hosts[0]).toEqual({ value: 'top', clicks: 9 });
     expect(hosts[1]).toEqual({ value: 'h01', clicks: 2 });
     expect(hosts[19]).toEqual({ value: 'h19', clicks: 2 });
+    expect(res.body.breakdowns.os).toEqual([
+      { value: 'Mac', clicks: 4 },
+      { value: 'Linux', clicks: 3 },
+    ]);
   });
 });
 
@@ -162,7 +194,12 @@ describe('GET /stats for a tag or a domain', () => {
     await seedDaily(second.id, [['2026-12-01', 'shortio', 3]]);
     await seedDaily(untagged.id, [['2026-12-01', 'edge', 100]]);
     await seedDaily(other.link.id, [['2026-12-01', 'edge', 1000]]);
+    await seedBreakdown(link.id, [['2026-12-01', 'country', 'US', 'edge', 2]]);
+    await seedBreakdown(second.id, [['2026-12-01', 'country', 'US', 'shortio', 3]]);
+    await seedBreakdown(untagged.id, [['2026-12-01', 'country', 'US', 'edge', 100]]);
+    await seedBreakdown(other.link.id, [['2026-12-01', 'country', 'US', 'edge', 1000]]);
     const res = await callApi(token, 'GET', '/stats?tag=t&from=2026-12-01&to=2026-12-01');
+    expect(res.body.breakdowns.country).toEqual([{ value: 'US', clicks: 5 }]);
     expect(res.status).toBe(200);
     expect(res.body.subject).toEqual({ kind: 'tag', name: 't' });
     expect(res.body.totals).toEqual({ clicks: 5, edge: 2, shortio: 3 });
@@ -174,6 +211,8 @@ describe('GET /stats for a tag or a domain', () => {
     const second = await linkOn(token, host2);
     await seedDaily(link.id, [['2026-12-01', 'edge', 2]]);
     await seedDaily(second.id, [['2026-12-01', 'edge', 7]]);
+    await seedBreakdown(link.id, [['2026-12-01', 'browser', 'Chrome', 'edge', 2]]);
+    await seedBreakdown(second.id, [['2026-12-01', 'browser', 'Chrome', 'edge', 7]]);
     const res = await callApi(
       token,
       'GET',
@@ -182,6 +221,7 @@ describe('GET /stats for a tag or a domain', () => {
     expect(res.status).toBe(200);
     expect(res.body.subject).toEqual({ kind: 'domain', hostname: host });
     expect(res.body.totals.clicks).toBe(2);
+    expect(res.body.breakdowns.browser).toEqual([{ value: 'Chrome', clicks: 2 }]);
   });
 });
 

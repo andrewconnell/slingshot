@@ -46,6 +46,7 @@ const breakdownSql = (linkSet: string, rowFilter: string) => `
       FROM click_breakdown
      WHERE link_id IN (${linkSet}) AND ${rowFilter}
      GROUP BY dimension, value
+    HAVING SUM(clicks) > 0
   ) WHERE rank <= ${BREAKDOWN_TOP}
   ORDER BY dimension, clicks DESC, value`;
 
@@ -53,7 +54,13 @@ function emptyBreakdowns(): Breakdowns {
   return { country: [], referrer_host: [], browser: [], os: [], device_class: [] };
 }
 
-function breakdownsOf(rows: Array<{ dimension: string; value: string; clicks: number }>): Breakdowns {
+interface BreakdownRow {
+  dimension: string;
+  value: string;
+  clicks: number;
+}
+
+function breakdownsOf(rows: BreakdownRow[]): Breakdowns {
   const out = emptyBreakdowns();
   for (const row of rows) {
     // the table's CHECK keeps dimension to the five keys
@@ -99,7 +106,7 @@ export async function getStats(ctx: ServiceContext, query: StatsQueryInput): Pro
       .prepare(
         `SELECT date, source, SUM(clicks) AS clicks FROM click_daily
           WHERE link_id IN (${linkSet}) AND date BETWEEN ? AND ?
-          GROUP BY date, source ORDER BY date`,
+          GROUP BY date, source HAVING SUM(clicks) > 0 ORDER BY date`,
       )
       .bind(...filter.values, from, to),
     db
@@ -125,8 +132,8 @@ export async function getStats(ctx: ServiceContext, query: StatsQueryInput): Pro
     to,
     totals,
     daily: [...days.values()],
-    breakdowns: breakdownsOf(dated!.results as never),
-    importedBreakdowns: breakdownsOf(imported!.results as never),
+    breakdowns: breakdownsOf(dated!.results as unknown as BreakdownRow[]),
+    importedBreakdowns: breakdownsOf(imported!.results as unknown as BreakdownRow[]),
   };
 }
 
