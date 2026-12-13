@@ -80,7 +80,28 @@
 
 ### Pre-flight amendments
 
-(Empty until the pre-flight scan; findings accepted by the controller are added here as P1… and override the task text they name.)
+Controller rulings, binding; each overrides the task text it names. Scan: `.superpowers/plan-drafts/issue-007-preflight.md` (outside the tree).
+
+- **P1 (Task 6, Decision 11):** the cutover is the domain's first edge day: the earliest `edge` day (clicks > 0) over all links of each domain that has an in-scope link with `shortio` rows. Use distinct column aliases (e.g. `cutover`), never a bare `date` in `HAVING` (it resolves to the column). Add a test where another link on the same domain was clicked earlier than the charted link. Docs say "the domain's first edge day".
+- **P2 (Task 1):** `toLink` sorts tags, so the export's tags cell is `a\|x|b`; the README says tags are exported sorted.
+- **P3 (all tasks):** MCP SDK 2.4.0 answers input-validation failures as `isError` results, not `rpcError`; bad-input tool tests assert `isError` and the text `Input validation error`.
+- **P4 (Task 4):** exclude `apps/test/build.test.ts` from `tsconfig.apps.json`; include it in `tsconfig.node.json` (which sets `allowImportingTsExtensions: true`).
+- **P5 (Task 4/5):** add a tested `startView(win, name, spec)` in `apps/shared/mount.ts`; each `apps/<view>/main.ts` is that one call; exclude `apps/*/main.ts` from coverage, as the CLI excludes `src/bin.ts`.
+- **P6 (Task 5):** `build.test.ts` asserts `Object.keys(VIEWS).sort()`, not a hard-coded list; the temp-dir cases create their own `shared/style.css`.
+- **P7 (Task 5):** not-found `path` values may come with or without a leading `/` (the redirect Worker records none; tests seed `/old`): strip one leading `/` before `isValidSlug`; test both forms; ADR 0021 and the README state the format for #9.
+- **P8 (Tasks 7, 9):** a confirm can take about 2 minutes. The CLI's `confirmPlan` uses a 180 s signal; the bridge's `callTool` takes `timeoutMs` and bulk-diff passes 180000; a timeout on confirm shows "may still be running" with no Confirm button; the README covers a cut-off confirm.
+- **P9 (Task 8):** the editor's status and passthrough start unset ("Default" options) and are sent only when the user sets them, so the domain template's defaults apply on create.
+- **P10 (Task 3):** for create rows only `domain` and `destination` are required: `createInputOf` parses only non-empty cells (empty means the API default; empty `slug` means random); the 100 limit counts plan items, not field changes. Add tests.
+- **P11 (Task 1):** test `exportCsv` with `?domain=not%20a%20host` → 200 with the header line only.
+- **P12 (Tasks 3, 9, 10):** `CSV_MAX_CHARS = 1048576` (stays under the MCP SDK's 4 MiB request body limit); the README states it.
+- **P13 (Task 4):** add `apps/test/no-network.ts` setup for the apps project that stubs `fetch`/XHR to throw, disable happy-dom file loading, and assert a render makes no fetch.
+- **P14 (all tasks from 4):** focused runs use `npx vitest run [-c vitest.apps.config.mts] <filter>` in `packages/admin`, not `npm test -- <filter>`.
+- **P15 (Task 5):** add `_meta?: any` (with a `// reason:`) to `listTools`' tool type and `listResources`/`readResource` helpers to `test/helpers/mcp.ts`; Tasks 6–8 use them.
+- **P16 (Task 2):** service-level tests collect `waitUntil` promises and await them; share a `collectingCtx` helper through `test/helpers/api.ts`.
+- **P17 (Task 8):** no duplicate encoder: `base64url` is built on the new `base64` plus the URL-safe replacements.
+- **P18 (Task 5):** admin `typecheck` = `apps:build && types:check && tsc …`; the README notes `[build]` runs on `wrangler types`, dev and deploy.
+- **P19 (Task 9):** the CLI dry-run summary uses `plural()`; `--api-url` is accepted by `csv dry-run` and `csv confirm` too.
+- **P20 (Task 5, Task 10):** keep the not-found "Create link" button opening a form prefilled with the path as slug (a link needs a destination, so it cannot be a single click); ADR 0021 and the PR body list this as a deviation from the spec's "one-click".
 
 ## Review Focus
 
