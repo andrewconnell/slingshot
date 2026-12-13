@@ -9,7 +9,17 @@ export const MCP_PROTOCOL_VERSION = '2025-11-25';
 
 // Every tool the server lists, sorted. Each task that adds tools
 // appends their names here.
-export const EXPECTED_TOOLS: string[] = ['whoami'];
+export const EXPECTED_TOOLS: string[] = [
+  'create_link',
+  'create_link_from_template',
+  'delete_link',
+  'delete_tag',
+  'get_link',
+  'list_tags',
+  'search_links',
+  'update_link',
+  'whoami',
+];
 
 // The JSON-RPC messages of a response body: one JSON message, every SSE
 // `data:` line, or none for an empty body.
