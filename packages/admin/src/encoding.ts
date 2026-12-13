@@ -23,3 +23,9 @@ export function base64urlDecode(text: string): Uint8Array | null {
     .padEnd(Math.ceil(text.length / 4) * 4, '=');
   return Uint8Array.from(atob(padded), (ch) => ch.charCodeAt(0));
 }
+
+// Lowercase hex SHA-256 of the UTF-8 text.
+export async function sha256Hex(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}

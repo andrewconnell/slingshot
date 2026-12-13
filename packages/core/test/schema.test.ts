@@ -17,6 +17,7 @@ const TABLES = [
   'not_found_daily',
   'api_token',
   'change_log',
+  'bulk_plan',
 ];
 
 const uuid = () => crypto.randomUUID();
@@ -129,6 +130,14 @@ describe('D1 schema', () => {
     ).all<{ sql: string }>();
     expect(results).toHaveLength(1);
     expect(results[0]!.sql).toContain('ON link (created_at, id)');
+  });
+
+  it('indexes bulk plans by account and expiry', async () => {
+    const { results } = await env.DB.prepare(
+      "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'bulk_plan_account_expires_idx'",
+    ).all<{ sql: string }>();
+    expect(results).toHaveLength(1);
+    expect(results[0]!.sql).toContain('ON bulk_plan (account_id, expires_at)');
   });
 
   describe('link', () => {
@@ -628,25 +637,60 @@ describe('D1 schema', () => {
     });
   });
 
+  describe('bulk_plan', () => {
+    function insertPlan(accountId: string) {
+      return env.DB.prepare(
+        `INSERT INTO bulk_plan (id, account_id, operation_json, filter_json,
+           items_json, digest, created_at, expires_at)
+         VALUES (?, ?, '{}', '{}', '[]', 'd', ?, ?)`,
+      ).bind(uuid(), accountId, NOW, NOW);
+    }
+
+    it('rejects a plan for an unknown account', async () => {
+      await expect(insertPlan(uuid()).run()).rejects.toThrow(
+        /FOREIGN KEY constraint failed/,
+      );
+    });
+
+    it('is deleted with its account', async () => {
+      const accountId = await seedAccount();
+      await insertPlan(accountId).run();
+      await env.DB.prepare('DELETE FROM account WHERE id = ?')
+        .bind(accountId)
+        .run();
+      expect(
+        await count(
+          'SELECT count(*) AS n FROM bulk_plan WHERE account_id = ?',
+          accountId,
+        ),
+      ).toBe(0);
+    });
+  });
+
   describe('migrations', () => {
     it('re-applying them is a no-op', async () => {
       await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
       await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
     });
 
-    it('re-running the raw SQL is a no-op', async () => {
-      const [initial] = env.TEST_MIGRATIONS;
-      expect(initial?.name).toBe('0001_initial.sql');
-      const before = await env.DB.prepare(
-        'SELECT type, name, sql FROM sqlite_master ORDER BY name',
-      ).all();
-      await env.DB.batch(
-        initial!.queries.map((query) => env.DB.prepare(query)),
-      );
-      const after = await env.DB.prepare(
-        'SELECT type, name, sql FROM sqlite_master ORDER BY name',
-      ).all();
-      expect(after.results).toEqual(before.results);
+    it('re-running the raw SQL of every migration is a no-op', async () => {
+      expect(env.TEST_MIGRATIONS.map((m) => m.name)).toEqual([
+        '0001_initial.sql',
+        '0002_link_list_index.sql',
+        '0003_bulk_plan.sql',
+      ]);
+      for (const migration of env.TEST_MIGRATIONS) {
+        const before = await env.DB.prepare(
+          'SELECT type, name, sql FROM sqlite_master ORDER BY name',
+        ).all();
+        await env.DB.batch(
+          migration.queries.map((query) => env.DB.prepare(query)),
+        );
+        const after = await env.DB.prepare(
+          'SELECT type, name, sql FROM sqlite_master ORDER BY name',
+        ).all();
+        expect(after.results, migration.name).toEqual(before.results);
+      }
     });
   });
 });

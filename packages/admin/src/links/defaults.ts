@@ -9,7 +9,7 @@ import { templateTags } from '../templates/service';
 import type { CreateLinkInput } from './schemas';
 
 // a link carries at most this many tags (TagList)
-const MAX_TAGS = 20;
+export const MAX_TAGS = 20;
 
 const unknownTemplate = () => new ApiFailure(400, 'unknown_template', 'No such template.');
 

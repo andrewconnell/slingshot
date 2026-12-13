@@ -5,6 +5,7 @@ import { parseAuthProps, type AuthProps } from '../auth/props';
 import { adminOrigin } from '../config';
 import { apiError, unauthorized } from '../http';
 import { ApiFailure } from '../service/errors';
+import { registerBulkRoutes } from './bulk';
 import { registerDomainRoutes } from './domains';
 import { registerHistoryRoutes } from './history';
 import { registerLinkRoutes } from './links';
@@ -69,5 +70,6 @@ export function createApiApp(): OpenAPIHono<ApiEnv> {
   registerTagRoutes(app);
   registerStatsRoutes(app);
   registerReportRoutes(app);
+  registerBulkRoutes(app);
   return app;
 }

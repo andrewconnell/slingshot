@@ -100,3 +100,48 @@ export async function createLinkViaApi(
   }
   return res.body;
 }
+
+// Inserts n links on the account's domain directly, each with the given
+// tags, in one batch: tags first (kept if the account has them), then
+// the links, then their link_tag pairs. Far faster than n API creates,
+// for tests that only need many matching rows. The slugs are seed0 to
+// seed<n-1>, so seed a domain once. Returns the link ids.
+export async function seedLinks(
+  accountId: string,
+  domain: string,
+  n: number,
+  opts: { tags?: string[] } = {},
+): Promise<string[]> {
+  const found = await env.DB.prepare('SELECT id FROM domain WHERE account_id = ? AND hostname = ?')
+    .bind(accountId, domain)
+    .first<{ id: string }>();
+  if (found === null) {
+    throw new Error(`seedLinks: no domain ${domain} in the account`);
+  }
+  const tags = opts.tags ?? [];
+  const now = new Date().toISOString();
+  const ids = Array.from({ length: n }, () => crypto.randomUUID());
+  await env.DB.batch([
+    ...tags.map((name) =>
+      env.DB.prepare(
+        `INSERT INTO tag (id, account_id, name, created_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT (account_id, name) DO NOTHING`,
+      ).bind(crypto.randomUUID(), accountId, name, now),
+    ),
+    ...ids.map((id, i) =>
+      env.DB.prepare(
+        `INSERT INTO link (id, domain_id, slug, destination, created_at, updated_at)
+         VALUES (?, ?, ?, 'https://www.example.com/', ?, ?)`,
+      ).bind(id, found.id, `seed${i}`, now, now),
+    ),
+    ...ids.flatMap((id) =>
+      tags.map((name) =>
+        env.DB.prepare(
+          `INSERT INTO link_tag (link_id, tag_id)
+           SELECT ?, id FROM tag WHERE account_id = ? AND name = ?`,
+        ).bind(id, accountId, name),
+      ),
+    ),
+  ]);
+  return ids;
+}

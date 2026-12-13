@@ -31,6 +31,7 @@ const RESOURCE_OPERATIONS: Record<string, Record<string, string>> = {
   '/api/stats/top-links': { get: 'getTopLinks' },
   '/api/reports/not-found': { get: 'getNotFoundReport' },
   '/api/reports/health': { get: 'getHealthReport' },
+  '/api/bulk/dry-run': { post: 'bulkDryRun' },
 };
 
 // #3's paths, left as they are
@@ -101,7 +102,7 @@ describe('OpenAPI resources', () => {
   it('names the resource schemas', async () => {
     const doc = await served();
     expect(Object.keys(doc.components.schemas)).toEqual(
-      expect.arrayContaining(['Domain', 'Template', 'Tag', 'Link', 'Utm', 'HistoryImport', 'Stats', 'TopLinks', 'NotFoundReport', 'HealthReport']),
+      expect.arrayContaining(['Domain', 'Template', 'Tag', 'Link', 'Utm', 'HistoryImport', 'Stats', 'TopLinks', 'NotFoundReport', 'HealthReport', 'BulkPlan']),
     );
   });
 });
@@ -109,7 +110,7 @@ describe('OpenAPI resources', () => {
 describe('authorization on every route', () => {
   it('answers 401 on every operation without a token or with an unknown one', async () => {
     const ops = operations(await served());
-    expect(ops).toHaveLength(26);
+    expect(ops).toHaveLength(27);
     for (const { method, path, url } of ops) {
       const label = `${method} ${path}`;
       const write = method === 'post' || method === 'patch' || method === 'put';
