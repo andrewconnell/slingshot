@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.0](https://github.com/andrewconnell/slingshot/compare/slingshot@1.0.0...slingshot@1.1.0) (2026-12-13)
+
+
+### Features
+
+* **cli:** migrate short.io links with slingshot (PR [#21](https://github.com/andrewconnell/slingshot/issues/21)) ([4a2195c](https://github.com/andrewconnell/slingshot/commit/4a2195cd012855a8a026e7f14659dc89d955ce5d)), closes [#5](https://github.com/andrewconnell/slingshot/issues/5)
+
 ## 1.0.0 (2026-12-12)
 
 
