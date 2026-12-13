@@ -30,7 +30,7 @@ export const registerBulkTools: ToolRegistrar = (server, ctx) => {
     'bulk_confirm',
     {
       description:
-        'Applies a bulk_dry_run plan, named by its planId and digest, once and before it expires. A link changed or deleted since the dry run is refused and left as it is; the rest apply. Returns the applied and refused links.',
+        'Applies a bulk_dry_run or csv_dry_run plan, named by its planId and digest, once and before it expires. A link changed or deleted since the dry run is refused and left as it is; the rest apply. Returns the applied and refused links.',
       inputSchema: BulkConfirmInput,
       annotations: { readOnlyHint: false, destructiveHint: true },
     },

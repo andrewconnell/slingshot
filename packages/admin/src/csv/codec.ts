@@ -2,7 +2,8 @@
 // a spreadsheet would read as a formula gets one leading apostrophe on
 // output, and parseCsv removes one leading apostrophe from every cell.
 
-export const BOM = '﻿';
+// U+FEFF, the byte order mark Excel needs to read the export as UTF-8.
+export const BOM = '\ufeff';
 
 export class CsvSyntaxError extends Error {
   constructor(message: string) {

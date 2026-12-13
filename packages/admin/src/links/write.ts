@@ -28,7 +28,7 @@ import type { CreateLinkInput, Link, UpdateLinkInput } from './schemas';
 export const RANDOM_SLUG_DRAWS = 5;
 const RANDOM_SLUG_LENGTH = 7;
 
-const slugTakenFailure = (slug: string, hostname: string) =>
+export const slugTakenFailure = (slug: string, hostname: string) =>
   new ApiFailure(409, 'slug_taken', `${slug} is already a link on ${hostname}.`);
 
 // Every slug a link gets, explicit or random, passes core's rule.

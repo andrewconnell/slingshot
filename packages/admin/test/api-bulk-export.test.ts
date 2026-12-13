@@ -43,6 +43,7 @@ describe('GET /api/bulk/export', () => {
     );
     expect(res.headers.get('Cache-Control')).toBe('no-store');
     expect(res.text.startsWith(BOM)).toBe(true);
+    expect(res.text.charCodeAt(0)).toBe(0xfeff);
     expect(res.text.slice(1).split('\r\n')[0]).toBe(CSV_COLUMNS.join(','));
     expect(res.text).toContain("'=cmd");
 

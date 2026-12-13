@@ -61,7 +61,7 @@ function errorOf(failure: ApiFailure): Outcome {
 
 // The refusal a link write rule throws, or null when it passes. Only
 // an ApiFailure is a refusal; anything else is a fault and propagates.
-function refusalOf(check: () => void): ApiFailure | null {
+export function refusalOf(check: () => void): ApiFailure | null {
   try {
     check();
     return null;

@@ -1,8 +1,8 @@
 import { createRoute, z, type OpenAPIHono } from '@hono/zod-openapi';
 import { BulkApplyBody, BulkDryRunBody, BulkPlanSchema, BulkResultSchema } from '../bulk/schemas';
 import { applyBulk, dryRunBulk } from '../bulk/service';
-import { CsvExportQuery } from '../csv/schemas';
-import { exportCsv } from '../csv/service';
+import { CsvDryRunBody, CsvExportQuery, CsvPlanSchema } from '../csv/schemas';
+import { dryRunCsv, exportCsv } from '../csv/service';
 import type { ApiEnv } from './app';
 import { serviceContext } from './context';
 import { errorResponse } from './errors';
@@ -79,7 +79,32 @@ const bulkExportRoute = createRoute({
   },
 });
 
-// GET /api/bulk/export, POST /api/bulk/dry-run and POST /api/bulk/{planId}/apply.
+const bulkCsvDryRunRoute = createRoute({
+  method: 'post',
+  path: '/bulk/csv/dry-run',
+  operationId: 'bulkCsvDryRun',
+  tags,
+  request: {
+    body: {
+      required: true,
+      content: { 'application/json': { schema: CsvDryRunBody } },
+    },
+  },
+  responses: {
+    200: {
+      description:
+        'The stored plan of an edited export: every changed field by row, every new link (a row without an id), the unchanged count and every refused row with its reason. Nothing is written to the links; confirm the plan with POST /api/bulk/{planId}/apply and its digest before it expires (15 minutes).',
+      content: { 'application/json': { schema: CsvPlanSchema } },
+    },
+    400: errorResponse(
+      'The request is not valid: a CSV syntax or header problem (`invalid_csv`), more than 1000 rows (`too_many_rows`), more than 100 rows that change or create a link (`too_many_changes`), or more than 25 that fetch OpenGraph data (`too_many_fetches`).',
+    ),
+    401: errorResponse('No valid token.'),
+  },
+});
+
+// GET /api/bulk/export, POST /api/bulk/dry-run, POST /api/bulk/csv/dry-run
+// and POST /api/bulk/{planId}/apply.
 export function registerBulkRoutes(app: OpenAPIHono<ApiEnv>): void {
   app.openapi(bulkExportRoute, async (c) => {
     const { csv } = await exportCsv(serviceContext(c), c.req.valid('query'));
@@ -91,6 +116,11 @@ export function registerBulkRoutes(app: OpenAPIHono<ApiEnv>): void {
   });
   app.openapi(bulkDryRunRoute, async (c) => {
     const plan = await dryRunBulk(serviceContext(c), c.req.valid('json'));
+    c.header('Cache-Control', 'no-store');
+    return c.json(plan, 200);
+  });
+  app.openapi(bulkCsvDryRunRoute, async (c) => {
+    const plan = await dryRunCsv(serviceContext(c), c.req.valid('json'));
     c.header('Cache-Control', 'no-store');
     return c.json(plan, 200);
   });

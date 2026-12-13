@@ -197,6 +197,22 @@ describe('applyBulk with create items', () => {
     );
   });
 
+  it('refuses a random-slug create on a domain of another account, keeping its row', async () => {
+    const { accountId } = await setup();
+    const foreign = await setup();
+    const { result } = await storeAndApply(accountId, [createItem(foreign.host, 7, undefined)]);
+    expect(result.applied).toEqual([]);
+    expect(result.refused).toEqual([
+      {
+        linkId: null,
+        shortUrl: null,
+        row: 7,
+        code: 'unknown_domain',
+        message: 'No such domain in this account.',
+      },
+    ]);
+  });
+
   it('picks a random slug at confirm for a create without one', async () => {
     const { accountId, token, host } = await setup();
     const { result } = await storeAndApply(accountId, [createItem(host, 2, undefined)]);
@@ -280,6 +296,13 @@ describe('filter plans', () => {
       filter: { tag: 'a' },
       operation: { kind: 'addTag', tag: 'b' },
     });
+    // the stored items keep ADR 0020's key order, which the digest binds
+    const stored = await env.DB.prepare('SELECT items_json FROM bulk_plan WHERE id = ?')
+      .bind(plan.planId)
+      .first<{ items_json: string }>();
+    expect(stored!.items_json).toBe(
+      `[{"id":"${link.id}","updatedAt":"${link.updatedAt}","shortUrl":"${link.shortUrl}","input":{"tags":["a","b"]}}]`,
+    );
     const result = await applyBulk(ctx, plan.planId, plan.digest);
     await settle();
     expect(result.applied).toEqual([{ linkId: link.id, shortUrl: link.shortUrl }]);

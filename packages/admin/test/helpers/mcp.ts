@@ -17,6 +17,7 @@ export const EXPECTED_TOOLS: string[] = [
   'create_link_from_template',
   'create_template',
   'create_token',
+  'csv_dry_run',
   'csv_export',
   'delete_domain',
   'delete_link',

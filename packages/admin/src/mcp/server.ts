@@ -32,7 +32,7 @@ export const MCP_REGISTRARS: readonly ToolRegistrar[] = [
 ];
 
 export const SERVER_INSTRUCTIONS =
-  'Slingshot manages shortlinks. Links are addressed by id; use search_links or get_link with a shortUrl to find one. Slugs are case-sensitive. For changes to many links, call bulk_dry_run, show the result, then call bulk_confirm with its planId and digest.';
+  'Slingshot manages shortlinks. Links are addressed by id; use search_links or get_link with a shortUrl to find one. Slugs are case-sensitive. For changes to many links, call bulk_dry_run, show the result, then call bulk_confirm with its planId and digest. To edit many links in a spreadsheet, call csv_export, edit the CSV, call csv_dry_run with the whole text, show the result, then call bulk_confirm.';
 
 // A fresh server for one request, with every registrar's tools.
 export function createSlingshotServer(

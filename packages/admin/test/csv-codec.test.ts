@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BOM, CsvSyntaxError, joinTags, parseCsv, serializeCsv, splitTags } from '../src/csv/codec';
+import { linkCells } from '../src/csv/columns';
 
 function syntaxError(text: string): string {
   try {
@@ -84,6 +85,12 @@ describe('serializeCsv', () => {
     ).toBe('a,,"b,c","q""r","x\ny"," lead",\'=1+1,\'-abc,\'\'q,\'@x\r\n');
   });
 
+  it('guards and quotes leading signs, tabs, CRs and trailing spaces exactly', () => {
+    expect(serializeCsv([['+1', '\tx', '\rx', 'trail ']])).toBe(
+      '\'+1,\'\tx,"\'\rx","trail "\r\n',
+    );
+  });
+
   it('ends every record with CRLF and adds no BOM', () => {
     expect(serializeCsv([['a'], ['b']])).toBe('a\r\nb\r\n');
     expect(serializeCsv([])).toBe('');
@@ -93,6 +100,72 @@ describe('serializeCsv', () => {
     for (const s of ['=cmd', "'", ',', '"', 'a\r\nb', 'é', '🔗', '+1', '@x', '\tlead', 'trail ', '', '\rx', ' ']) {
       expect(parseCsv(serializeCsv([['h', 'k'], [s, 'k']])).records[0]?.cells[0], JSON.stringify(s)).toBe(s);
     }
+  });
+});
+
+describe('BOM', () => {
+  it('is U+FEFF', () => {
+    expect(BOM).toHaveLength(1);
+    expect(BOM.charCodeAt(0)).toBe(0xfeff);
+  });
+});
+
+describe('linkCells', () => {
+  it('maps every field of a link to its column', () => {
+    expect(
+      linkCells({
+        id: '00000000-0000-4000-8000-0000000000aa',
+        domain: 'links.example.com',
+        slug: 'Slug-1',
+        shortUrl: 'https://links.example.com/Slug-1',
+        destination: 'https://www.example.com/dest',
+        title: 'Title',
+        status: 307,
+        tags: ['t1', 't|2'],
+        utm: { source: 'us', medium: 'um', campaign: 'uc', term: 'ut', content: 'ux' },
+        startsAt: '2026-12-01T00:00:00.000Z',
+        expiresAt: '2027-01-01T00:00:00.000Z',
+        expiredDestination: 'https://www.example.com/expired',
+        og: { title: 'ogt', description: 'ogd', image: 'https://www.example.com/og.png', siteName: 'ogs' },
+        ogOverrides: {
+          title: 'ot',
+          description: 'od',
+          image: 'https://www.example.com/oi.png',
+          siteName: 'os',
+        },
+        ogPassthrough: true,
+        health: { status: 'ok', httpStatus: 200, checkedAt: '2026-12-03T00:00:00.000Z' },
+        source: 'shortio-import',
+        shortioId: 'sio-1',
+        createdAt: '2026-11-01T00:00:00.000Z',
+        updatedAt: '2026-11-02T00:00:00.000Z',
+      }),
+    ).toEqual([
+      '00000000-0000-4000-8000-0000000000aa',
+      'https://links.example.com/Slug-1',
+      'links.example.com',
+      'Slug-1',
+      'https://www.example.com/dest',
+      'Title',
+      '307',
+      't1|t\\|2',
+      'us',
+      'um',
+      'uc',
+      'ut',
+      'ux',
+      '2026-12-01T00:00:00.000Z',
+      '2027-01-01T00:00:00.000Z',
+      'https://www.example.com/expired',
+      'true',
+      'ot',
+      'od',
+      'https://www.example.com/oi.png',
+      'os',
+      'shortio-import',
+      '2026-11-01T00:00:00.000Z',
+      '2026-11-02T00:00:00.000Z',
+    ]);
   });
 });
 
