@@ -99,6 +99,30 @@
 1. Stats over a range that spans the short.io import and edge clicks → daily rows split by source, the undated short.io breakdowns reported apart and never added to a range → Task 4 test "imported breakdowns stay separate".
 1. An MCP call from a browser page on another origin → `403` before any tool runs; the MCP Inspector on `localhost` still works → Task 1 test "foreign browser origins are refused".
 
+
+## Pre-flight amendments (controller rulings, binding; they override the task text they name)
+
+Scan: `.superpowers/plan-drafts/issue-006-preflight.md` (outside the tree). Each line names the task it changes.
+
+- **P1 (Task 1):** `npm install` of `agents@0.36.0` also installs its required peers (`@modelcontextprotocol/client` 2.4.0, zod) and `@babel/core` 8; `@modelcontextprotocol/server` is an optional peer. Keep exactly the two declared dependencies and accept the extra peers. Step 1 checks `npm ls @modelcontextprotocol/client @babel/core` and stops only on ERESOLVE or an invalid peer. Never import `@modelcontextprotocol/client`. Name the extra peers in the commit body.
+- **P2 (Task 1):** export `logTransportError(err: unknown): void` from `src/mcp/handler.ts` (logs `console.error('mcp transport error', { error: <name> })`, the error name only), pass it as `onerror`, and unit-test it with `captureLogs`.
+- **P3 (Task 1):** `mcpPost` reads the whole response body first, then waits on `waitOnExecutionContext`, so later `waitUntil` work (the reconcile) finishes inside the test.
+- **P4 (Task 7):** `applyBulk` order: 404 check, digest check, then the guarded claim `UPDATE`. On 0 changes, re-read the row: `applied_at` set → `409 plan_applied`, else `409 plan_expired`. No separate applied/expired pre-checks.
+- **P5 (Task 7):** add a test where a DB whose batch throws on row 2 → 500, row 1 applied with `change_log.batch_id = planId`, `applied_at` set. README (Task 8) says rows already applied stay (find them by `batch_id`) and a new dry run is needed.
+- **P6 (Tasks 2, 4, 5, 6):** add tests for: `findLinkByShortUrl` with an `ftp:` URL, a bad or IP host, a non-link path (Task 2); `search_links` with no `nextCursor` (Task 2); top-links `domain` narrowing and unknown tag/domain → 404 (Task 4); health with a known tag and with an unknown domain (Task 5); a dry run whose filter domain is not a hostname (no rows) and `moveDomain` of a link with an `expiredDestination` (Task 6). Task 4 adds one shared `resolveScope(ctx, { domain?, tag? })` in `src/stats/` that does the unknown-domain/unknown-tag 404s, reused by Task 5. Where the domain is already resolved, the impossible `null` from `linkFilterSql` gets `/* istanbul ignore next -- @preserve */` with a reason.
+- **P7 (Tasks 1, 4, 6):** no duplicated logic. Move the private `Day` schema from `src/history/service.ts` to `src/service/schemas.ts` and import it in both places (Task 4). Export and reuse `MAX_TAGS` and `unknownDomain` from `src/links/defaults.ts` (Task 6). Export the schedule SQL fragments from `src/links/read.ts` and reuse them in the health report (Task 5) and the bulk filter (Task 6). Add `serviceContextOf(env, props, waitUntil)` to `src/service/context.ts`, used by `serviceContext(c)` and the MCP handler (Task 1).
+- **P8 (Task 3):** `create_token`'s input is `z.strictObject(CreateTokenBodySchema.shape)`; the REST schema is unchanged.
+- **P9 (Task 3):** the code names are `CreateDomainBodySchema`, `UpdateDomainBodySchema`, `CreateTemplateBodySchema`, `UpdateTemplateBodySchema`. Export them as `CreateDomainBody`, `UpdateDomainBody`, `CreateTemplateBody`, `UpdateTemplateBody`, keeping the same `.openapi()` names.
+- **P10 (Task 1):** `ctx.actor.kind` is `'identity' | 'api_token'`; `whoami` maps `identity` → `via: 'oauth'`.
+- **P11 (Task 3):** the "whoami with the revoked token → 401" check uses `mcpPost` and asserts `401` plus a `WWW-Authenticate` containing `resource_metadata=`.
+- **P12 (Tasks 4, 5):** grammatical summaries: `need`/`needs` by count; `<problems>` is the sum of `byStatus` counts whose status is not `ok` (not `problems.length`); `get_stats` uses `plural(total, 'click')`. Add a `limit: 1` `health_report` tool case.
+- **P13 (Task 6):** add a `seedLinks(accountId, domain, n, opts?)` test helper that inserts links, tags and `link_tag` rows in one `env.DB.batch`; the "too many links" and "exactly 100" tests use it.
+- **P14 (Tasks 6, 7):** assert `Cache-Control: no-store` on both 200 bulk responses.
+- **P15 (Task 8):** keep the plan (no Durable Object). ADR 0019 records it; the PR body lists it as a deviation from the spec's "Durable Objects (needed by the Agents SDK's MCP server)"; the spec text stays as written.
+- **P16 (Task 6):** the core migration re-run test loops over every migration file, so `0003`'s `IF NOT EXISTS` is proven.
+- **P17 (Task 1):** `createMcpHandler(...)` returns a function `(request, env, ctx)`; `mcpHandler.fetch` calls `handler(request, env, ctx)`.
+- **P18 (Task 8):** `get_link` by short URL has no REST operation of its own; accepted. The README names the REST equivalent `GET /api/links?domain=<host>&slug=<slug>`.
+
 ---
 
 ### Task 1: MCP server at `/mcp` with `whoami`
