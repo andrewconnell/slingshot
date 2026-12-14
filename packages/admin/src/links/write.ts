@@ -447,6 +447,12 @@ export async function updateLink(
   } else if (destinationChanged) {
     og = EMPTY_OG;
   }
+  if (destinationChanged) {
+    // the old check says nothing about the new destination
+    merged.health_status = null;
+    merged.health_http_status = null;
+    merged.health_checked_at = null;
+  }
   if (og !== null) {
     merged.og_title = og.title;
     merged.og_description = og.description;
@@ -490,7 +496,8 @@ export async function updateLink(
            starts_at = ?, expires_at = ?, expired_destination = ?,
            og_title = ?, og_description = ?, og_image = ?, og_site_name = ?,
            og_title_override = ?, og_description_override = ?, og_image_override = ?,
-           og_site_name_override = ?, og_passthrough = ?, updated_at = ?
+           og_site_name_override = ?, og_passthrough = ?,
+           health_status = ?, health_http_status = ?, health_checked_at = ?, updated_at = ?
          WHERE id = ? AND EXISTS (SELECT 1 FROM change_log WHERE id = ?)`,
       )
       .bind(
@@ -516,6 +523,9 @@ export async function updateLink(
         merged.og_image_override,
         merged.og_site_name_override,
         merged.og_passthrough,
+        merged.health_status,
+        merged.health_http_status,
+        merged.health_checked_at,
         merged.updated_at,
         id,
         writeId,
