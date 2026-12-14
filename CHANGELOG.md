@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.0](https://github.com/andrewconnell/slingshot/compare/slingshot@1.2.0...slingshot@1.3.0) (2026-12-14)
+
+
+### Features
+
+* **admin:** add MCP Apps and CSV bulk edit (PR [#25](https://github.com/andrewconnell/slingshot/issues/25)) ([8f46ec6](https://github.com/andrewconnell/slingshot/commit/8f46ec6680a64865a44b52916882c5b74d5d7ccd)), closes [#7](https://github.com/andrewconnell/slingshot/issues/7)
+
 ## [1.2.0](https://github.com/andrewconnell/slingshot/compare/slingshot@1.1.0...slingshot@1.2.0) (2026-12-13)
 
 
