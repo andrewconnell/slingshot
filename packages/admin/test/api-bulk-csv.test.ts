@@ -84,6 +84,14 @@ async function apply(token: string, plan: { planId: string; digest: string }) {
   return callApi(token, 'POST', `/bulk/${plan.planId}/apply`, { digest: plan.digest });
 }
 
+// The plans stored for an account.
+async function planCount(accountId: string): Promise<number> {
+  const row = await env.DB.prepare('SELECT count(*) AS n FROM bulk_plan WHERE account_id = ?')
+    .bind(accountId)
+    .first<{ n: number }>();
+  return row!.n;
+}
+
 async function counts(accountId: string, linkId: string) {
   const links = await env.DB.prepare(
     'SELECT count(*) AS n FROM link l JOIN domain d ON d.id = l.domain_id WHERE d.account_id = ?',
@@ -581,14 +589,11 @@ describe('POST /api/bulk/csv/dry-run refusals', () => {
     expect(empty.status).toBe(400);
     expect(empty.body.error.code).toBe('invalid_request');
     // nothing was stored
-    const plans = await env.DB.prepare('SELECT count(*) AS n FROM bulk_plan WHERE account_id = ?')
-      .bind(accountId)
-      .first<{ n: number }>();
-    expect(plans!.n).toBe(0);
+    expect(await planCount(accountId)).toBe(0);
   });
 
   it('refuses more than 1000 rows', async () => {
-    const { token } = await newAccount();
+    const { token, accountId } = await newAccount();
     const rows = Array.from({ length: 1001 }, () => `${crypto.randomUUID()},x`);
     const res = await dryRun(token, `id,title\n${rows.join('\n')}\n`);
     expect(res.status).toBe(400);
@@ -596,6 +601,7 @@ describe('POST /api/bulk/csv/dry-run refusals', () => {
       code: 'too_many_rows',
       message: 'The CSV has more than 1000 rows. Split it.',
     });
+    expect(await planCount(accountId)).toBe(0);
   });
 
   it('counts plan items, not fields, against the limit of 100', async () => {
@@ -604,15 +610,16 @@ describe('POST /api/bulk/csv/dry-run refusals', () => {
     const ids = await seedLinks(accountId, host, 101);
     const csv = (n: number) =>
       `id,title,status\n${ids.slice(0, n).map((id) => `${id},New,301`).join('\n')}\n`;
-    const ok = await dryRun(token, csv(100));
-    expect(ok.status).toBe(200);
-    expect(ok.body.changes).toHaveLength(200);
     const res = await dryRun(token, csv(101));
     expect(res.status).toBe(400);
     expect(res.body.error).toEqual({
       code: 'too_many_changes',
       message: 'More than 100 rows change or create a link. Split the CSV.',
     });
+    expect(await planCount(accountId)).toBe(0);
+    const ok = await dryRun(token, csv(100));
+    expect(ok.status).toBe(200);
+    expect(ok.body.changes).toHaveLength(200);
   });
 
   it('refuses more than 25 rows that fetch OpenGraph data', async () => {
@@ -630,6 +637,7 @@ describe('POST /api/bulk/csv/dry-run refusals', () => {
     const mixed = [...creates(25), `${id},${host},https://www.example.com/new`];
     const res = await dryRun(token, `id,domain,destination\n${mixed.join('\n')}\n`);
     expect(res.body.error).toEqual({ code: 'too_many_fetches', message });
+    expect(await planCount(accountId)).toBe(0);
     const fits = await dryRun(token, `id,domain,destination\n${creates(25).join('\n')}\n`);
     expect(fits.status).toBe(200);
     expect(fits.body.creates).toHaveLength(25);
