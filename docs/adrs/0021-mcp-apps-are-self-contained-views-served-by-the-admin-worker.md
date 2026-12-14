@@ -124,7 +124,7 @@ Follow-Up Actions:
 ## References
 
 - Issue: [#7](https://github.com/andrewconnell/slingshot/issues/7)
-- PR: pending
+- PR: [#25](https://github.com/andrewconnell/slingshot/pull/25)
 - Design: `docs/superpowers/specs/issue-1066-20261212-slingshot-shortlinks-design.md` (section "MCP server and MCP Apps")
 - MCP Apps: SEP-1865, `specification/2026-01-26/apps.mdx` in the `modelcontextprotocol/ext-apps` repository
 - Code: `packages/admin/apps/`, `packages/admin/build-apps.mts`, `packages/admin/src/mcp/apps/views.ts`, `packages/admin/src/mcp/tools/editor.ts`

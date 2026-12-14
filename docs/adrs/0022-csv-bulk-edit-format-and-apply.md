@@ -141,7 +141,7 @@ Follow-Up Actions:
 ## References
 
 - Issue: [#7](https://github.com/andrewconnell/slingshot/issues/7)
-- PR: pending
+- PR: [#25](https://github.com/andrewconnell/slingshot/pull/25)
 - Design: `docs/superpowers/specs/issue-1066-20261212-slingshot-shortlinks-design.md` (sections "Bulk edit by CSV" and "REST API")
 - Code: `packages/admin/src/csv/`, `packages/admin/src/bulk/schemas.ts`, `packages/admin/src/bulk/service.ts`, `packages/cli/src/commands/csv.ts`
 - Related ADRs: [0014](0014-admin-writes-go-through-services-with-kv-write-through-and-reconcile.md), [0015](0015-outbound-opengraph-fetching-policy.md), [0020](0020-bulk-changes-are-stored-dry-run-plans.md), [0021](0021-mcp-apps-are-self-contained-views-served-by-the-admin-worker.md)
