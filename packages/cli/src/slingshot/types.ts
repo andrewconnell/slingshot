@@ -79,3 +79,123 @@ export function parseApiLink(x: unknown): ApiLink {
     updatedAt: str(x, 'updatedAt'),
   };
 }
+
+/** A CSV dry run's stored plan, as the CLI reads it. */
+export interface CsvPlanView {
+  planId: string;
+  digest: string;
+  expiresAt: string;
+  rows: number;
+  unchanged: number;
+  changes: {
+    row: number;
+    linkId: string;
+    shortUrl: string;
+    field: string;
+    before: string | null;
+    after: string | null;
+  }[];
+  creates: {
+    row: number;
+    shortUrl: string | null;
+    fields: { field: string; value: string }[];
+  }[];
+  errors: {
+    row: number;
+    column: string | null;
+    code: string;
+    message: string;
+  }[];
+}
+
+/** What a confirm did, as the CLI reads it. */
+export interface BulkResultView {
+  planId: string;
+  applied: { shortUrl: string; row: number | null }[];
+  refused: {
+    shortUrl: string | null;
+    row: number | null;
+    code: string;
+    message: string;
+  }[];
+}
+
+const UNEXPECTED_PLAN = 'The API sent a plan in an unexpected shape.';
+
+function list(o: Obj, key: string): Obj[] {
+  const v = o[key];
+  if (!Array.isArray(v) || !v.every(isObj)) throw new Error(UNEXPECTED_PLAN);
+  return v as Obj[];
+}
+
+function num(o: Obj, key: string): number {
+  const v = o[key];
+  if (typeof v !== 'number') throw new Error(UNEXPECTED_PLAN);
+  return v;
+}
+
+function numOrNull(o: Obj, key: string): number | null {
+  return o[key] === undefined ? null : num(o, key);
+}
+
+function text(o: Obj, key: string): string {
+  const v = o[key];
+  if (typeof v !== 'string') throw new Error(UNEXPECTED_PLAN);
+  return v;
+}
+
+function textOrNull(o: Obj, key: string): string | null {
+  const v = o[key];
+  if (v === null) return null;
+  return text(o, key);
+}
+
+export function parseCsvPlan(x: unknown): CsvPlanView {
+  if (!isObj(x)) throw new Error(UNEXPECTED_PLAN);
+  return {
+    planId: text(x, 'planId'),
+    digest: text(x, 'digest'),
+    expiresAt: text(x, 'expiresAt'),
+    rows: num(x, 'rows'),
+    unchanged: num(x, 'unchanged'),
+    changes: list(x, 'changes').map((c) => ({
+      row: num(c, 'row'),
+      linkId: text(c, 'linkId'),
+      shortUrl: text(c, 'shortUrl'),
+      field: text(c, 'field'),
+      before: textOrNull(c, 'before'),
+      after: textOrNull(c, 'after'),
+    })),
+    creates: list(x, 'creates').map((c) => ({
+      row: num(c, 'row'),
+      shortUrl: textOrNull(c, 'shortUrl'),
+      fields: list(c, 'fields').map((f) => ({
+        field: text(f, 'field'),
+        value: text(f, 'value'),
+      })),
+    })),
+    errors: list(x, 'errors').map((e) => ({
+      row: num(e, 'row'),
+      column: textOrNull(e, 'column'),
+      code: text(e, 'code'),
+      message: text(e, 'message'),
+    })),
+  };
+}
+
+export function parseBulkResult(x: unknown): BulkResultView {
+  if (!isObj(x)) throw new Error(UNEXPECTED_PLAN);
+  return {
+    planId: text(x, 'planId'),
+    applied: list(x, 'applied').map((a) => ({
+      shortUrl: text(a, 'shortUrl'),
+      row: numOrNull(a, 'row'),
+    })),
+    refused: list(x, 'refused').map((r) => ({
+      shortUrl: textOrNull(r, 'shortUrl'),
+      row: numOrNull(r, 'row'),
+      code: text(r, 'code'),
+      message: text(r, 'message'),
+    })),
+  };
+}

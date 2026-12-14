@@ -1,8 +1,20 @@
 import { parseApiOrigin, readSecret, readSetting } from '../config.ts';
 import type { Deps } from '../deps.ts';
-import { HttpError, fetchJson, type RetryPolicy } from '../http.ts';
+import {
+  HttpError,
+  fetchJson,
+  sendWithRetry,
+  type RetryPolicy,
+} from '../http.ts';
 import { isObj } from '../json.ts';
-import { parseApiLink, type ApiLink } from './types.ts';
+import {
+  parseApiLink,
+  parseBulkResult,
+  parseCsvPlan,
+  type ApiLink,
+  type BulkResultView,
+  type CsvPlanView,
+} from './types.ts';
 
 /** A non-2xx answer from the Slingshot API. */
 export class ApiError extends HttpError {}
@@ -11,6 +23,9 @@ const RETRY: RetryPolicy = { maxAttempts: 3, retryOn403: false };
 // A create whose response was lost would fail with 409 shortio_id_taken
 // on a retry, so a POST is sent once.
 const ONCE: RetryPolicy = { maxAttempts: 1, retryOn403: false };
+
+// A confirm can take about two minutes (it fetches OpenGraph data).
+const CONFIRM_TIMEOUT_MS = 180000;
 
 const UNEXPECTED_ANSWER = 'The API sent an answer in an unexpected shape.';
 
@@ -42,12 +57,14 @@ export class SlingshotClient {
     path: string,
     body: unknown,
     policy: RetryPolicy,
+    timeoutMs?: number,
   ): Promise<{ res: Response; body: unknown }> {
     const headers: Record<string, string> = {
       authorization: `Bearer ${this.token}`,
       accept: 'application/json',
     };
     const init: RequestInit = { method, headers };
+    if (timeoutMs !== undefined) init.signal = AbortSignal.timeout(timeoutMs);
     if (body !== undefined) {
       headers['content-type'] = 'application/json';
       init.body = JSON.stringify(body);
@@ -68,8 +85,9 @@ export class SlingshotClient {
     path: string,
     body?: unknown,
     policy: RetryPolicy = RETRY,
+    timeoutMs?: number,
   ): Promise<unknown> {
-    const answer = await this.send(method, path, body, policy);
+    const answer = await this.send(method, path, body, policy, timeoutMs);
     if (!answer.res.ok) throw apiErrorFrom(answer.res.status, answer.body);
     return answer.body;
   }
@@ -162,6 +180,70 @@ export class SlingshotClient {
       clicks: answer.clicks,
       breakdowns: answer.breakdowns,
     };
+  }
+
+  /**
+   * The CSV export of the links a filter matches, byte for byte: the
+   * byte order mark stays (`res.text()` would drop it).
+   */
+  async exportCsv(filter: {
+    domain?: string;
+    tag?: string;
+    q?: string;
+  }): Promise<string> {
+    const query = new URLSearchParams();
+    for (const key of ['domain', 'tag', 'q'] as const) {
+      const value = filter[key];
+      if (value !== undefined) query.set(key, value);
+    }
+    const qs = query.size === 0 ? '' : `?${query.toString()}`;
+    let res: Response;
+    try {
+      res = await sendWithRetry(
+        this.deps,
+        `${this.apiUrl}/api/bulk/export${qs}`,
+        {
+          method: 'GET',
+          headers: {
+            authorization: `Bearer ${this.token}`,
+            accept: 'text/csv',
+          },
+        },
+        RETRY,
+      );
+    } catch (error) {
+      if (error instanceof HttpError && error.status >= 500) {
+        throw apiErrorFrom(error.status, undefined);
+      }
+      throw error;
+    }
+    if (!res.ok) {
+      throw apiErrorFrom(
+        res.status,
+        await res.json().catch(() => undefined),
+      );
+    }
+    return new TextDecoder('utf-8', { ignoreBOM: true }).decode(
+      await res.arrayBuffer(),
+    );
+  }
+
+  /** Stores a plan for an edited CSV; writes no link. */
+  async csvDryRun(csv: string): Promise<CsvPlanView> {
+    return parseCsvPlan(await this.json('POST', '/api/bulk/csv/dry-run', { csv }));
+  }
+
+  /** Applies a stored plan. Sent once: a retry would get plan_applied. */
+  async confirmPlan(planId: string, digest: string): Promise<BulkResultView> {
+    return parseBulkResult(
+      await this.json(
+        'POST',
+        `/api/bulk/${encodeURIComponent(planId)}/apply`,
+        { digest },
+        ONCE,
+        CONFIRM_TIMEOUT_MS,
+      ),
+    );
   }
 }
 
