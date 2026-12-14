@@ -29,9 +29,15 @@ crons = ["15 * * * *", "30 2 * * *"]
 [observability]
 enabled = true
 
+# Logs (application logs and exceptions, never invocation logs) go to
+# an OpenTelemetry destination when the deploy fills in destinations
+# from CLOUDFLARE_OBSERVABILITY_LOGS_DESTINATION
+# (scripts/fill-otel-destination.mts). Traces stay off (ADR 0012).
+#
 # requests carry OAuth codes and tokens in query strings, so invocation
 # logs (which store request URLs) stay off
 [observability.logs]
+enabled = true
 invocation_logs = false
 
 # Automatic tracing would capture request URLs, which carry OAuth codes,
