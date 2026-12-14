@@ -192,6 +192,19 @@ test('CLI exits 1 with a prefixed message for a bad name', () => {
   assert.equal(out, readToml('admin'));
 });
 
+test('CLI never builds a workflow command from a bad name under GitHub Actions', () => {
+  for (const name of ['a\nb', 'a%0Ab', 'a::b']) {
+    const { result, out } = runCli('admin', {
+      GITHUB_ACTIONS: 'true',
+      CLOUDFLARE_OBSERVABILITY_LOGS_DESTINATION: name,
+    });
+    assert.equal(result.status, 1, JSON.stringify(name));
+    assert.equal(result.stdout, '', JSON.stringify(name));
+    assert.equal(result.stderr, `fill-otel-destination: ${NAME_ERROR}\n`);
+    assert.equal(out, readToml('admin'));
+  }
+});
+
 test('CLI exits 1 without a file argument', () => {
   const r = spawnSync(process.execPath, [SCRIPT], { env: {}, encoding: 'utf8' });
   assert.equal(r.status, 1);

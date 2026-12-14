@@ -7,7 +7,8 @@
 // the file in the runner's checkout just before `wrangler deploy`.
 // Unset or empty leaves the file alone, so log export stays off. Only
 // logs are exported; traces stay off (ADR 0012). Under GitHub Actions
-// the script masks the name first and never prints it.
+// the script masks a valid name before it writes the file, never
+// builds a workflow command from an invalid one, and never prints it.
 //
 //   CLOUDFLARE_OBSERVABILITY_LOGS_DESTINATION=... \
 //     node scripts/fill-otel-destination.mts packages/admin/wrangler.toml
@@ -51,10 +52,12 @@ function main(argv: string[], env: NodeJS.ProcessEnv): void {
     throw new Error('usage: node scripts/fill-otel-destination.mts <wrangler.toml>');
   }
   const name = env.CLOUDFLARE_OBSERVABILITY_LOGS_DESTINATION ?? '';
+  // fillOtelDestination validates the name before anything is printed,
+  // so a workflow command is only ever built from a valid name
+  const out = fillOtelDestination(readFileSync(file, 'utf8'), name);
   if (env.GITHUB_ACTIONS === 'true' && name !== '') {
     console.log(`::add-mask::${name}`);
   }
-  const out = fillOtelDestination(readFileSync(file, 'utf8'), name);
   writeFileSync(file, out);
   console.log(
     `fill-otel-destination: logs export ${name === '' ? 'off' : 'on'}`,
