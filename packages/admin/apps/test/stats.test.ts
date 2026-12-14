@@ -142,6 +142,21 @@ describe('bucketDays', () => {
     );
     expect(buckets).toEqual([{ start: '2027-01-01', end: '2027-01-01', edge: 0, shortio: 0 }]);
   });
+
+  it('ignores the day after the range when the last bucket is shorter', () => {
+    const from = '2027-01-01';
+    const to = plusDays(from, 180);
+    const buckets = bucketDays(
+      [
+        { date: to, edge: 1, shortio: 2 },
+        { date: plusDays(from, 181), edge: 5, shortio: 5 },
+      ],
+      from,
+      to,
+    );
+    expect(buckets).toHaveLength(91);
+    expect(buckets.at(-1)).toEqual({ start: to, end: to, edge: 1, shortio: 2 });
+  });
 });
 
 describe('cutoverMarks', () => {
@@ -242,6 +257,49 @@ describe('renderChart', () => {
     expect(box.querySelector('b')).toBeNull();
     // each label gets its own line above the plot
     expect(new Set(texts.map((t) => t.getAttribute('y'))).size).toBe(2);
+  });
+
+  it('labels at most 3 lines, the last one +N more, and keeps every bar and line', () => {
+    const marks = ['a', 'b', 'c', 'd', 'e'].map((name, index) => ({
+      index: index % 3,
+      domain: `${name}.example.net`,
+      date: '2027-01-02',
+    }));
+    const box = chartOf(renderChart(buckets, marks, 600));
+    expect([...box.querySelectorAll('text')].map((t) => t.textContent)).toEqual([
+      'short.io → Slingshot, a.example.net, 2027-01-02',
+      'short.io → Slingshot, b.example.net, 2027-01-02',
+      '+3 more cutovers',
+    ]);
+    const texts = [...box.querySelectorAll('text')];
+    expect(texts.map((t) => t.getAttribute('y'))).toEqual(['14', '26', '38']);
+    // the +N more label sits at the first unlabelled mark
+    expect(texts[2]?.getAttribute('x')).toBe('500');
+    expect(texts[2]?.getAttribute('text-anchor')).toBe('end');
+    const lines = [...box.querySelectorAll('line.cutover')];
+    expect(lines).toHaveLength(5);
+    // unlabelled lines start at the top of the plot (3 lines below a 4 high margin)
+    expect(lines.map((l) => l.getAttribute('y1'))).toEqual(['16', '28', '40', '40', '40']);
+    const groups = [...box.querySelectorAll('svg > g')];
+    expect(groups).toHaveLength(3);
+    // the largest bucket fills the plot, which stays 160 high
+    const heights = [...(groups[0] as Element).querySelectorAll('rect')].map((r) =>
+      Number(r.getAttribute('height')),
+    );
+    expect(heights[0]! + heights[1]!).toBeCloseTo(160, 1);
+    for (const rect of box.querySelectorAll('rect')) {
+      expect(Number(rect.getAttribute('height'))).toBeGreaterThanOrEqual(0);
+    }
+  });
+
+  it('labels 3 marks without a +N more line', () => {
+    const marks = [0, 1, 2].map((index) => ({ index, domain: `d${index}.example.net`, date: '2027-01-02' }));
+    const texts = [...chartOf(renderChart(buckets, marks)).querySelectorAll('text')];
+    expect(texts.map((t) => t.textContent)).toEqual([
+      'short.io → Slingshot, d0.example.net, 2027-01-02',
+      'short.io → Slingshot, d1.example.net, 2027-01-02',
+      'short.io → Slingshot, d2.example.net, 2027-01-02',
+    ]);
   });
 
   it('says so when there are no buckets', () => {

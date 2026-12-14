@@ -48,9 +48,10 @@ export function bucketDays(
   }
   for (const day of daily) {
     const offset = Math.round((dayMs(day.date) - start) / DAY_MS);
-    // before `from` the index is negative, after `to` past the end
-    const bucket = buckets[Math.floor(offset / size)];
-    if (bucket === undefined) continue;
+    // a day after `to` can still fall in the last bucket's index range
+    // when that bucket is shorter, so check the offset, not the bucket
+    if (!(offset >= 0 && offset < days)) continue;
+    const bucket = buckets[Math.floor(offset / size)] as Bucket;
     bucket.edge += day.edge;
     bucket.shortio += day.shortio;
   }
@@ -71,9 +72,12 @@ export function cutoverMarks(
 }
 
 // Each cutover label gets its own line above the plot, so two domains'
-// labels never overlap.
+// labels never overlap. There are at most MAX_LABEL_LINES lines: with
+// more cutovers, the last line says how many more there are, and their
+// dashed lines have no label of their own, so the plot keeps its room.
 const MARGIN = 4;
 const LABEL_LINE = 12;
+const MAX_LABEL_LINES = 3;
 
 const round = (n: number): number => Math.round(n * 100) / 100;
 
@@ -86,7 +90,8 @@ export function renderChart(
   if (buckets.length === 0) return html`<p class="muted">No days to chart.</p>`;
   const from = (buckets[0] as Bucket).start;
   const to = (buckets[buckets.length - 1] as Bucket).end;
-  const top = MARGIN + LABEL_LINE * marks.length;
+  const labelled = marks.length <= MAX_LABEL_LINES ? marks.length : MAX_LABEL_LINES - 1;
+  const top = MARGIN + LABEL_LINE * Math.min(marks.length, MAX_LABEL_LINES);
   const plot = height - top;
   const max = Math.max(1, ...buckets.map((b) => b.edge + b.shortio));
   const step = width / buckets.length;
@@ -97,12 +102,22 @@ export function renderChart(
     const edge = (b.edge / max) * plot;
     return html`<g><title>${b.start} to ${b.end}: ${b.edge} edge, ${b.shortio} short.io</title><rect class="bar-shortio" x="${x}" y="${round(height - shortio)}" width="${w}" height="${round(shortio)}"></rect><rect class="bar-edge" x="${x}" y="${round(height - shortio - edge)}" width="${w}" height="${round(edge)}"></rect></g>`;
   });
+  const xOf = (mark: Mark): number => round((mark.index + 0.5) * step);
+  // a label right of the middle ends at its line, so it stays inside
+  const anchorOf = (x: number): string => (x < width / 2 ? 'start' : 'end');
+  const baselineOf = (line: number): number => MARGIN + LABEL_LINE * line - 2;
   const lines = marks.map((mark, k) => {
-    const x = round((mark.index + 0.5) * step);
-    const baseline = MARGIN + LABEL_LINE * (k + 1) - 2;
-    // a label right of the middle ends at its line, so it stays inside
-    const anchor = x < width / 2 ? 'start' : 'end';
-    return html`<line class="cutover" x1="${x}" y1="${baseline + 2}" x2="${x}" y2="${height}"></line><text class="cutover-label" x="${x}" y="${baseline}" text-anchor="${anchor}">short.io → Slingshot, ${mark.domain}, ${mark.date}</text>`;
+    const x = xOf(mark);
+    if (k >= labelled) {
+      return html`<line class="cutover" x1="${x}" y1="${top}" x2="${x}" y2="${height}"></line>`;
+    }
+    const baseline = baselineOf(k + 1);
+    return html`<line class="cutover" x1="${x}" y1="${baseline + 2}" x2="${x}" y2="${height}"></line><text class="cutover-label" x="${x}" y="${baseline}" text-anchor="${anchorOf(x)}">short.io → Slingshot, ${mark.domain}, ${mark.date}</text>`;
   });
-  return html`<svg class="chart" role="img" aria-label="Clicks per day from ${from} to ${to}" viewBox="0 0 ${width} ${height}" width="100%">${bars}${lines}</svg>`;
+  const first = marks[labelled];
+  const more =
+    first === undefined
+      ? null
+      : html`<text class="cutover-label" x="${xOf(first)}" y="${baselineOf(MAX_LABEL_LINES)}" text-anchor="${anchorOf(xOf(first))}">+${marks.length - labelled} more cutovers</text>`;
+  return html`<svg class="chart" role="img" aria-label="Clicks per day from ${from} to ${to}" viewBox="0 0 ${width} ${height}" width="100%">${bars}${lines}${more}</svg>`;
 }
