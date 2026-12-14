@@ -170,6 +170,19 @@ describe('CloudflareClient record restore', () => {
     expect(plain.calls).toHaveLength(3);
   });
 
+  it('sends SVCB data in the JSON body', async () => {
+    const { cf, calls } = client({ [route]: ok({ id: 'r' }) });
+    const svcb = {
+      type: 'SVCB',
+      name: '_mcp._agents.h.test',
+      ttl: 3600,
+      proxied: false,
+      data: { priority: 1, target: 'links.example.com.', value: 'alpn="h2,h3" port=443' },
+    };
+    await cf.createDnsRecord('z1', svcb);
+    expect(JSON.parse(calls[0]?.body ?? 'null')).toEqual(svcb);
+  });
+
   it('sends comment, tags and settings when given', async () => {
     const { cf, calls } = client({ [route]: ok({ id: 'r' }) });
     await cf.createDnsRecord('z1', {
@@ -188,6 +201,23 @@ describe('CloudflareClient record restore', () => {
 });
 
 describe('CloudflareClient reads', () => {
+  const dnssec = `GET ${CLOUDFLARE_API}/zones/z1/dnssec`;
+
+  it('reads the DNSSEC status of a zone', async () => {
+    const { cf } = client({ [dnssec]: ok({ status: 'active', flags: 257 }) });
+    expect(await cf.getDnssecStatus('z1')).toBe('active');
+  });
+
+  it.each([
+    ['without a status', ok({ flags: 257 })],
+    ['as a list', ok([])],
+  ])('refuses a DNSSEC answer %s', async (_n, reply) => {
+    const { cf } = client({ [dnssec]: reply });
+    await expect(cf.getDnssecStatus('z1')).rejects.toThrow(
+      'Cloudflare sent an answer in an unexpected shape.',
+    );
+  });
+
   it('lists Worker domains for a hostname', async () => {
     const { cf } = client({
       [`GET ${CLOUDFLARE_API}/accounts/acc123/workers/domains?hostname=aconn.me`]:

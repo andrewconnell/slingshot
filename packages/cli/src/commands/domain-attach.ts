@@ -15,6 +15,13 @@ import {
   type DnsRecord,
   type NewDnsRecord,
 } from '../cloudflare/client.ts';
+import {
+  describeRecord,
+  errorSentence,
+  RATE_LIMITED,
+  RUN_AGAIN_LATER,
+} from '../cloudflare/messages.ts';
+import { AGENT_RECORDS_FOLLOW_UP } from '../discovery/attach.ts';
 import { RateLimitedError } from '../http.ts';
 import { isObj } from '../json.ts';
 import { slingshotFromEnv } from '../slingshot/client.ts';
@@ -26,28 +33,22 @@ export interface AttachContext {
   archive: Archive;
   deps: Deps;
   dryRun: boolean;
+  verificationHost: boolean;
+  /** The Slingshot API origin, or null when no API is configured. */
+  adminOrigin: string | null;
 }
 
 export interface AttachFollowUp {
   name: string;
-  run(ctx: AttachContext): Promise<void>;
+  /** Returns an exit code; a non-zero one ends the run. */
+  run(ctx: AttachContext): Promise<number>;
 }
 
-// Steps that run after the hostname is attached. Issue #8 adds the DNS-AID record writer here.
-export const ATTACH_FOLLOW_UPS: readonly AttachFollowUp[] = [];
+// Steps that run after the hostname is attached, in order.
+export const ATTACH_FOLLOW_UPS: readonly AttachFollowUp[] = [AGENT_RECORDS_FOLLOW_UP];
 
 const USAGE = 'Usage: slingshot domain attach <hostname> [options]';
 const BLOCKING_TYPES = new Set(['A', 'AAAA', 'CNAME']);
-
-const LIMITED = 'Cloudflare rate limited the request.';
-const AGAIN = 'Run the same command again later.';
-
-/** The error's message as one sentence: a rate limit has a fixed text. */
-function sentence(error: unknown): string {
-  if (error instanceof RateLimitedError) return LIMITED;
-  const message = (error as Error).message.replace(/\.+$/, '');
-  return `${message}.`;
-}
 
 /**
  * Puts back every saved record the zone no longer has, judged from a
@@ -100,8 +101,6 @@ async function restoreRecords(
   }
   return { restored, missing: missing.length, failure };
 }
-
-const describe = (r: DnsRecord) => `${r.type} ${r.name} → ${r.content}`;
 
 /** The `domain` command: only `attach` exists. */
 export function domain(args: string[], deps: Deps): Promise<number> {
@@ -170,9 +169,21 @@ export async function domainAttach(
     deps.err(`No Cloudflare zone for ${host} in this account.`);
     return EXIT.problems;
   }
-  const ctx: AttachContext = { hostname: host, zone, cloudflare, archive, deps, dryRun };
-  const runFollowUps = async () => {
-    for (const followUp of followUps) await followUp.run(ctx);
+  const ctx: AttachContext = {
+    hostname: host,
+    zone,
+    cloudflare,
+    archive,
+    deps,
+    dryRun,
+    verificationHost,
+    adminOrigin: slingshot?.apiUrl ?? null,
+  };
+  const runFollowUps = async (): Promise<number> => {
+    for (const followUp of followUps) {
+      const code = await followUp.run(ctx);
+      if (code !== EXIT.ok) return code;
+    }
     return EXIT.ok;
   };
 
@@ -196,7 +207,7 @@ export async function domainAttach(
     deps.err(
       `${records.length} DNS ${plural(records.length, 'record blocks', 'records block')} the attach for ${host}:`,
     );
-    for (const record of records) deps.err(`  ${describe(record)}`);
+    for (const record of records) deps.err(`  ${describeRecord(record)}`);
     deps.err(
       `This is the cutover step for ${host}. Run verify --via first, then rerun with --replace-records.`,
     );
@@ -204,7 +215,7 @@ export async function domainAttach(
   }
 
   if (dryRun) {
-    for (const record of records) deps.out(`Would delete ${describe(record)}`);
+    for (const record of records) deps.out(`Would delete ${describeRecord(record)}`);
     deps.out(
       `Would attach ${host} to ${REDIRECT_WORKER} (zone ${zone.name}).`,
     );
@@ -241,10 +252,10 @@ export async function domainAttach(
     });
   } catch (error) {
     const limited = error instanceof RateLimitedError;
-    const reason = `${stage} failed: ${sentence(error)}`;
+    const reason = `${stage} failed: ${errorSentence(error)}`;
     if (file === null) {
       if (limited) {
-        deps.err(`${LIMITED} Nothing changed. ${AGAIN}`);
+        deps.err(`${RATE_LIMITED} Nothing changed. ${RUN_AGAIN_LATER}`);
         return EXIT.rateLimited;
       }
       deps.err(reason);
@@ -258,7 +269,7 @@ export async function domainAttach(
     } catch (failure) {
       // a rate-limit line would tell the operator to run it again
       if (!limited) deps.err(reason);
-      deps.err(manual(sentence(failure)));
+      deps.err(manual(errorSentence(failure)));
       return EXIT.problems;
     }
     const { restored, missing } = result;
@@ -266,14 +277,14 @@ export async function domainAttach(
       if (!limited) deps.err(reason);
       deps.err(
         manual(
-          `${sentence(result.failure)} Restored ${restored} of ${missing} DNS ${plural(missing, 'record', 'records')}.`,
+          `${errorSentence(result.failure)} Restored ${restored} of ${missing} DNS ${plural(missing, 'record', 'records')}.`,
         ),
       );
       return EXIT.problems;
     }
     if (limited) {
       deps.err(
-        `${LIMITED} Nothing changed and the DNS records are restored. ${AGAIN}`,
+        `${RATE_LIMITED} Nothing changed and the DNS records are restored. ${RUN_AGAIN_LATER}`,
       );
       return EXIT.rateLimited;
     }
