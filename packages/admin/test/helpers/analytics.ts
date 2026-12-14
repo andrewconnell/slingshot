@@ -1,4 +1,11 @@
+import { BREAKDOWN_DIMENSIONS } from '../../src/history/service';
 import { analyticsSqlUrl } from '../../src/rollup/analytics';
+import {
+  breakdownSql,
+  clicksSql,
+  notFoundSql,
+  type BreakdownDimension,
+} from '../../src/rollup/queries';
 import { mockFetch } from './fetch-mock';
 
 export const TEST_ACCOUNT_ID = '0123456789abcdef0123456789abcdef';
@@ -24,4 +31,31 @@ export function mockAnalytics(
     },
   });
   return { queries, calls };
+}
+
+// An `answer` for mockAnalytics with the rows of one day: each roll-up
+// query of `day` gets its rows, matched on the exact SQL text, and any
+// other query gets []. Answers for several days combine with flatMap.
+export function answerDay(
+  day: string,
+  rows: {
+    clicks?: unknown[];
+    breakdowns?: Partial<Record<BreakdownDimension, unknown[]>>;
+    notFound?: unknown[];
+  },
+): (sql: string) => unknown[] {
+  return (sql) => {
+    if (sql === clicksSql(day)) {
+      return rows.clicks ?? [];
+    }
+    for (const dimension of BREAKDOWN_DIMENSIONS) {
+      if (sql === breakdownSql(day, dimension)) {
+        return rows.breakdowns?.[dimension] ?? [];
+      }
+    }
+    if (sql === notFoundSql(day)) {
+      return rows.notFound ?? [];
+    }
+    return [];
+  };
 }

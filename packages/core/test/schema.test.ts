@@ -140,6 +140,21 @@ describe('D1 schema', () => {
     expect(results[0]!.sql).toContain('ON bulk_plan (account_id, expires_at)');
   });
 
+  it.each([
+    ['click_breakdown_period_source_idx', 'ON click_breakdown (period, source)'],
+    ['not_found_daily_date_idx', 'ON not_found_daily (date)'],
+    ['link_health_checked_at_idx', 'ON link (health_checked_at, id)'],
+    ['bulk_plan_expires_idx', 'ON bulk_plan (expires_at)'],
+  ])('indexes the nightly jobs: %s', async (name, on) => {
+    const { results } = await env.DB.prepare(
+      "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?",
+    )
+      .bind(name)
+      .all<{ sql: string }>();
+    expect(results).toHaveLength(1);
+    expect(results[0]!.sql).toContain(on);
+  });
+
   describe('link', () => {
     it('treats slugs that differ only by case as different', async () => {
       const domainId = await seedDomain();
@@ -678,6 +693,7 @@ describe('D1 schema', () => {
         '0001_initial.sql',
         '0002_link_list_index.sql',
         '0003_bulk_plan.sql',
+        '0004_nightly_jobs.sql',
       ]);
       for (const migration of env.TEST_MIGRATIONS) {
         const before = await env.DB.prepare(
