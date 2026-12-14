@@ -91,6 +91,10 @@ const CREATED = [
   'Created TXT _catalog._agents.aconn.me → url=https://aconn.me/.well-known/ai-catalog.json',
 ];
 const CHECK = 'Check them with: slingshot verify --domain aconn.me --discovery';
+const WAITING = 'Waiting up to 2 minutes for the agent discovery documents of aconn.me to answer 200.';
+const NOT_PUBLISHED = 'Agent discovery records for aconn.me were not published, because these documents do not answer 200:';
+const AGAIN = 'Run slingshot domain attach aconn.me again once they do.';
+const FIX = 'Fix or delete them in the Cloudflare dashboard, then run slingshot domain attach aconn.me again.';
 
 function routes(over: Record<string, Reply | Reply[]> = {}) {
   return {
@@ -160,9 +164,10 @@ describe('domain attach writes the agent discovery records', () => {
       calls.filter((c) => `${c.method} ${c.url}` === SHORT_CATALOG),
     ).toHaveLength(12);
     expect(deps.stderr).toEqual([
-      'Agent discovery records for aconn.me were not published, because these documents do not answer 200:',
+      WAITING,
+      NOT_PUBLISHED,
       '  https://aconn.me/.well-known/ai-catalog.json: answered 404',
-      'Run slingshot domain attach aconn.me again once they do.',
+      AGAIN,
     ]);
   });
 
@@ -171,6 +176,92 @@ describe('domain attach writes the agent discovery records', () => {
     expect(await domainAttach(['aconn.me'], deps)).toBe(0);
     expect(deps.sleeps).toEqual([10000]);
     expect(posts(calls)).toHaveLength(3);
+    // one line when the wait starts, none per attempt
+    expect(deps.stderr).toEqual([WAITING]);
+  });
+
+  it('writes nothing while the shortlink catalog lists another admin host', async () => {
+    const { deps, calls } = setup({ [SHORT_CATALOG]: doc(aiCatalog('other.example')) });
+    expect(await domainAttach(['aconn.me'], deps)).toBe(1);
+    expect(posts(calls)).toEqual([]);
+    expect(deps.sleeps).toHaveLength(DOCUMENT_ATTEMPTS - 1);
+    expect(deps.stderr).toEqual([
+      WAITING,
+      NOT_PUBLISHED,
+      '  https://aconn.me/.well-known/ai-catalog.json: entry https://other.example/.well-known/mcp/server-card.json is not on links.example.com',
+      AGAIN,
+    ]);
+    // the other admin host is never requested
+    expect(calls.some((c) => c.url.startsWith('https://other.example/'))).toBe(false);
+  });
+
+  it('writes nothing while an admin host document fails', async () => {
+    const { deps, calls } = setup({ [DOCUMENTS[2] as string]: doc({}, 404) });
+    expect(await domainAttach(['aconn.me'], deps)).toBe(1);
+    expect(posts(calls)).toEqual([]);
+    expect(deps.stderr).toEqual([
+      WAITING,
+      NOT_PUBLISHED,
+      '  https://links.example.com/.well-known/mcp/server-card.json: answered 404',
+      AGAIN,
+    ]);
+  });
+
+  it('refuses a foreign record added during the document wait', async () => {
+    const foreign = { ...handSvcb('_mcp'), id: 'f', content: '1 www.example.com. alpn="h2" port=443' };
+    const { deps, calls } = setup({ [MCP]: [ok([]), ok([foreign])] });
+    expect(await domainAttach(['aconn.me'], deps)).toBe(1);
+    expect(posts(calls)).toEqual([]);
+    expect(calls.filter((c) => `${c.method} ${c.url}` === MCP)).toHaveLength(2);
+    expect(deps.stderr).toEqual([
+      '1 DNS record conflicts with the agent discovery records for aconn.me:',
+      '  SVCB _mcp._agents.aconn.me → 1 www.example.com. alpn="h2" port=443',
+      FIX,
+    ]);
+  });
+
+  it('creates only what is still missing after the document wait', async () => {
+    const { deps, calls } = setup({
+      [INDEX]: [ok([]), ok([handSvcb('_index')])],
+      [MCP]: [ok([]), ok([handSvcb('_mcp')])],
+    });
+    expect(await domainAttach(['aconn.me'], deps)).toBe(0);
+    expect(posts(calls)).toEqual([txtBody]);
+  });
+
+  it('creates nothing when every record appeared during the document wait', async () => {
+    const { deps, calls } = setup({
+      [INDEX]: [ok([]), ok([handSvcb('_index')])],
+      [MCP]: [ok([]), ok([handSvcb('_mcp')])],
+      [CATALOG]: [ok([]), ok([handTxt])],
+    });
+    expect(await domainAttach(['aconn.me'], deps)).toBe(0);
+    expect(posts(calls)).toEqual([]);
+    expect(deps.stdout.at(-1)).toBe('Agent discovery records for aconn.me are already published.');
+  });
+
+  it('prints Cloudflare and document text without control characters', async () => {
+    const sneaky = { ...handSvcb('_index'), content: '1 www.example.com.\u001b[2J\u009b31m alpn="h2"\u0085' };
+    const { deps } = setup({
+      [dnssecRoute]: ok({ status: 'pend\u0007ing\u009d' }),
+      [INDEX]: ok([sneaky]),
+    });
+    expect(await domainAttach(['aconn.me'], deps)).toBe(1);
+    expect(deps.stderr).toEqual([
+      'DNSSEC is pending on zone aconn.me. Agents treat DNS-AID records as unvalidated without it: enable DNSSEC in the Cloudflare dashboard (DNS > Settings), then run slingshot verify --domain aconn.me --discovery.',
+      '1 DNS record conflicts with the agent discovery records for aconn.me:',
+      '  SVCB _index._agents.aconn.me → 1 www.example.com.[2J31m alpn="h2"',
+      FIX,
+    ]);
+  });
+
+  it('prints a failing catalog entry URL without control characters', async () => {
+    const bad = { ...CAT, entries: [{ url: 'https://other.example/\u001b]8;;x\u0007\u009b' }] };
+    const { deps } = setup({ [SHORT_CATALOG]: doc(bad) });
+    expect(await domainAttach(['aconn.me'], deps)).toBe(1);
+    expect(deps.stderr).toContain(
+      '  https://aconn.me/.well-known/ai-catalog.json: entry https://other.example/]8;;x is not on links.example.com',
+    );
   });
 
   it('leaves records that are already published alone', async () => {
@@ -304,6 +395,14 @@ describe('domain attach writes the agent discovery records', () => {
     expect(deps.stdout).not.toContain(CHECK);
     expect(deps.stderr).toEqual([
       'Created 1 of 3 agent discovery records. Cloudflare: DNS Validation Error. Run slingshot domain attach aconn.me again to finish.',
+    ]);
+  });
+
+  it('prints a Cloudflare error without control characters', async () => {
+    const { deps } = setup({ [postRoute]: failure(400, 9000, 'bad\u001b[31m\u0090 value') });
+    expect(await domainAttach(['aconn.me'], deps)).toBe(1);
+    expect(deps.stderr).toEqual([
+      'Created 0 of 3 agent discovery records. Cloudflare: bad[31m value. Run slingshot domain attach aconn.me again to finish.',
     ]);
   });
 

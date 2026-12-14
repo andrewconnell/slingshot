@@ -19,7 +19,7 @@ import type { AttachContext, AttachFollowUp } from '../commands/domain-attach.ts
 import { EXIT, plural } from '../config.ts';
 import type { Deps } from '../deps.ts';
 import { RateLimitedError } from '../http.ts';
-import { sameAgentRecord } from './dns.ts';
+import { printable, sameAgentRecord } from './dns.ts';
 import { adminHostnameOf, checkDocuments, type DocumentCheck } from './documents.ts';
 
 export const AGENT_RECORD_TTL = 3600;
@@ -60,18 +60,21 @@ async function warnDnssec(ctx: AttachContext): Promise<void> {
     const status = await cloudflare.getDnssecStatus(zone.id);
     if (status !== 'active') {
       deps.err(
-        `DNSSEC is ${status} on zone ${zone.name}. Agents treat DNS-AID records as unvalidated without it: enable DNSSEC in the Cloudflare dashboard (DNS > Settings), then run slingshot verify --domain ${hostname} --discovery.`,
+        `DNSSEC is ${printable(status)} on zone ${zone.name}. Agents treat DNS-AID records as unvalidated without it: enable DNSSEC in the Cloudflare dashboard (DNS > Settings), then run slingshot verify --domain ${hostname} --discovery.`,
       );
     }
   } catch (error) {
     if (!(error instanceof CloudflareError)) throw error;
     deps.err(
-      `Could not read the DNSSEC status of zone ${zone.name}: ${errorSentence(error)}`,
+      `Could not read the DNSSEC status of zone ${zone.name}: ${printable(errorSentence(error))}`,
     );
   }
 }
 
-/** The documents still failing after up to `DOCUMENT_ATTEMPTS` checks. */
+/**
+ * The documents still failing after up to `DOCUMENT_ATTEMPTS` checks.
+ * Says once on stderr that it waits, when the first check fails.
+ */
 async function documentFailures(
   deps: Deps,
   hostname: string,
@@ -79,6 +82,11 @@ async function documentFailures(
 ): Promise<DocumentCheck[]> {
   let failed: DocumentCheck[] = [];
   for (let attempt = 1; attempt <= DOCUMENT_ATTEMPTS; attempt += 1) {
+    if (attempt === 2) {
+      deps.err(
+        `Waiting up to 2 minutes for the agent discovery documents of ${hostname} to answer 200.`,
+      );
+    }
     if (attempt > 1) await deps.sleep(DOCUMENT_RETRY_MS);
     const checks = await checkDocuments(deps, hostname, adminHostname);
     failed = checks.filter((check) => !check.ok);
@@ -87,12 +95,40 @@ async function documentFailures(
   return failed;
 }
 
+/** What the zone holds at the three names: missing records and conflicts. */
+async function listAgentRecords(
+  ctx: AttachContext,
+  records: AgentRecord[],
+): Promise<{ missing: AgentRecord[]; conflicts: DnsRecord[] }> {
+  const missing: AgentRecord[] = [];
+  const conflicts: DnsRecord[] = [];
+  for (const record of records) {
+    const existing = await ctx.cloudflare.listDnsRecords(ctx.zone.id, record.name);
+    if (existing.length === 0) missing.push(record);
+    conflicts.push(
+      ...existing.filter((r) => !sameAgentRecord(r.type, r.content, record)),
+    );
+  }
+  return { missing, conflicts };
+}
+
+function refuseConflicts(deps: Deps, host: string, conflicts: DnsRecord[]): number {
+  deps.err(
+    `${conflicts.length} DNS ${plural(conflicts.length, 'record conflicts', 'records conflict')} with the agent discovery records for ${host}:`,
+  );
+  for (const record of conflicts) deps.err(`  ${printable(describeRecord(record))}`);
+  deps.err(
+    `Fix or delete them in the Cloudflare dashboard, then run slingshot domain attach ${host} again.`,
+  );
+  return EXIT.problems;
+}
+
 /**
  * Writes the DNS-AID `_agents` records for an attached hostname with
  * the operator's Cloudflare token. A foreign record at one of the
  * names writes nothing; records already equal are left alone; the
  * missing ones are created only after every document they name
- * answers 200.
+ * answers 200, and the names are listed again after that wait.
  */
 async function writeAgentRecords(ctx: AttachContext): Promise<number> {
   if (ctx.verificationHost) return EXIT.ok;
@@ -107,34 +143,20 @@ async function writeAgentRecords(ctx: AttachContext): Promise<number> {
 
   await warnDnssec(ctx);
 
-  const missing: AgentRecord[] = [];
-  const conflicts: DnsRecord[] = [];
-  for (const record of agentRecords(host, admin)) {
-    const existing = await cloudflare.listDnsRecords(zone.id, record.name);
-    if (existing.length === 0) missing.push(record);
-    conflicts.push(
-      ...existing.filter((r) => !sameAgentRecord(r.type, r.content, record)),
-    );
-  }
-  if (conflicts.length > 0) {
-    deps.err(
-      `${conflicts.length} DNS ${plural(conflicts.length, 'record conflicts', 'records conflict')} with the agent discovery records for ${host}:`,
-    );
-    for (const record of conflicts) deps.err(`  ${describeRecord(record)}`);
-    deps.err(
-      `Fix or delete them in the Cloudflare dashboard, then run slingshot domain attach ${host} again.`,
-    );
-    return EXIT.problems;
-  }
-  if (missing.length === 0) {
+  const records = agentRecords(host, admin);
+  const published = () =>
     deps.out(`Agent discovery records for ${host} are already published.`);
+  const before = await listAgentRecords(ctx, records);
+  if (before.conflicts.length > 0) return refuseConflicts(deps, host, before.conflicts);
+  if (before.missing.length === 0) {
+    published();
     return EXIT.ok;
   }
 
   const line = (record: AgentRecord) =>
     `${record.type} ${record.name} → ${agentRecordValue(record)}`;
   if (ctx.dryRun) {
-    for (const record of missing) deps.out(`Would create ${line(record)}`);
+    for (const record of before.missing) deps.out(`Would create ${line(record)}`);
     return EXIT.ok;
   }
 
@@ -144,9 +166,19 @@ async function writeAgentRecords(ctx: AttachContext): Promise<number> {
     deps.err(
       `Agent discovery records for ${host} were not published, because these documents do not answer 200:`,
     );
+    // checkDocuments returns url and detail printable already
     for (const check of failed) deps.err(`  ${check.url}: ${check.detail}`);
     deps.err(`Run slingshot domain attach ${host} again once they do.`);
     return EXIT.problems;
+  }
+
+  // list again: the wait can take minutes, and a record added
+  // meanwhile is refused or skipped like one found before it
+  const { missing, conflicts } = await listAgentRecords(ctx, records);
+  if (conflicts.length > 0) return refuseConflicts(deps, host, conflicts);
+  if (missing.length === 0) {
+    published();
+    return EXIT.ok;
   }
 
   let created = 0;
@@ -161,7 +193,7 @@ async function writeAgentRecords(ctx: AttachContext): Promise<number> {
         return EXIT.rateLimited;
       }
       deps.err(
-        `${done()} ${errorSentence(error)} Run slingshot domain attach ${host} again to finish.`,
+        `${done()} ${printable(errorSentence(error))} Run slingshot domain attach ${host} again to finish.`,
       );
       return EXIT.problems;
     }
