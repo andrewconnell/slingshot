@@ -93,8 +93,9 @@ export async function queryAnalytics(
   opts: { timeoutMs?: number } = {},
 ): Promise<Array<Record<string, unknown>>> {
   const accountId = env.CLOUDFLARE_ACCOUNT_ID;
-  const token = env.CLOUDFLARE_WORKER_ADMIN_ANALYTICS_TOKEN;
-  if (!ACCOUNT_ID.test(accountId) || token.trim() === '') {
+  // a pasted secret can carry a trailing newline
+  const token = env.CLOUDFLARE_WORKER_ADMIN_ANALYTICS_TOKEN.trim();
+  if (!ACCOUNT_ID.test(accountId) || token === '') {
     throw new AnalyticsError('not_configured');
   }
   const outcome = await withTimeout(

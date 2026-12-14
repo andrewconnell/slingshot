@@ -44,6 +44,17 @@ describe('queryAnalytics', () => {
     expect(queries).toEqual(['SELECT 1']);
   });
 
+  // A header value loses its trailing whitespace on its own, so the
+  // leading space is what shows the token itself is trimmed.
+  it('sends the token without surrounding whitespace', async () => {
+    const { calls } = mockAnalytics(() => []);
+    await queryAnalytics(
+      { ...ENV, CLOUDFLARE_WORKER_ADMIN_ANALYTICS_TOKEN: ' test-analytics-token\n' },
+      'SELECT 1',
+    );
+    expect(calls[0]!.headers.get('authorization')).toBe('Bearer test-analytics-token');
+  });
+
   it.each([
     ['empty', ''],
     ['uppercase', 'ABC'],
