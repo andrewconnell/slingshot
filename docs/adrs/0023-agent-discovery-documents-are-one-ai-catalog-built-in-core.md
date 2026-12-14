@@ -11,7 +11,7 @@ approval_date:
 
 ### Problem
 
-An agent that knows only the admin host, or only a shortlink domain, should find Slingshot's REST API and MCP server on its own. The design asks both Workers to serve `/.well-known/ai-catalog.json`, an ARD capability manifest, beside the RFC 9727 `api-catalog` they already serve (issue [#8](https://github.com/andrewconnell/slingshot/issues/8)). The formats are young: AI Catalog and ARD are drafts that renamed paths, media types and fields within months of each other, and the checkers in use (Chrome Lighthouse's ARD audit, andrewconnell.com's validator) each read a different subset.
+An agent that knows only the admin host, or only a shortlink domain, should find Slingshot's REST API and MCP server on its own. The design asks both Workers to serve `/.well-known/ai-catalog.json`, an ARD capability manifest, beside the RFC 9727 `api-catalog` they already serve (issue [#8](https://github.com/andrewconnell/slingshot/issues/8)). The formats are young: AI Catalog and ARD are drafts that renamed paths, media types and fields within months of each other, and the checkers in use (Chrome Lighthouse's ARD audit, `andrewconnell.com`'s validator) each read a different subset.
 
 ### Current State
 
@@ -66,7 +66,7 @@ The rules:
 
 - **Format: AI Catalog v0.9, ARD-compatible.** `specVersion: "0.9"`, `host: { displayName: "Slingshot", identifier: <admin hostname>, documentationUrl }`, and two entries, each with `identifier`, `displayName`, `description`, `type`, `url` and three `representativeQueries`. `representativeQueries` is ARD's field and an optional extra in AI Catalog.
 - **Two entries, both real.** The MCP server card (`application/mcp-server-card+json`, `https://<admin>/.well-known/mcp/server-card.json`) and the OpenAPI description (`application/vnd.oai.openapi+json`, `https://<admin>/openapi.json`, the same type as `api-catalog`). Nothing is listed that does not exist.
-- **Identifiers.** `urn:air:<admin hostname>:slingshot:mcp` and `urn:air:<admin hostname>:slingshot:api`. They satisfy all three URN forms in circulation: AI Catalog's `urn:air:{publisher}:{name}[:{kind}]`, ARD v0.91's, and the older `urn:air:<fqdn>:<namespace>:<name>` that andrewconnell.com's validator enforces.
+- **Identifiers.** `urn:air:<admin hostname>:slingshot:mcp` and `urn:air:<admin hostname>:slingshot:api`. They satisfy all three URN forms in circulation: AI Catalog's `urn:air:{publisher}:{name}[:{kind}]`, ARD v0.91's, and the older `urn:air:<fqdn>:<namespace>:<name>` that `andrewconnell.com`'s validator enforces.
 - **Same document on every host.** The admin host serves `aiCatalog(<its hostname>)`; every hostname the redirect Worker answers serves `aiCatalog(CLOUDFLARE_WORKER_ADMIN_HOSTNAME)`. Identifiers and `host` never change with the hostname that answers.
 - **Two paths, one body.** `/.well-known/ai-catalog.json` (the design's path, the one the `_catalog` DNS record names, `AI_CATALOG_PATHS[0]`) and `/.well-known/ard.json` (ARD's primary path, which ARD consumers MUST fetch and Lighthouse checks first).
 - **Path matching.** The admin Worker routes the two paths with its strict Hono router, so a trailing slash is `404` there, as for `api-catalog`. The redirect Worker matches after core's `parsePath`, like `api-catalog`: a trailing slash is accepted and the name is percent-decoded, so `/.well-known/ai-catalog%2Ejson` also serves the catalog. `/.well-known/ai-catalog.json/x` is `404` on both.
@@ -79,7 +79,7 @@ The rules:
 Positive Impacts:
 
 - An agent that knows any Slingshot hostname finds the MCP server and the REST API from one well-known GET.
-- The admin Worker, the redirect Worker and the CLI's document check share one builder, so they cannot drift.
+- The admin Worker and the redirect Worker share one catalog builder, so their catalogs cannot drift. The CLI does not use the builder: its document check shares only the path constants and `agentRecords` with the Workers, and checks that every catalog entry is on the admin host.
 - Lighthouse finds `ard.json` without its fallback warning, and `ai-catalog.json` keeps the design's path and the DNS record's target.
 
 Trade-Offs:
