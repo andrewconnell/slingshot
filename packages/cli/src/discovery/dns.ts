@@ -199,7 +199,8 @@ export function checkAgentRecord(
   const first = own[0];
   if (first === undefined) return fail('not found');
   if (!own.some((a) => sameAgentRecord(record.type, a.data, record))) {
-    return fail(`found ${first.data}, expected ${agentRecordValue(record)}`);
+    const seen = first.data.replace(/[\u0000-\u001f\u007f]/g, '');
+    return fail(`found ${seen}, expected ${agentRecordValue(record)}`);
   }
   if (!result.authenticated) return fail('DNSSEC not validated');
   return { ok: true, detail: `${agentRecordValue(record)} (DNSSEC validated)` };

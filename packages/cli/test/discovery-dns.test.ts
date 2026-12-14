@@ -176,7 +176,7 @@ describe('checkAgentRecord', () => {
     ).toBe('not found');
   });
 
-  it('names the first answer of the record own type', () => {
+  it("names the first answer of the record's own type", () => {
     const answers = [
       { type: 5, data: 'x.' },
       { type: 64, data: '1 www.example.com. alpn=h2 port=443' },
@@ -203,5 +203,93 @@ describe('checkAgentRecord', () => {
       ok: true,
       detail: '1 links.example.com. alpn="h2,h3" port=443 (DNSSEC validated)',
     });
+  });
+});
+
+describe('fix round 1', () => {
+  const url = `${DOH_URL}?name=_index._agents.aconn.me&type=SVCB&do=1`;
+  const resolveWith = (reply: Response) =>
+    resolveDoh(
+      testDeps({ fetch: fakeFetch({ [`GET ${url}`]: reply }).fetch }),
+      '_index._agents.aconn.me',
+      'SVCB',
+    );
+  const ok = (answers: Array<{ type: number; data: string }>): DohResult => ({
+    status: 0,
+    authenticated: true,
+    answers,
+  });
+
+  it('is not authenticated without AD: true', async () => {
+    expect(await resolveWith(jsonReply(200, { Status: 0, Answer: [] }))).toEqual({
+      status: 0,
+      authenticated: false,
+      answers: [],
+    });
+    expect(await resolveWith(jsonReply(200, { Status: 0, AD: false }))).toEqual({
+      status: 0,
+      authenticated: false,
+      answers: [],
+    });
+  });
+
+  it('treats a 4xx answer with a Status body as a failed lookup', async () => {
+    expect(await resolveWith(jsonReply(400, { Status: 0 }))).toEqual({
+      error: 'lookup failed',
+    });
+  });
+
+  it('judges the RFC 3597 form', () => {
+    expect(sameAgentRecord('SVCB', HEX, rec[0]!)).toBe(true);
+    expect(checkAgentRecord(ok([{ type: 64, data: HEX }]), rec[0]!)).toEqual({
+      ok: true,
+      detail: '1 links.example.com. alpn="h2,h3" port=443 (DNSSEC validated)',
+    });
+  });
+
+  it('sorts keys when normalizing', () => {
+    const a = parseSvcb('1 links.example.com. port=443 alpn=h2,h3')!;
+    expect(normalizeSvcb(a)).toBe(NORMAL);
+  });
+
+  it('reads the high byte of wire numbers', () => {
+    expect(parseSvcb('\\# 8 01 00 00 fd e8 00 01 ab')).toEqual({
+      priority: 256,
+      target: '.',
+      params: { key65000: 'ab' },
+    });
+  });
+
+  it('lowercases a wire target', () => {
+    expect(parseSvcb('\\# 7 00 01 01 41 01 42 00')?.target).toBe('a.b');
+  });
+
+  it('bounds the priority', () => {
+    expect(parseSvcb('65535 a.example.')?.priority).toBe(65535);
+    expect(parseSvcb('65536 a.example.')).toBeNull();
+  });
+
+  it('matches a later answer of the record type', () => {
+    const wrong = { type: 64, data: '1 www.example.com. alpn=h2 port=443' };
+    const right = { type: 64, data: '1 links.example.com. alpn="h2,h3" port=443' };
+    expect(checkAgentRecord(ok([wrong, right]), rec[0]!).ok).toBe(true);
+  });
+
+  it('checks TXT records through checkAgentRecord', () => {
+    const txt = '"url=https://aconn.me/.well-known/ai-catalog.json"';
+    expect(checkAgentRecord(ok([{ type: 16, data: txt }]), rec[2]!)).toEqual({
+      ok: true,
+      detail: 'url=https://aconn.me/.well-known/ai-catalog.json (DNSSEC validated)',
+    });
+    expect(checkAgentRecord(ok([{ type: 16, data: '"url=other"' }]), rec[2]!).detail).toBe(
+      'found "url=other", expected url=https://aconn.me/.well-known/ai-catalog.json',
+    );
+  });
+
+  it('strips control characters from the found text', () => {
+    const data = '1 www.example.com.\u001b[31m\r\n alpn=h2\u007f';
+    expect(checkAgentRecord(ok([{ type: 64, data }]), rec[0]!).detail).toBe(
+      'found 1 www.example.com.[31m alpn=h2, expected 1 links.example.com. alpn="h2,h3" port=443',
+    );
   });
 });
