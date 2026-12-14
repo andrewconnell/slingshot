@@ -176,7 +176,7 @@ describe('domain attach', () => {
       'PUT',
     ]);
     expect(output(deps)).toContain(
-      `Attached aconn.me to slingshot-redirect (zone aconn.me). Rollback: delete the Custom Domain and restore the records in ${recordsFile(deps)}.`,
+      `Attached aconn.me to slingshot-redirect (zone aconn.me). Rollback: delete the three _agents records and the Custom Domain, then restore the records in ${recordsFile(deps)}.`,
     );
     expect(statSync(recordsFile(deps)).mode & 0o777).toBe(0o600);
   });
@@ -309,6 +309,19 @@ describe('domain attach', () => {
     expect(await domainAttach(['aconn.me', '--verification-host'], deps, [])).toBe(0);
     expect(calls[0]?.url).toBe(`${API}/api/domains/aconn.me`);
     expect(count(calls, 'PUT')).toBe(1);
+  });
+
+  it('names no _agents records in the rollback hint for the verify hostname', async () => {
+    const { deps } = setup({
+      [domainRoute]: jsonReply(404, { error: { code: 'not_found', message: 'No such domain.' } }),
+      [recordsRoute]: ok([cname]),
+    });
+    expect(
+      await domainAttach(['aconn.me', '--verification-host', '--replace-records'], deps),
+    ).toBe(0);
+    expect(deps.stdout.at(-1)).toBe(
+      `Attached aconn.me to slingshot-redirect (zone aconn.me). Rollback: delete the Custom Domain, then restore the records in ${recordsFile(deps)}.`,
+    );
   });
 
   it('exits 1 when no zone holds the hostname', async () => {

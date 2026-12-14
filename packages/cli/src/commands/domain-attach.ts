@@ -294,11 +294,15 @@ export async function domainAttach(
     return EXIT.problems;
   }
 
+  // the verify hostname gets no agent discovery records
+  const remove = verificationHost
+    ? 'the Custom Domain'
+    : 'the three _agents records and the Custom Domain';
   deps.out(
     `Attached ${host} to ${REDIRECT_WORKER} (zone ${zone.name}).` +
       (file === null
         ? ''
-        : ` Rollback: delete the Custom Domain and restore the records in ${file}.`),
+        : ` Rollback: delete ${remove}, then restore the records in ${file}.`),
   );
   return runFollowUps();
 }
