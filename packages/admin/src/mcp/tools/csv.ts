@@ -31,7 +31,7 @@ export const registerCsvTools: ToolRegistrar = (server, ctx) => {
     'csv_dry_run',
     {
       description:
-        'Validates an edited CSV from csv_export (at most 1000 rows) and plans its changes: changed fields per link, new links (rows without an id), and refused rows with their reasons. Nothing is written: confirm with bulk_confirm, the planId and the digest within 15 minutes. A link changed after the export or after this dry run is refused.',
+        'Validates an edited CSV from csv_export (at most 1000 rows) and plans its changes: changed fields per link, new links (rows without an id), and refused rows with their reasons. Nothing is written: confirm with bulk_confirm, the planId and the digest within 15 minutes. A link changed after the export or after this dry run is refused. Rows that create a link with an empty slug are not protected from a second create: after a confirm that failed or was cut off, remove them from the CSV before you confirm a new plan.',
       inputSchema: CsvDryRunBody,
       annotations: { readOnlyHint: true },
       _meta: appToolMeta('bulk-diff'),

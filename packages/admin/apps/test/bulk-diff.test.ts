@@ -659,14 +659,14 @@ describe('bulk diff view', () => {
     expect(text()).not.toContain('Nothing has been written.');
   });
 
-  it('says a confirm that timed out may still be running, with no Confirm', async () => {
+  it('says a confirm that timed out may have applied changes, with no Confirm', async () => {
     const { bridge, view } = await shown();
     bridge.callTool.mockResolvedValue(failed('timeout', 'The host did not answer.'));
     confirmButton()?.click();
     await flush();
     expect(view.state().status).toBe('error');
     expect(app().querySelector('.error')?.textContent).toBe(
-      'The confirm did not answer in time and may still be running. Run the dry run again to see what changed.',
+      'The confirm did not answer in time, and some changes may have been applied. Run the dry run again to check. CSV rows that create a link with an empty slug are not protected from a second create: remove them from the CSV before you confirm a new plan.',
     );
     expect(confirmButton()).toBeNull();
   });
@@ -681,7 +681,7 @@ describe('bulk diff view', () => {
     await flush();
     expect(view.state().status).toBe('error');
     expect(app().querySelector('.error')?.textContent).toBe(
-      'The confirm failed, and some changes may have been applied. Run the dry run again to check.',
+      'The confirm failed, and some changes may have been applied. Run the dry run again to check. CSV rows that create a link with an empty slug are not protected from a second create: remove them from the CSV before you confirm a new plan.',
     );
     expect(confirmButton()).toBeNull();
     expect(text()).not.toContain('Nothing has been written.');

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parseCsv, serializeCsv } from '../src/csv/codec';
 import { CSV_COLUMNS } from '../src/csv/columns';
 import { callApi, createDomainViaApi, createLinkViaApi, newAccount } from './helpers/api';
-import { callTool } from './helpers/mcp';
+import { callTool, listTools } from './helpers/mcp';
 
 // An account with four links on one domain.
 async function setup() {
@@ -118,5 +118,19 @@ describe('csv_dry_run', () => {
     const header = await callTool(token, 'csv_dry_run', { csv: 'title\nx\n' });
     expect(header.isError).toBe(true);
     expect(header.text[0]).toBe('invalid_csv: The CSV needs an id column.');
+  });
+});
+
+describe('csv tool descriptions', () => {
+  it('warn that an empty-slug create row is not protected from a second create', async () => {
+    const { token } = await newAccount();
+    const tools = await listTools(token);
+    const description = (name: string) => tools.find((t) => t.name === name)?.description;
+    expect(description('csv_dry_run')).toContain(
+      'Rows that create a link with an empty slug are not protected from a second create: after a confirm that failed or was cut off, remove them from the CSV before you confirm a new plan.',
+    );
+    expect(description('bulk_confirm')).toContain(
+      'After a confirm that failed or was cut off, some changes may have been applied: run the dry run again, and remove CSV rows that create a link with an empty slug before you confirm a new plan, because nothing stops a second create.',
+    );
   });
 });
