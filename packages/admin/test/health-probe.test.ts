@@ -147,7 +147,7 @@ describe('probeDestination', () => {
     });
     expect(await probeDestination('https://r.example.com/')).toEqual({
       status: 'blocked_url',
-      httpStatus: 302,
+      httpStatus: null,
     });
     expect(calls).toHaveLength(1);
   });
@@ -195,7 +195,7 @@ describe('probeDestination', () => {
     expect(calls[0]!.signal.aborted).toBe(true);
   });
 
-  it('never throws when the body cannot be cancelled', async () => {
+  it('still answers when the body cannot be cancelled', async () => {
     const body = new ReadableStream<Uint8Array>({
       cancel() {
         throw new Error('boom');
@@ -205,9 +205,44 @@ describe('probeDestination', () => {
       'GET https://c.example.com/': () => new Response(body, { status: 200 }),
     });
     expect(await probeDestination('https://c.example.com/')).toEqual({
-      status: 'unreachable',
-      httpStatus: null,
+      status: 'ok',
+      httpStatus: 200,
     });
+  });
+
+  it('times the chain as a whole, not each hop', async () => {
+    const slow = (to: string | null) => async () => {
+      await new Promise((r) => setTimeout(r, 60));
+      return to === null ? new Response('', { status: 200 }) : redirect(to);
+    };
+    const { calls } = mockFetch({
+      'GET https://w.example.com/a': slow('/b'),
+      'GET https://w.example.com/b': slow(null),
+    });
+    expect(
+      await probeDestination('https://w.example.com/a', { timeoutMs: 100 }),
+    ).toEqual({ status: 'timeout', httpStatus: null });
+    expect(calls).toHaveLength(2);
+  });
+
+  it('logs nothing for any failure class', async () => {
+    const logs = captureLogs();
+    mockFetch({
+      'GET https://secret-host.example.com/404': () => new Response('', { status: 404 }),
+      'GET https://secret-host.example.com/loop': () => redirect('/loop'),
+      'GET https://secret-host.example.com/bad': () => redirect(null),
+      'GET https://secret-host.example.com/blocked': () => redirect('http://127.0.0.1/'),
+      'GET https://secret-host.example.com/throw': () => {
+        throw new TypeError('failed https://secret-host.example.com/throw');
+      },
+      'GET https://secret-host.example.com/hang': () => new Promise<Response>(() => {}),
+    });
+    for (const path of ['404', 'loop', 'bad', 'blocked', 'throw']) {
+      await probeDestination(`https://secret-host.example.com/${path}`);
+    }
+    await probeDestination('https://secret-host.example.com/hang', { timeoutMs: 20 });
+    await probeDestination('http://localhost/x');
+    expect(logs.text()).toBe('');
   });
 });
 
@@ -240,6 +275,10 @@ describe('mapLimit', () => {
         return n;
       }),
     ).rejects.toThrow('nope');
+  });
+
+  it.each([0, -1, Number.NaN, 1.5])('rejects the limit %s', async (limit) => {
+    await expect(mapLimit([1], limit, async (n) => n)).rejects.toThrow(RangeError);
   });
 
   it('handles an empty list', async () => {

@@ -57,6 +57,8 @@ async function probe(url: string, signal: AbortSignal): Promise<HealthResult> {
       return { status: 'bad_redirect', httpStatus: out.status };
     case 'network':
       return { status: out.dns ? 'dns_error' : 'unreachable', httpStatus: null };
+    case 'blocked_url':
+      return { status: 'blocked_url', httpStatus: null };
     default:
       return { status: out.kind, httpStatus: out.status };
   }
@@ -70,16 +72,9 @@ export async function probeDestination(
   url: string,
   opts: { timeoutMs?: number } = {},
 ): Promise<HealthResult> {
-  try {
-    const outcome = await withTimeout(
-      (signal) => probe(url, signal),
-      opts.timeoutMs ?? HEALTH_TIMEOUT_MS,
-    );
-    return outcome === 'timeout'
-      ? { status: 'timeout', httpStatus: null }
-      : outcome;
-  } catch {
-    // reason: a discard() failure on the final body; the error is dropped.
-    return { status: 'unreachable', httpStatus: null };
-  }
+  const outcome = await withTimeout(
+    (signal) => probe(url, signal),
+    opts.timeoutMs ?? HEALTH_TIMEOUT_MS,
+  );
+  return outcome === 'timeout' ? { status: 'timeout', httpStatus: null } : outcome;
 }

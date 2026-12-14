@@ -8,6 +8,9 @@ export async function mapLimit<T, R>(
   limit: number,
   fn: (item: T) => Promise<R>,
 ): Promise<R[]> {
+  if (!Number.isInteger(limit) || limit < 1) {
+    throw new RangeError('mapLimit needs a positive integer limit');
+  }
   const results = new Array<R>(items.length);
   let next = 0;
   let failed = false;

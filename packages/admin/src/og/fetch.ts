@@ -37,7 +37,7 @@ export const OG_USER_AGENT =
   'SlingshotBot/1.0 (+https://github.com/andrewconnell/slingshot)';
 
 const ACCEPT = 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.1';
-export const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const IPV4 = /^\d+\.\d+\.\d+\.\d+$/;
 const NUMERIC_LAST_LABEL = /(^|\.)\d+$/;
 // Four dot- or dash-separated octets inside a name, as wildcard DNS
@@ -212,7 +212,8 @@ export async function parseOpenGraph(
 }
 
 export async function discard(res: Response): Promise<void> {
-  await res.body?.cancel();
+  // A body that cannot be cancelled is not worth failing a fetch over.
+  await res.body?.cancel().catch(() => {});
 }
 
 function isHtml(res: Response): boolean {
@@ -290,8 +291,8 @@ export async function followHops(
     for (let hop = 0; hop <= OG_MAX_REDIRECTS; hop++) {
       if (!isFetchableUrl(url)) return { kind: 'blocked_url', status };
       if (opts.detectLoops) {
-        if (visited.has(url)) return { kind: 'redirect_loop', status };
-        visited.add(url);
+        if (visited.has(new URL(url).href)) return { kind: 'redirect_loop', status };
+        visited.add(new URL(url).href);
       }
       const res = await fetch(url, {
         method: 'GET',
