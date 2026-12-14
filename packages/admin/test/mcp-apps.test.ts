@@ -13,6 +13,7 @@ import { listResources, listTools, mcpPost, readResource } from './helpers/mcp';
 
 const NOT_FOUND_URI = 'ui://slingshot/not-found.html';
 const STATS_URI = 'ui://slingshot/stats.html';
+const BULK_DIFF_URI = 'ui://slingshot/bulk-diff.html';
 
 describe('MCP Apps views', () => {
   it('uses the MIME type and _meta key of the MCP Apps extension', () => {
@@ -120,6 +121,40 @@ describe('MCP Apps views', () => {
     const tool = tools.find((t) => t.name === 'get_stats');
     expect(tool?._meta?.ui?.resourceUri).toBe(STATS_URI);
     expect(tool?._meta).toEqual(appToolMeta('stats'));
+  });
+
+  it('describes the bulk diff view', () => {
+    expect(viewUri('bulk-diff')).toBe(BULK_DIFF_URI);
+    expect(VIEWS['bulk-diff']).toEqual({
+      title: 'Bulk change',
+      description:
+        'Every change, new link and refused row of a dry run, with a Confirm button. Nothing is written before Confirm.',
+    });
+  });
+
+  it('reads the bulk diff view as one self-contained HTML document', async () => {
+    const { token } = await newAccount();
+    const resources = await listResources(token);
+    expect(resources.find((r) => r.uri === BULK_DIFF_URI)).toMatchObject({
+      name: 'slingshot-bulk-diff',
+      title: 'Bulk change',
+      mimeType: 'text/html;profile=mcp-app',
+      _meta: { ui: { prefersBorder: true } },
+    });
+    const [content] = await readResource(token, BULK_DIFF_URI);
+    expect(content?.mimeType).toBe('text/html;profile=mcp-app');
+    expect(content?.text).toBe(viewHtml('bulk-diff'));
+    expect(content?.text).not.toMatch(/(src|href)\s*=\s*["']?https?:/i);
+  });
+
+  it('links bulk_dry_run, csv_dry_run and bulk_confirm to the bulk diff view', async () => {
+    const { token } = await newAccount();
+    const tools = await listTools(token);
+    for (const name of ['bulk_dry_run', 'csv_dry_run', 'bulk_confirm']) {
+      const tool = tools.find((t) => t.name === name);
+      expect(tool?._meta?.ui?.resourceUri, name).toBe(BULK_DIFF_URI);
+      expect(tool?._meta, name).toEqual(appToolMeta('bulk-diff'));
+    }
   });
 
   it('answers a read of an unknown view with an error, then serves the next request', async () => {

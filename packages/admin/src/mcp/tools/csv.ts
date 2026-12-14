@@ -2,6 +2,7 @@ import { z } from '@hono/zod-openapi';
 import { CsvDryRunBody } from '../../csv/schemas';
 import { dryRunCsv, exportCsv } from '../../csv/service';
 import { LINK_FILTER_SHAPE } from '../../links/schemas';
+import { appToolMeta } from '../apps/views';
 import { plural, runTool, toolResult } from '../result';
 import type { ToolRegistrar } from '../server';
 
@@ -33,6 +34,7 @@ export const registerCsvTools: ToolRegistrar = (server, ctx) => {
         'Validates an edited CSV from csv_export (at most 1000 rows) and plans its changes: changed fields per link, new links (rows without an id), and refused rows with their reasons. Nothing is written: confirm with bulk_confirm, the planId and the digest within 15 minutes. A link changed after the export or after this dry run is refused.',
       inputSchema: CsvDryRunBody,
       annotations: { readOnlyHint: true },
+      _meta: appToolMeta('bulk-diff'),
     },
     (args) =>
       runTool('csv_dry_run', async () => {

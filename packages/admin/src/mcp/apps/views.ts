@@ -10,8 +10,8 @@ export const RESOURCE_MIME_TYPE = 'text/html;profile=mcp-app';
 // official registerAppTool writes it next to ui.resourceUri.
 export const RESOURCE_URI_META_KEY = 'ui/resourceUri';
 
-// Tasks 7–8 add 'bulk-diff' and 'link-editor'.
-export type ViewName = 'not-found' | 'stats';
+// Task 8 adds 'link-editor'.
+export type ViewName = 'not-found' | 'stats' | 'bulk-diff';
 
 export const VIEWS: Readonly<Record<ViewName, { title: string; description: string }>> = {
   'not-found': {
@@ -22,6 +22,11 @@ export const VIEWS: Readonly<Record<ViewName, { title: string; description: stri
     title: 'Click statistics',
     description:
       'Clicks per day with the short.io cutover marked, and top countries, referrers, browsers, systems and devices.',
+  },
+  'bulk-diff': {
+    title: 'Bulk change',
+    description:
+      'Every change, new link and refused row of a dry run, with a Confirm button. Nothing is written before Confirm.',
   },
 };
 
