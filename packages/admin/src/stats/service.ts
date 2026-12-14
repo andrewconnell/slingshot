@@ -57,16 +57,28 @@ const breakdownSql = (linkSet: string, rowFilter: string) => `
 // no group, so it is absent rather than listed with a null day. The
 // alias is `cutover`, not `date`: a bare `date` in a HAVING or ORDER BY
 // can resolve to the column c.date.
+//
+// Each link's first edge day is one lookup on the click_daily primary
+// key (link_id, date, source): rows in date order, stopping at the
+// first match. The short.io check stops at a link's first such row
+// too, so neither scans a link's whole history.
 const cutoverSql = (linkSet: string) => `
-  SELECT d.hostname AS domain, MIN(c.date) AS cutover
-    FROM click_daily c
-    JOIN link l ON l.id = c.link_id
-    JOIN domain d ON d.id = l.domain_id
-   WHERE c.source = 'edge' AND c.clicks > 0
-     AND l.domain_id IN (
-       SELECT hl.domain_id
-         FROM click_daily h JOIN link hl ON hl.id = h.link_id
-        WHERE h.link_id IN (${linkSet}) AND h.source = 'shortio' AND h.clicks > 0)
+  SELECT d.hostname AS domain, MIN(f.first_edge) AS cutover
+    FROM (
+      SELECT l.domain_id AS domain_id,
+             (SELECT c.date FROM click_daily c
+               WHERE c.link_id = l.id AND c.source = 'edge' AND c.clicks > 0
+               ORDER BY c.date LIMIT 1) AS first_edge
+        FROM link l
+       WHERE l.domain_id IN (
+         SELECT hl.domain_id FROM link hl
+          WHERE hl.id IN (${linkSet})
+            AND EXISTS (
+              SELECT 1 FROM click_daily h
+               WHERE h.link_id = hl.id AND h.source = 'shortio' AND h.clicks > 0))
+    ) f
+    JOIN domain d ON d.id = f.domain_id
+   WHERE f.first_edge IS NOT NULL
    GROUP BY d.id
    ORDER BY cutover, domain`;
 

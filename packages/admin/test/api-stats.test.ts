@@ -295,6 +295,19 @@ describe('GET /stats cutovers', () => {
     expect(res.body.cutovers).toEqual([{ domain: host, date: '2027-01-08' }]);
   });
 
+  it('ignores a short.io day with no clicks', async () => {
+    const { token, host, link } = await setup();
+    await seedDaily(link.id, [
+      ['2027-01-02', 'shortio', 0],
+      ['2027-01-08', 'edge', 2],
+    ]);
+    for (const query of [`link=${link.id}`, `domain=${host}`]) {
+      const res = await callApi(token, 'GET', `/stats?${query}&${RANGE}`);
+      expect(res.status).toBe(200);
+      expect(res.body.cutovers, query).toEqual([]);
+    }
+  });
+
   it('lists a domain once when one link has the history and another the edge clicks', async () => {
     const { token, host, link } = await setup();
     const edgeOnly = await linkOn(token, host);
