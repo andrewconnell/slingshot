@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { adminHostnameOf, checkDocuments } from '../src/discovery/documents.ts';
 import { VERIFY_USER_AGENT } from '../src/probe.ts';
 import { testDeps } from './helpers/deps.ts';
-import { fakeFetch, jsonReply, type Reply } from './helpers/fetch.ts';
+import { brokenBodyReply, fakeFetch, jsonReply, type Reply } from './helpers/fetch.ts';
 
 // fakeFetch clones a plain reply, and a clone's body cannot be
 // cancelled alone, so a reply the code may discard is built per request
@@ -88,6 +88,14 @@ describe('checkDocuments', () => {
     expect(checks.map((c) => c.detail)).toEqual(['not JSON', 'not JSON', '200']);
   });
 
+  it('reports a catalog body that fails while it is read', async () => {
+    const { checks } = await run({
+      [SHORT]: brokenBodyReply(200, new DOMException('slow', 'TimeoutError')),
+      [ADMIN]: brokenBodyReply(200, new TypeError('terminated')),
+    });
+    expect(checks.map((c) => c.detail)).toEqual(['timed out', 'request failed', '200']);
+  });
+
   it.each([{ entries: [] }, { entries: 'x' }, [], 'x'])(
     'reports a catalog with no entries: %j',
     async (body) => {
@@ -105,6 +113,18 @@ describe('checkDocuments', () => {
     });
     // the off-host URLs are never requested
     expect(checks.map((c) => c.url)).not.toContain('https://other.example/openapi.json');
+  });
+
+  it('strips control characters from an entry URL it reports', async () => {
+    const off = { ...CAT, entries: [{ url: 'https://other.example/\u001b[2J\u009bx\u007f' }] };
+    const on = { ...CAT, entries: [{ url: 'https://links.example.com/a\u0085b\u001f' }] };
+    const { checks } = await run({
+      [SHORT]: json(off),
+      [ADMIN]: json(on),
+      'GET https://links.example.com/a\u0085b\u001f': json({}),
+    });
+    expect(checks[0]?.detail).toBe('entry https://other.example/[2Jx is not on links.example.com');
+    expect(checks.map((c) => c.url)).toContain('https://links.example.com/ab');
   });
 
   it('skips an entry without a string url', async () => {

@@ -5,7 +5,8 @@ import {
 import { parseHostnameArg } from '../config.ts';
 import type { Deps } from '../deps.ts';
 import { isObj } from '../json.ts';
-import { discardBody, probeRequest } from '../probe.ts';
+import { discardBody, probeRequest, requestFailure } from '../probe.ts';
+import { printable } from './dns.ts';
 
 export interface DocumentCheck {
   url: string;
@@ -41,7 +42,9 @@ function entryUrls(
     // an entry may carry its data inline instead of a url
     if (!isObj(entry) || typeof entry.url !== 'string') continue;
     if (!entry.url.startsWith(`https://${adminHostname}/`)) {
-      return { detail: `entry ${entry.url} is not on ${adminHostname}` };
+      return {
+        detail: `entry ${printable(entry.url)} is not on ${adminHostname}`,
+      };
     }
     urls.push(entry.url);
   }
@@ -74,34 +77,44 @@ export async function checkDocuments(
     const url = queue[i] as string;
     if (seen.has(url)) continue;
     seen.add(url);
+    // an entry URL comes from a fetched catalog
+    const check = (ok: boolean, detail: string) =>
+      checks.push({ url: printable(url), ok, detail });
     const res = await probeRequest(deps, url);
     if (!(res instanceof Response)) {
-      checks.push({ url, ok: false, detail: res.error });
+      check(false, res.error);
       continue;
     }
     if (res.status !== 200) {
       await discardBody(res);
-      checks.push({ url, ok: false, detail: `answered ${res.status}` });
+      check(false, `answered ${res.status}`);
       continue;
     }
     if (!catalogs.includes(url)) {
       await discardBody(res);
-      checks.push({ url, ok: true, detail: '200' });
+      check(true, '200');
+      continue;
+    }
+    let text: string;
+    try {
+      text = await res.text();
+    } catch (error) {
+      check(false, requestFailure(error));
       continue;
     }
     let json: unknown;
     try {
-      json = JSON.parse(await res.text());
+      json = JSON.parse(text);
     } catch {
-      checks.push({ url, ok: false, detail: 'not JSON' });
+      check(false, 'not JSON');
       continue;
     }
     const found = entryUrls(json, adminHostname);
     if ('detail' in found) {
-      checks.push({ url, ok: false, detail: found.detail });
+      check(false, found.detail);
       continue;
     }
-    checks.push({ url, ok: true, detail: '200' });
+    check(true, '200');
     queue.push(...found.urls);
   }
   return checks;

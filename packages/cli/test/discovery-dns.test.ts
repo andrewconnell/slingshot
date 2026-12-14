@@ -5,6 +5,7 @@ import {
   DOH_URL,
   normalizeSvcb,
   parseSvcb,
+  printable,
   resolveDoh,
   sameAgentRecord,
   txtText,
@@ -286,10 +287,17 @@ describe('fix round 1', () => {
     );
   });
 
-  it('strips control characters from the found text', () => {
-    const data = '1 www.example.com.\u001b[31m\r\n alpn=h2\u007f';
+  it('strips C0, DEL and C1 control characters from the found text', () => {
+    const data = '1 www.example.com.\u001b[31m\r\n\u0085 alpn=h2\u007f\u009b\u0080';
     expect(checkAgentRecord(ok([{ type: 64, data }]), rec[0]!).detail).toBe(
       'found 1 www.example.com.[31m alpn=h2, expected 1 links.example.com. alpn="h2,h3" port=443',
     );
+  });
+});
+
+describe('printable', () => {
+  it('removes C0, DEL and C1 controls and keeps other text', () => {
+    expect(printable('a\u0000b\u001fc\u007fd\u0080e\u009bf\u009fg')).toBe('abcdefg');
+    expect(printable('\u00a0é → ✓ \u2028')).toBe('\u00a0é → ✓ \u2028');
   });
 });

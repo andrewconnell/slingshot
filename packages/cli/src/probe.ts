@@ -9,6 +9,14 @@ export type Observed =
   | { status: number; location: string | null }
   | { error: string };
 
+/** Why a request or the read of its body failed, without its details. */
+export function requestFailure(error: unknown): 'timed out' | 'request failed' {
+  const timedOut =
+    error instanceof DOMException &&
+    (error.name === 'TimeoutError' || error.name === 'AbortError');
+  return timedOut ? 'timed out' : 'request failed';
+}
+
 /**
  * One GET without following redirects. A failure is an answer too
  * (`{ error }`); the error's cause is dropped because it can carry
@@ -27,10 +35,7 @@ export async function probeRequest(
       signal: AbortSignal.timeout(VERIFY_TIMEOUT_MS),
     });
   } catch (error) {
-    const timedOut =
-      error instanceof DOMException &&
-      (error.name === 'TimeoutError' || error.name === 'AbortError');
-    return { error: timedOut ? 'timed out' : 'request failed' };
+    return { error: requestFailure(error) };
   }
 }
 

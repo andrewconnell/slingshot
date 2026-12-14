@@ -16,6 +16,15 @@ export interface Svcb {
 
 export const DOH_URL = 'https://cloudflare-dns.com/dns-query';
 
+/**
+ * Text from the network or Cloudflare, safe to print: C0 (U+0000 to
+ * U+001F), DEL (U+007F) and C1 (U+0080 to U+009F) controls removed,
+ * so a fetched value cannot move the cursor or recolor the terminal.
+ */
+export function printable(text: string): string {
+  return text.replace(/[\u0000-\u001f\u007f-\u009f]/g, '');
+}
+
 const SVCB_TYPE = 64;
 const TXT_TYPE = 16;
 
@@ -199,8 +208,9 @@ export function checkAgentRecord(
   const first = own[0];
   if (first === undefined) return fail('not found');
   if (!own.some((a) => sameAgentRecord(record.type, a.data, record))) {
-    const seen = first.data.replace(/[\u0000-\u001f\u007f]/g, '');
-    return fail(`found ${seen}, expected ${agentRecordValue(record)}`);
+    return fail(
+      `found ${printable(first.data)}, expected ${agentRecordValue(record)}`,
+    );
   }
   if (!result.authenticated) return fail('DNSSEC not validated');
   return { ok: true, detail: `${agentRecordValue(record)} (DNSSEC validated)` };
