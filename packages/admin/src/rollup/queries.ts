@@ -50,8 +50,9 @@ const LINK_ID = eventColumn('linkId');
 const OUTCOME = eventColumn('outcome');
 const BOT = eventColumn('bot');
 
-// The day's bounds as unix seconds: toDateTime of a number is UTC,
-// while a date string would take the account's default zone.
+// The day's bounds as unix seconds, which are UTC. The time zone a
+// date string takes in Analytics Engine SQL is undocumented, so the
+// bounds are toDateTime(<unix seconds>), never a string (ADR 0026).
 function dayBounds(day: string): string {
   if (!isDay(day)) {
     throw new RangeError('invalid day');
@@ -64,6 +65,11 @@ function dayBounds(day: string): string {
 const CLICK_FILTER = `AND ${LINK_ID} != '' AND ${OUTCOME} IN ('redirect', 'expired') AND ${BOT} = 'human'`;
 const LIMIT = `LIMIT ${ROLLUP_MAX_ROWS + 1}`;
 
+// GROUP BY and ORDER BY name the blob columns, never a select alias,
+// so the grouping does not depend on how the SQL API resolves one.
+// The aliases stay in the SELECT list: they are the row shape the
+// readers below parse.
+
 /** Clicks per link on `day`. */
 export function clicksSql(day: string): string {
   return [
@@ -71,7 +77,7 @@ export function clicksSql(day: string): string {
     `FROM ${EVENTS_DATASET}`,
     `WHERE ${dayBounds(day)}`,
     CLICK_FILTER,
-    `GROUP BY link_id ORDER BY link_id ${LIMIT}`,
+    `GROUP BY ${LINK_ID} ORDER BY ${LINK_ID} ${LIMIT}`,
   ].join('\n');
 }
 
@@ -83,18 +89,20 @@ export function breakdownSql(day: string, dimension: BreakdownDimension): string
     `FROM ${EVENTS_DATASET}`,
     `WHERE ${dayBounds(day)}`,
     `${CLICK_FILTER} AND ${column} != ''`,
-    `GROUP BY link_id, value ORDER BY link_id, value ${LIMIT}`,
+    `GROUP BY ${LINK_ID}, ${column} ORDER BY ${LINK_ID}, ${column} ${LIMIT}`,
   ].join('\n');
 }
 
 /** Hits per hostname and unknown path on `day`, with the latest referrer. */
 export function notFoundSql(day: string): string {
+  const hostname = eventColumn('hostname');
+  const path = eventColumn('path');
   return [
-    `SELECT ${eventColumn('hostname')} AS hostname, ${eventColumn('path')} AS path, SUM(_sample_interval) AS hits, argMax(${eventColumn('referrerHost')}, timestamp) AS last_referrer_host`,
+    `SELECT ${hostname} AS hostname, ${path} AS path, SUM(_sample_interval) AS hits, argMax(${eventColumn('referrerHost')}, timestamp) AS last_referrer_host`,
     `FROM ${EVENTS_DATASET}`,
     `WHERE ${dayBounds(day)}`,
     `AND ${OUTCOME} = 'not-found' AND ${LINK_ID} = ''`,
-    `GROUP BY hostname, path ORDER BY hostname, path ${LIMIT}`,
+    `GROUP BY ${hostname}, ${path} ORDER BY ${hostname}, ${path} ${LIMIT}`,
   ].join('\n');
 }
 

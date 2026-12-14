@@ -83,7 +83,7 @@ describe('SQL builders', () => {
         'FROM slingshot_events',
         'WHERE timestamp >= toDateTime(1797120000) AND timestamp < toDateTime(1797206400)',
         "AND blob3 != '' AND blob4 IN ('redirect', 'expired') AND blob10 = 'human'",
-        'GROUP BY link_id ORDER BY link_id LIMIT 10001',
+        'GROUP BY blob3 ORDER BY blob3 LIMIT 10001',
       ].join('\n'),
     );
   });
@@ -101,7 +101,7 @@ describe('SQL builders', () => {
         'FROM slingshot_events',
         'WHERE timestamp >= toDateTime(1797120000) AND timestamp < toDateTime(1797206400)',
         "AND blob3 != '' AND blob4 IN ('redirect', 'expired') AND blob10 = 'human' AND blob9 != ''",
-        'GROUP BY link_id, value ORDER BY link_id, value LIMIT 10001',
+        'GROUP BY blob3, blob9 ORDER BY blob3, blob9 LIMIT 10001',
       ].join('\n'),
     );
     expect(breakdownSql('2026-12-13', 'referrer_host')).toContain("AND blob6 != ''");
@@ -114,7 +114,7 @@ describe('SQL builders', () => {
         'FROM slingshot_events',
         'WHERE timestamp >= toDateTime(1797120000) AND timestamp < toDateTime(1797206400)',
         "AND blob4 = 'not-found' AND blob3 = ''",
-        'GROUP BY hostname, path ORDER BY hostname, path LIMIT 10001',
+        'GROUP BY blob1, blob2 ORDER BY blob1, blob2 LIMIT 10001',
       ].join('\n'),
     );
   });
