@@ -20,6 +20,12 @@ export interface ViewSpec<S> {
   render(state: S): Html;
   toolResult(state: S, outcome: ToolOutcome): S;
   toolInput?(state: S, args: Record<string, unknown>): S;
+  /**
+   * A named field's value as the user types or picks it (each checkbox
+   * as 'true' or 'false'). The state changes without a render, so a later
+   * render (a tool result, an action) keeps what was typed.
+   */
+  fieldInput?(state: S, name: string, value: string): S;
   afterToolResult?(ctx: ActionContext<S>): void | Promise<void>;
   actions: Record<string, (ctx: ActionContext<S>) => void | Promise<void>>;
 }
@@ -158,6 +164,31 @@ export function mountView<S>(doc: Document, bridge: Bridge, spec: ViewSpec<S>): 
     const name = form.dataset.action;
     if (name !== undefined) runNamed(name, form, form);
   });
+
+  function onField(event: Event): void {
+    const el = event.target;
+    if (!spec.fieldInput) return;
+    if (
+      !(
+        el instanceof HTMLInputElement ||
+        el instanceof HTMLSelectElement ||
+        el instanceof HTMLTextAreaElement
+      ) ||
+      el.name === ''
+    ) {
+      return;
+    }
+    const value =
+      el instanceof HTMLInputElement && el.type === 'checkbox' ? String(el.checked) : el.value;
+    try {
+      state = spec.fieldInput(state, el.name, value);
+    } catch {
+      failed = true;
+      render();
+    }
+  }
+  root.addEventListener('input', onField);
+  root.addEventListener('change', onField);
 
   // A view function that throws on host data shows the notice and keeps
   // the state; nothing escapes to the bridge's message listener.

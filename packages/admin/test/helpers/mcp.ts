@@ -33,6 +33,8 @@ export const EXPECTED_TOOLS: string[] = [
   'list_templates',
   'list_tokens',
   'not_found_report',
+  'open_link_editor',
+  'preview_open_graph',
   'revoke_token',
   'search_links',
   'top_links',

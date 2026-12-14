@@ -14,6 +14,7 @@ import { listResources, listTools, mcpPost, readResource } from './helpers/mcp';
 const NOT_FOUND_URI = 'ui://slingshot/not-found.html';
 const STATS_URI = 'ui://slingshot/stats.html';
 const BULK_DIFF_URI = 'ui://slingshot/bulk-diff.html';
+const EDITOR_URI = 'ui://slingshot/link-editor.html';
 
 describe('MCP Apps views', () => {
   it('uses the MIME type and _meta key of the MCP Apps extension', () => {
@@ -155,6 +156,29 @@ describe('MCP Apps views', () => {
       expect(tool?._meta?.ui?.resourceUri, name).toBe(BULK_DIFF_URI);
       expect(tool?._meta, name).toEqual(appToolMeta('bulk-diff'));
     }
+  });
+
+  it('describes the link editor view', () => {
+    expect(viewUri('link-editor')).toBe(EDITOR_URI);
+    expect(VIEWS['link-editor']).toEqual({
+      title: 'Link editor',
+      description: 'Create or edit a link, with a preview of its OpenGraph card.',
+    });
+  });
+
+  it('reads the link editor view as one self-contained HTML document', async () => {
+    const { token } = await newAccount();
+    const resources = await listResources(token);
+    expect(resources.find((r) => r.uri === EDITOR_URI)).toMatchObject({
+      name: 'slingshot-link-editor',
+      title: 'Link editor',
+      mimeType: 'text/html;profile=mcp-app',
+      _meta: { ui: { prefersBorder: true } },
+    });
+    const [content] = await readResource(token, EDITOR_URI);
+    expect(content?.mimeType).toBe('text/html;profile=mcp-app');
+    expect(content?.text).toBe(viewHtml('link-editor'));
+    expect(content?.text).not.toMatch(/(src|href)\s*=\s*["']?https?:/i);
   });
 
   it('answers a read of an unknown view with an error, then serves the next request', async () => {

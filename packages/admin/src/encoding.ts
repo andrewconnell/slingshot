@@ -1,13 +1,16 @@
-// base64url without padding. The only encoder in the package.
-export function base64url(bytes: Uint8Array): string {
+// Standard base64 with padding. The only encoder in the package;
+// base64url is built on it.
+export function base64(bytes: Uint8Array): string {
   let binary = '';
   for (const byte of bytes) {
     binary += String.fromCharCode(byte);
   }
-  return btoa(binary)
-    .replaceAll('+', '-')
-    .replaceAll('/', '_')
-    .replaceAll('=', '');
+  return btoa(binary);
+}
+
+// base64url without padding.
+export function base64url(bytes: Uint8Array): string {
+  return base64(bytes).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
 }
 
 // Decodes base64url text without padding. The only decoder in the

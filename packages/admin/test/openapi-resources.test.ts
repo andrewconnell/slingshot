@@ -35,6 +35,7 @@ const RESOURCE_OPERATIONS: Record<string, Record<string, string>> = {
   '/api/bulk/csv/dry-run': { post: 'bulkCsvDryRun' },
   '/api/bulk/export': { get: 'bulkExport' },
   '/api/bulk/{planId}/apply': { post: 'bulkApply' },
+  '/api/og-preview': { get: 'previewOpenGraph' },
 };
 
 // #3's paths, left as they are
@@ -106,7 +107,7 @@ describe('OpenAPI resources', () => {
   it('names the resource schemas', async () => {
     const doc = await served();
     expect(Object.keys(doc.components.schemas)).toEqual(
-      expect.arrayContaining(['Domain', 'Template', 'Tag', 'Link', 'Utm', 'HistoryImport', 'Stats', 'TopLinks', 'NotFoundReport', 'HealthReport', 'BulkPlan', 'BulkResult', 'CsvPlan']),
+      expect.arrayContaining(['Domain', 'Template', 'Tag', 'Link', 'Utm', 'HistoryImport', 'Stats', 'TopLinks', 'NotFoundReport', 'HealthReport', 'BulkPlan', 'BulkResult', 'CsvPlan', 'OgPreview']),
     );
   });
 });
@@ -114,7 +115,7 @@ describe('OpenAPI resources', () => {
 describe('authorization on every route', () => {
   it('answers 401 on every operation without a token or with an unknown one', async () => {
     const ops = operations(await served());
-    expect(ops).toHaveLength(30);
+    expect(ops).toHaveLength(31);
     for (const { method, path, url } of ops) {
       const label = `${method} ${path}`;
       const write = method === 'post' || method === 'patch' || method === 'put';

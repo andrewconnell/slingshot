@@ -10,8 +10,7 @@ export const RESOURCE_MIME_TYPE = 'text/html;profile=mcp-app';
 // official registerAppTool writes it next to ui.resourceUri.
 export const RESOURCE_URI_META_KEY = 'ui/resourceUri';
 
-// Task 8 adds 'link-editor'.
-export type ViewName = 'not-found' | 'stats' | 'bulk-diff';
+export type ViewName = 'not-found' | 'stats' | 'bulk-diff' | 'link-editor';
 
 export const VIEWS: Readonly<Record<ViewName, { title: string; description: string }>> = {
   'not-found': {
@@ -27,6 +26,10 @@ export const VIEWS: Readonly<Record<ViewName, { title: string; description: stri
     title: 'Bulk change',
     description:
       'Every change, new link and refused row of a dry run, with a Confirm button. Nothing is written before Confirm.',
+  },
+  'link-editor': {
+    title: 'Link editor',
+    description: 'Create or edit a link, with a preview of its OpenGraph card.',
   },
 };
 

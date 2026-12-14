@@ -581,6 +581,84 @@ describe('view functions that throw', () => {
   });
 });
 
+describe('field input', () => {
+  interface Fields {
+    values: Record<string, string>;
+  }
+
+  function fieldSpec(extra: Partial<ViewSpec<Fields>> = {}): ViewSpec<Fields> {
+    return {
+      initial: { values: {} },
+      render: () => html`<form>
+        <input name="title">
+        <input type="checkbox" name="flag">
+        <select name="pick"><option value="a">A</option><option value="b">B</option></select>
+        <textarea name="body"></textarea>
+        <input id="unnamed">
+        <button id="b" type="button" name="btn">b</button>
+      </form>`,
+      toolResult: (s) => s,
+      fieldInput: (s, name, value) => ({ values: { ...s.values, [name]: value } }),
+      actions: {},
+      ...extra,
+    };
+  }
+
+  function fire(selector: string, type: 'input' | 'change', change?: (el: HTMLElement) => void) {
+    const el = document.querySelector(selector) as HTMLElement;
+    change?.(el);
+    el.dispatchEvent(new Event(type, { bubbles: true }));
+  }
+
+  it('keeps each typed value in the state without re-rendering', () => {
+    const view = mountView(document, fakeBridge(), fieldSpec());
+    const input = document.querySelector('input[name="title"]');
+    fire('input[name="title"]', 'input', (el) => {
+      (el as HTMLInputElement).value = 'Hello';
+    });
+    fire('input[name="flag"]', 'change', (el) => {
+      (el as HTMLInputElement).checked = true;
+    });
+    fire('select[name="pick"]', 'change', (el) => {
+      (el as HTMLSelectElement).value = 'b';
+    });
+    fire('textarea[name="body"]', 'input', (el) => {
+      (el as HTMLTextAreaElement).value = 'Text';
+    });
+    expect(view.state().values).toEqual({ title: 'Hello', flag: 'true', pick: 'b', body: 'Text' });
+    // the same element: no render ran
+    expect(document.querySelector('input[name="title"]')).toBe(input);
+  });
+
+  it('ignores an unnamed field and an element that is not a field', () => {
+    const view = mountView(document, fakeBridge(), fieldSpec());
+    fire('#unnamed', 'input');
+    fire('#b', 'input');
+    expect(view.state().values).toEqual({});
+  });
+
+  it('does nothing for a view without fieldInput', () => {
+    const view = mountView(document, fakeBridge(), fieldSpec({ fieldInput: undefined }));
+    fire('input[name="title"]', 'input');
+    expect(view.state()).toEqual({ values: {} });
+  });
+
+  it('keeps the state and shows the notice when fieldInput throws', () => {
+    const view = mountView(
+      document,
+      fakeBridge(),
+      fieldSpec({
+        fieldInput: () => {
+          throw new Error('fieldInput');
+        },
+      }),
+    );
+    fire('input[name="title"]', 'input');
+    expect(view.state()).toEqual({ values: {} });
+    expect(document.getElementById('app')?.innerHTML.startsWith(ERROR_ACTION)).toBe(true);
+  });
+});
+
 describe('applyHostContext', () => {
   it('sets data-theme and each CSS variable on <html>', () => {
     applyHostContext(document, {

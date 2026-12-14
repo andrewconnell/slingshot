@@ -6,6 +6,7 @@ import { registerAccountTools } from './tools/account';
 import { registerBulkTools } from './tools/bulk';
 import { registerCsvTools } from './tools/csv';
 import { registerDomainTools } from './tools/domains';
+import { registerEditorTools } from './tools/editor';
 import { registerLinkTools } from './tools/links';
 import { registerReportTools } from './tools/reports';
 import { registerStatsTools } from './tools/stats';
@@ -30,6 +31,7 @@ export const MCP_REGISTRARS: readonly ToolRegistrar[] = [
   registerReportTools,
   registerBulkTools,
   registerCsvTools,
+  registerEditorTools,
   registerAppResources,
 ];
 

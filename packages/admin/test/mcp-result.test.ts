@@ -13,6 +13,13 @@ describe('toolResult', () => {
       structuredContent: { a: 1 },
     });
   });
+
+  it('leaves out the JSON text when asked', () => {
+    expect(toolResult('Hi', { a: 1 }, { jsonText: false })).toEqual({
+      content: [{ type: 'text', text: 'Hi' }],
+      structuredContent: { a: 1 },
+    });
+  });
 });
 
 describe('toolError', () => {
