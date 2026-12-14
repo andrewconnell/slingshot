@@ -20,6 +20,8 @@ Architecture decisions for Slingshot. Use the [template](0000-adr-template.md) f
 | [0020](0020-bulk-changes-are-stored-dry-run-plans.md) | Bulk changes are stored dry-run plans confirmed by id and digest | Accepted | `bulk_plan`, dry run, `planId`, digest, 100 links, 15 minutes, single-use claim, `expectUpdatedAt`, `batch_id`, plan items union, nullable refused `linkId` |
 | [0021](0021-mcp-apps-are-self-contained-views-served-by-the-admin-worker.md) | MCP Apps are self-contained views served by the admin Worker | Accepted | `ui://`, `text/html;profile=mcp-app`, `_meta.ui`, AppBridge, esbuild, `views.gen.ts`, happy-dom, no network, escaping `html` tag |
 | [0022](0022-csv-bulk-edit-format-and-apply.md) | CSV bulk edit format and apply | Accepted | RFC 4180, BOM, formula guard, `updated_at`, `stale`, `bulk_plan`, limits, `too_many_changes`, `too_many_fetches` |
+| [0023](0023-agent-discovery-documents-are-one-ai-catalog-built-in-core.md) | Agent discovery documents are one AI Catalog built in core | Proposed | `ai-catalog.json`, `ard.json`, AI Catalog v0.9, `urn:air`, `representativeQueries`, `application/json`, CORS, one document |
+| [0024](0024-dns-aid-records-are-written-by-domain-attach-after-their-documents-answer-200.md) | DNS-AID records are written by domain attach after their documents answer 200 | Proposed | `_index`, `_mcp`, `_catalog`, SVCB, `alpn`/`port` only, TTL 3600, conflict refuses, 12 × 10 s, DNSSEC warns, DoH `AD`, RFC 3597 |
 
 ## Build & release
 
