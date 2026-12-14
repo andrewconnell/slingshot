@@ -78,8 +78,10 @@ The rules:
   FROM slingshot_events
   WHERE timestamp >= toDateTime(<start>) AND timestamp < toDateTime(<end>)
   AND blob3 != '' AND blob4 IN ('redirect', 'expired') AND blob10 = 'human'
-  GROUP BY link_id ORDER BY link_id LIMIT 10001
+  GROUP BY blob3 ORDER BY blob3 LIMIT 10001
   ```
+
+  `GROUP BY` and `ORDER BY` name the blob columns, never a select alias; the aliases name the fields of the answer's rows.
 
 - **Replace per day.** One D1 `batch()` per UTC day: `DELETE` the day's `edge` rows in `click_daily` (`date`) and `click_breakdown` (`period` = the day), and the day's `not_found_daily` rows; then `INSERT … SELECT … FROM json_each(?)` joined to `link` or `domain`, in chunks of 500 rows (`ROLLUP_INSERT_CHUNK`). A row for a deleted link or an unknown hostname is dropped by the join, not a foreign key error. `src/rollup/service.ts` is the only writer of `source = 'edge'` rows and of `not_found_daily`, and never touches a `source = 'shortio'` row.
 - **3-day lookback.** Each nightly run (02:30 UTC) rolls up the 3 complete UTC days before it (`ROLLUP_LOOKBACK_DAYS`), oldest first, so late events and a failed night are picked up by the next two runs. A failed day logs `slingshot: rollup failed` with the day and a code (`not_configured`, `network`, `timeout`, `status`, `malformed`, `too_many_rows`, `out_of_range` or `error`), the other days still run, and the job then rejects.

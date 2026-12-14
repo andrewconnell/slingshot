@@ -603,7 +603,7 @@ To re-run a day, wait for the next nightly run: each day is rolled up again on t
 
 ### Health check
 
-Each hourly run probes up to 100 links (`HEALTH_BATCH_SIZE`) that are due: never checked, or last checked 20 hours ago or more (`HEALTH_RECHECK_MS`), never-checked links first, then the oldest check. Expired links are skipped; scheduled ones are checked. That is 2,400 checks a day, so each link is checked about once a day; beyond 2,400 links, checks go round-robin. The design is in ADR [0027](../../docs/adrs/0027-link-health-is-checked-hourly-in-batches.md).
+Each hourly run probes up to 100 links (`HEALTH_BATCH_SIZE`) that are due: never checked, or last checked 20 hours ago or more (`HEALTH_RECHECK_MS`), never-checked links first, then the oldest check. Expired links are skipped; scheduled ones are checked. That is 2,400 checks a day. Up to 2,000 links (100 an hour × the 20-hour recheck), each link is checked every 20 hours; beyond that, checks go round-robin and the gap grows to about one hour per 100 links: 24 hours at 2,400 links, and longer beyond. The design is in ADR [0027](../../docs/adrs/0027-link-health-is-checked-hourly-in-batches.md).
 
 A probe is a `GET` that follows redirects by hand under the [OpenGraph](#opengraph) fetch rules: at most 5 redirects, every hop's URL checked first, no cookies, the same User-Agent, every body cancelled unread. Six probes run at once, and one 10 s timer covers a link's whole chain.
 

@@ -101,7 +101,7 @@ Positive Impacts:
 
 Trade-Offs:
 
-- About 20 hours between checks of the same link while the due links fit the batches, and longer beyond 2,400 links, where checks go round-robin.
+- About 20 hours between checks of the same link up to 2,000 links (100 an hour × the 20-hour recheck). Beyond that, checks go round-robin and the gap grows to about one hour per 100 links: 24 hours at 2,400 links, and longer beyond.
 - The job needs Workers Paid: a 100-link batch can need up to 600 subrequests, over the Free plan's 50.
 - `denied` often means the destination blocks bots, not that it is broken, so the health report can show working links as problems.
 
