@@ -1,8 +1,8 @@
 ---
 number: "0021"
 title: MCP Apps are self-contained views served by the admin Worker
-status: Proposed
-approval_date:
+status: Accepted
+approval_date: 2026-12-14
 ---
 
 # MCP Apps are self-contained views served by the admin Worker

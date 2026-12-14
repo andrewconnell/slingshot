@@ -1,8 +1,8 @@
 ---
 number: "0022"
 title: CSV bulk edit format and apply
-status: Proposed
-approval_date:
+status: Accepted
+approval_date: 2026-12-14
 ---
 
 # CSV bulk edit format and apply
