@@ -19,6 +19,13 @@ compatibility_flags = ["global_fetch_strictly_public"]
 command = "npm run apps:build"
 watch_dir = "apps"
 
+# Cron triggers (UTC). The hourly run checks link health in batches; the
+# nightly run rolls up clicks and prunes expired bulk plans.
+# src/jobs/scheduled.ts maps each expression to its jobs, and
+# scripts/worker-crons.test.mts keeps the two in step.
+[triggers]
+crons = ["15 * * * *", "30 2 * * *"]
+
 [observability]
 enabled = true
 
