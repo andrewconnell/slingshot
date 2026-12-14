@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { UsageError } from '../src/config.ts';
+import type { Deps } from '../src/deps.ts';
 import { HttpError, RateLimitedError } from '../src/http.ts';
 import {
   ApiError,
@@ -387,7 +388,7 @@ describe('SlingshotClient CSV calls', () => {
     creates: [],
     errors: [],
   };
-  const make = (fetch: Parameters<typeof testDeps>[0] extends infer P ? NonNullable<P>['fetch'] : never) =>
+  const make = (fetch: Deps['fetch']) =>
     new SlingshotClient({ apiUrl: base, token: 't', deps: testDeps({ fetch }) });
 
   it('exports with no query when no filter is given', async () => {
