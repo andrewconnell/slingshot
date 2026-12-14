@@ -659,6 +659,123 @@ describe('field input', () => {
   });
 });
 
+describe('focus across renders', () => {
+  function focusSpec(markup: () => ReturnType<typeof html>): ViewSpec<number> {
+    return { initial: 0, render: markup, toolResult: (n) => n + 1, actions: {} };
+  }
+
+  const fields = () => html`<input name="title" value="Hello world">
+    <textarea name="body">Some text</textarea>
+    <input id="code" value="abc">
+    <select name="pick"><option value="a">A</option></select>
+    <input type="checkbox" name="flag">
+    <span id="label" tabindex="0">x</span>
+    <p tabindex="0" class="plain">plain</p>`;
+
+  async function rendered(markup = fields) {
+    const bridge = fakeBridge();
+    mountView(document, bridge, focusSpec(markup));
+    await flush();
+    return bridge;
+  }
+
+  const rerender = (bridge: ReturnType<typeof fakeBridge>) =>
+    bridge.emitResult({ ok: true, data: {} });
+
+  it('keeps focus and the caret on a field found by name', async () => {
+    const bridge = await rendered();
+    const input = document.querySelector('input[name="title"]') as HTMLInputElement;
+    input.focus();
+    input.setSelectionRange(2, 5);
+    rerender(bridge);
+    const after = document.querySelector('input[name="title"]') as HTMLInputElement;
+    expect(after).not.toBe(input);
+    expect(document.activeElement).toBe(after);
+    expect([after.selectionStart, after.selectionEnd]).toEqual([2, 5]);
+  });
+
+  it('keeps the caret in a textarea', async () => {
+    const bridge = await rendered();
+    const area = document.querySelector('textarea') as HTMLTextAreaElement;
+    area.focus();
+    area.setSelectionRange(4, 4);
+    rerender(bridge);
+    const after = document.querySelector('textarea') as HTMLTextAreaElement;
+    expect(document.activeElement).toBe(after);
+    expect([after.selectionStart, after.selectionEnd]).toEqual([4, 4]);
+  });
+
+  it('finds an unnamed field by id', async () => {
+    const bridge = await rendered();
+    (document.getElementById('code') as HTMLInputElement).focus();
+    rerender(bridge);
+    expect(document.activeElement?.id).toBe('code');
+  });
+
+  it('refocuses a select and an element without a caret', async () => {
+    const bridge = await rendered();
+    (document.querySelector('select') as HTMLSelectElement).focus();
+    rerender(bridge);
+    expect(document.activeElement?.getAttribute('name')).toBe('pick');
+    (document.getElementById('label') as HTMLElement).focus();
+    rerender(bridge);
+    expect(document.activeElement?.id).toBe('label');
+  });
+
+  it('refocuses a field whose caret is null', async () => {
+    const bridge = await rendered();
+    const box = document.querySelector('input[name="flag"]') as HTMLInputElement;
+    box.focus();
+    expect(box.selectionStart).toBeNull();
+    rerender(bridge);
+    expect(document.activeElement?.getAttribute('name')).toBe('flag');
+  });
+
+  it('refocuses nothing for an element without a name or id, or outside #app', async () => {
+    const bridge = await rendered();
+    (document.querySelector('p.plain') as HTMLElement).focus();
+    rerender(bridge);
+    expect(document.activeElement).toBe(document.body);
+    const outside = document.createElement('input');
+    outside.name = 'title';
+    document.body.append(outside);
+    outside.focus();
+    rerender(bridge);
+    expect(document.activeElement).toBe(outside);
+  });
+
+  it('refocuses nothing when the field is gone', async () => {
+    let count = 0;
+    const bridge = await rendered(() =>
+      count++ === 0 ? html`<input name="title"><input id="code">` : html`<p>gone</p>`,
+    );
+    (document.querySelector('input[name="title"]') as HTMLInputElement).focus();
+    rerender(bridge);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('refocuses nothing when an id field is gone', async () => {
+    let count = 0;
+    const bridge = await rendered(() =>
+      count++ === 0 ? html`<input id="code">` : html`<p id="other">gone</p>`,
+    );
+    (document.getElementById('code') as HTMLInputElement).focus();
+    rerender(bridge);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('still focuses a field whose caret cannot be set', async () => {
+    const bridge = await rendered();
+    const input = document.querySelector('input[name="title"]') as HTMLInputElement;
+    input.focus();
+    vi.spyOn(HTMLInputElement.prototype, 'setSelectionRange').mockImplementation(() => {
+      throw new DOMException('no caret', 'InvalidStateError');
+    });
+    expect(() => rerender(bridge)).not.toThrow();
+    expect(document.activeElement?.getAttribute('name')).toBe('title');
+  });
+});
+
 describe('applyHostContext', () => {
   it('sets data-theme and each CSS variable on <html>', () => {
     applyHostContext(document, {

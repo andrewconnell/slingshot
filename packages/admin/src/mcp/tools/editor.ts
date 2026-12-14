@@ -1,10 +1,9 @@
-import { normalizeHostname } from '@andrewconnell/slingshot-core';
 import { z } from '@hono/zod-openapi';
 import { listDomains } from '../../domains/service';
 import { getLink } from '../../links/read';
 import { previewOpenGraph } from '../../og/preview';
 import { OgPreviewQuery } from '../../og/schemas';
-import { HttpUrl } from '../../service/schemas';
+import { HttpUrl, parseHostnameInput } from '../../service/schemas';
 import { appToolMeta } from '../apps/views';
 import { runTool, toolResult } from '../result';
 import type { ToolRegistrar } from '../server';
@@ -39,7 +38,8 @@ export const registerEditorTools: ToolRegistrar = (server, ctx) => {
             link,
             prefill: {
               destination: destination ?? null,
-              domain: domain === undefined ? null : normalizeHostname(domain),
+              // a hostname only, normalized; anything else is no prefill
+              domain: domain === undefined ? null : parseHostnameInput(domain),
             },
             domains,
           },

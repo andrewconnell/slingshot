@@ -300,6 +300,17 @@ describe('createArgs and updateArgs', () => {
     expect(updateArgs(state)).toEqual({ id: ID, ogOverrides: { title: null } });
   });
 
+  it('leaves an untouched stored value with surrounding spaces alone', () => {
+    const state = editing();
+    state.link = { ...state.link!, title: ' Old ', ogOverrides: { ...EMPTY_OG, title: ' ' } };
+    state.form = formOf(state.link);
+    expect(updateArgs(state)).toBeNull();
+    state.form = { ...state.form, utm_source: 'x' };
+    expect(updateArgs(state)).toEqual({ id: ID, utm: { source: 'x' } });
+    state.form = { ...state.form, title: ' New ' };
+    expect(updateArgs(state)).toEqual({ id: ID, title: 'New', utm: { source: 'x' } });
+  });
+
   it('sends a required field emptied as an empty string', () => {
     const state = editing();
     state.form = { ...state.form, slug: '' };
@@ -498,6 +509,90 @@ describe('link editor view', () => {
     button('Save').click();
     await flush();
     expect(bridge.callTool).toHaveBeenCalledWith('update_link', { id: ID, utm: { source: 'x' } });
+  });
+
+  it('sends only the touched utm key for a title stored with spaces', async () => {
+    const spaced = { ...LINK, title: ' Old ' };
+    const { bridge } = await shown(opened(spaced), () => ok({ link: spaced }));
+    type('utm_source', 'x');
+    button('Save').click();
+    await flush();
+    expect(bridge.callTool).toHaveBeenCalledWith('update_link', { id: ID, utm: { source: 'x' } });
+  });
+
+  it('previews the new image after a save that changed the image override', async () => {
+    const saved = { ...LINK, ogOverrides: { ...EMPTY_OG, image: 'https://www.example.com/new.png' } };
+    const { bridge } = await shown(opened(LINK), (name) =>
+      name === 'update_link'
+        ? ok({ link: saved })
+        : ok({ og: null, failure: null, image: { url: 'u', dataUrl: PNG_URL }, imageFailure: null }),
+    );
+    expect(app().querySelector('.og-card img')).toBeNull();
+    type('og_image_override', 'https://www.example.com/new.png');
+    button('Save').click();
+    await flush();
+    expect(bridge.callTool.mock.calls).toEqual([
+      ['update_link', { id: ID, ogOverrides: { image: 'https://www.example.com/new.png' } }],
+      ['preview_open_graph', { image: 'https://www.example.com/new.png' }],
+    ]);
+    expect(app().querySelector('.og-card img')?.getAttribute('src')).toBe(PNG_URL);
+  });
+
+  it('resets a shown preview after a save that changed the destination', async () => {
+    const saved = { ...LINK, destination: 'https://www.example.com/next' };
+    const { bridge, view } = await shown(opened(LINK), (name) =>
+      name === 'update_link' ? ok({ link: saved }) : ok(previewData()),
+    );
+    button('Preview').click();
+    await flush();
+    expect(view.state().preview.status).toBe('ready');
+    type('destination', 'https://www.example.com/next');
+    button('Save').click();
+    await flush();
+    // the saved link has no image, so the preview stays idle and the
+    // card shows the link's stored values
+    expect(view.state().preview.status).toBe('idle');
+    expect(bridge.callTool).toHaveBeenCalledTimes(2);
+    expect(app().querySelector('.og-title')?.textContent).toBe('Fetched');
+  });
+
+  it('keeps a shown preview after a save that changed neither', async () => {
+    const { view } = await shown(opened(LINK), (name) =>
+      name === 'update_link' ? ok({ link: { ...LINK, title: 'New' } }) : ok(previewData()),
+    );
+    button('Preview').click();
+    await flush();
+    type('title', 'New');
+    button('Save').click();
+    await flush();
+    expect(view.state().preview.status).toBe('ready');
+  });
+
+  it('keeps focus and the caret in a field while a preview answers', async () => {
+    let finish: (outcome: ToolOutcome) => void = () => {};
+    const withImage = { ...LINK, og: { ...LINK.og, image: 'https://www.example.com/stored.png' } };
+    const bridge = fakeBridge();
+    bridge.callTool.mockImplementation(
+      () => new Promise<ToolOutcome>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    mountView(document, bridge, linkEditorView);
+    await flush();
+    bridge.emitResult(ok(opened(withImage)));
+    await flush();
+    const title = field('title') as HTMLInputElement;
+    title.focus();
+    type('title', 'Old title');
+    title.setSelectionRange(3, 3);
+    finish(ok({ og: null, failure: null, image: { url: 'u', dataUrl: PNG_URL }, imageFailure: null }));
+    await flush();
+    const after = field('title') as HTMLInputElement;
+    expect(after).not.toBe(title);
+    expect(document.activeElement).toBe(after);
+    expect(after.value).toBe('Old title');
+    expect([after.selectionStart, after.selectionEnd]).toEqual([3, 3]);
+    expect(app().querySelector('.og-card img')?.getAttribute('src')).toBe(PNG_URL);
   });
 
   it('says No changes. and calls nothing when nothing changed', async () => {

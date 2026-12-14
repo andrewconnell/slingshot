@@ -274,7 +274,9 @@ export function updateArgs(state: EditorState): Record<string, unknown> | null {
   if (link === null) return null;
   const before = formOf(link);
   const changes: Record<string, unknown> = {};
-  const changed = (key: string) => value(state, key) !== before[key];
+  // changed as typed, so a stored value with surrounding spaces the user
+  // never touched is not rewritten; only what is sent is trimmed
+  const changed = (key: string) => rawValue(state, key) !== before[key];
   for (const [key, field, nullable] of TEXT_FIELDS) {
     if (changed(key)) {
       changes[field] = nullable && value(state, key) === '' ? null : value(state, key);
@@ -342,13 +344,22 @@ export function withToolResult(state: EditorState, outcome: ToolOutcome): Editor
   };
 }
 
-/** The answer to create_link or update_link ({ link, … }). */
+/**
+ * The answer to create_link or update_link ({ link, … }). An update that
+ * changed the destination or the card's image makes the shown preview
+ * stale, so it goes back to idle and the view previews the new image.
+ */
 export function withSaved(state: EditorState, outcome: ToolOutcome): EditorState {
   const settled = { ...state, saving: false };
   if (!outcome.ok) return { ...settled, error: `${outcome.code}: ${outcome.message}` };
   const link = parseLink(outcome.data.link);
   if (link === null) return { ...settled, error: UNEXPECTED_RESULT };
-  return { ...editing(settled, link), error: null, saved: `Saved ${link.shortUrl}` };
+  const before = state.mode === 'edit' ? state.link : null;
+  const stale =
+    before !== null &&
+    (before.destination !== link.destination || effectiveImage(before) !== effectiveImage(link));
+  const preview = stale ? IDLE : state.preview;
+  return { ...editing(settled, link), preview, error: null, saved: `Saved ${link.shortUrl}` };
 }
 
 /** The answer to preview_open_graph. */

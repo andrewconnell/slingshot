@@ -57,6 +57,16 @@ describe('open_link_editor', () => {
     expect(res.structured.domains).toEqual([]);
   });
 
+  it.each(['aconn.me/x', 'https://aconn.me', '127.0.0.1', 'localhost'])(
+    'prefills no domain for %s',
+    async (domain) => {
+      const { token } = await newAccount();
+      const res = await callTool(token, 'open_link_editor', { domain });
+      expect(res.isError).toBe(false);
+      expect(res.structured.prefill).toEqual({ destination: null, domain: null });
+    },
+  );
+
   it("refuses another account's link as not_found", async () => {
     const owner = await newAccount();
     const host = await createDomainViaApi(owner.token);

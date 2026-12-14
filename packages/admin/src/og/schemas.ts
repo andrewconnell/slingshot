@@ -13,8 +13,6 @@ export const OgPreviewQuery = z
   })
   .openapi('OgPreviewQuery');
 
-export type OgPreviewQueryInput = z.output<typeof OgPreviewQuery>;
-
 export const OgPreviewSchema = z
   .object({
     og: OgFieldsSchema.nullable(),

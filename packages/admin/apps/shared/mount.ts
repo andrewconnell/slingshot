@@ -60,6 +60,15 @@ function actionFormOf(el: Element): HTMLFormElement | null {
   return el.form;
 }
 
+// A field that had focus before a render, and its caret (null where the
+// field has none).
+interface FocusedField {
+  name: string | null;
+  id: string;
+  start: number | null;
+  end: number | null;
+}
+
 export function mountView<S>(doc: Document, bridge: Bridge, spec: ViewSpec<S>): { state(): S } {
   let app = doc.getElementById('app');
   if (!app) {
@@ -84,7 +93,46 @@ export function mountView<S>(doc: Document, bridge: Bridge, spec: ViewSpec<S>): 
     bridge.notifySize(height);
   }
 
+  // The focused field inside #app, by name (else id), and its caret, so
+  // a render does not take the field away from a user who is typing.
+  function focusedField(): FocusedField | null {
+    const active = doc.activeElement;
+    if (!(active instanceof HTMLElement) || !root.contains(active)) return null;
+    const name = active.getAttribute('name');
+    if (name === null && active.id === '') return null;
+    const text = active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement;
+    return {
+      name,
+      id: active.id,
+      start: text ? active.selectionStart : null,
+      end: text ? active.selectionEnd : null,
+    };
+  }
+
+  function refocus(field: FocusedField): void {
+    const el =
+      field.name !== null
+        ? [...root.querySelectorAll<HTMLElement>('[name]')].find(
+            (e) => e.getAttribute('name') === field.name,
+          )
+        : [...root.querySelectorAll<HTMLElement>('[id]')].find((e) => e.id === field.id);
+    if (!el) return;
+    el.focus();
+    if (
+      (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) &&
+      field.start !== null &&
+      field.end !== null
+    ) {
+      try {
+        el.setSelectionRange(field.start, field.end);
+      } catch {
+        // the new field's type has no caret (a type changed between renders)
+      }
+    }
+  }
+
   function render(): void {
+    const focused = focusedField();
     let view = html`<p class="error">Could not connect to the host.</p>`;
     if (!connectFailed) {
       let body: Html | null = null;
@@ -96,6 +144,7 @@ export function mountView<S>(doc: Document, bridge: Bridge, spec: ViewSpec<S>): 
       view = html`${failed ? html`<p class="error">Something went wrong.</p>` : null}${body}`;
     }
     root.innerHTML = view.__html;
+    if (focused) refocus(focused);
     reportSize();
   }
 

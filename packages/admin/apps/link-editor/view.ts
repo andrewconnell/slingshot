@@ -195,19 +195,23 @@ async function runPreview(
   ctx.set(withPreview(ctx.state, outcome));
 }
 
+// In edit mode with the preview idle (just opened, or reset by a save
+// that changed the destination or image), show the stored image: the
+// card needs it as a data URL.
+async function previewStoredImage(ctx: ActionContext<EditorState>): Promise<void> {
+  const { link, mode, preview } = ctx.state;
+  const image = link === null ? null : effectiveImage(link);
+  if (mode !== 'edit' || preview.status !== 'idle' || image === null) return;
+  await runPreview(ctx, ctx.state, { image });
+}
+
 export const linkEditorView: ViewSpec<EditorState> = {
   initial: initialState,
   render,
   toolResult: withToolResult,
   fieldInput: (state, name, value) =>
     FORM_KEYS.has(name) ? { ...state, form: { ...state.form, [name]: value } } : state,
-  // In edit mode, show the stored image: the card needs it as a data URL.
-  afterToolResult: async (ctx) => {
-    const { link, mode, preview } = ctx.state;
-    const image = link === null ? null : effectiveImage(link);
-    if (mode !== 'edit' || preview.status !== 'idle' || image === null) return;
-    await runPreview(ctx, ctx.state, { image });
-  },
+  afterToolResult: previewStoredImage,
   actions: {
     'add-tag': ({ state, form, set }) => {
       const merged = mergeForm(state, form);
@@ -259,6 +263,7 @@ export const linkEditorView: ViewSpec<EditorState> = {
       ctx.set({ ...merged, saving: true, error: null, saved: null });
       const outcome = await ctx.bridge.callTool(tool, args);
       ctx.set(withSaved(ctx.state, outcome));
+      await previewStoredImage(ctx);
     },
   },
 };
