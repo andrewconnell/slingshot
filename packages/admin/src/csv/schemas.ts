@@ -8,7 +8,9 @@ export const CSV_EXPORT_MAX_LINKS = 1000;
 export const CsvExportQuery = z.object(LINK_FILTER_SHAPE).openapi('CsvExportQuery');
 
 // The most characters a CSV dry run reads: 1 MiB of text stays under
-// the MCP SDK's 4 MiB request body limit, whatever the encoding.
+// the MCP SDK's 4 MiB request body limit for any UTF-8 text, at most 3
+// bytes a character. JSON escapes a control character as 6 bytes, so
+// text made mostly of control characters can still exceed the limit.
 export const CSV_MAX_CHARS = 1048576;
 
 // The most data records one CSV dry run reads.
