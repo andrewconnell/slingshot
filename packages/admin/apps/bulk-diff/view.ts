@@ -93,12 +93,14 @@ function planView(state: State, plan: Plan): Html {
   } else if (state.status === 'error') {
     footer = html`<p class="error">${state.error}</p>`;
   } else {
+    // once a confirm was tried, something may have been written
+    const written = state.triedPlanId === null ? html`Nothing has been written. ` : null;
     footer = html`${state.error === null ? null : html`<p class="error">${state.error}</p>`}
-      <p>Nothing has been written. The plan expires at ${plan.expiresAt}.</p>
+      <p>${written}The plan expires at ${plan.expiresAt}.</p>
       ${
         count === 0
           ? html`<p class="muted">Nothing to confirm.</p>`
-          : html`<button type="button" data-action="confirm">Confirm ${plural(count, 'change')}</button>`
+          : html`<button type="button" data-action="confirm">Apply to ${plural(count, 'link')}</button>`
       }`;
   }
   return html`<h1>${plan.kind === 'csv' ? 'CSV bulk change' : 'Bulk change'}</h1>
@@ -142,7 +144,8 @@ function refusedTable(refused: Refused[]): Html | null {
 }
 
 function resultView(result: Result): Html {
-  return html`<h1>Bulk change applied</h1>
+  // confirmed, not applied: every row may have been refused
+  return html`<h1>Bulk change confirmed</h1>
     <p>Applied ${result.applied.length}, refused ${result.refused.length}.</p>
     ${appliedTable(result.applied)}
     ${refusedTable(result.refused)}`;
@@ -165,7 +168,7 @@ export const bulkDiffView: ViewSpec<State> = {
     confirm: async (ctx) => {
       const { status, plan } = ctx.state;
       if (status !== 'plan' || plan === null || confirmCount(plan) === 0) return;
-      ctx.set({ ...ctx.state, status: 'confirming', error: null });
+      ctx.set({ ...ctx.state, status: 'confirming', error: null, triedPlanId: plan.planId });
       const outcome = await ctx.bridge.callTool(
         'bulk_confirm',
         { planId: plan.planId, digest: plan.digest },

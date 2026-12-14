@@ -14,9 +14,18 @@ export const CONFIRM_TIMEOUT_MS = 180000;
 export const CONFIRM_TIMEOUT_MESSAGE =
   'The confirm did not answer in time and may still be running. Run the dry run again to see what changed.';
 
+// A confirm that failed after it may have written: the server fault
+// leaves the rows before it applied and the plan claimed, and a host
+// that gave up does not stop the server.
+export const CONFIRM_FAILED_MESSAGE =
+  'The confirm failed, and some changes may have been applied. Run the dry run again to check.';
+
 // Confirm errors after which the plan can never be confirmed: it was
-// confirmed already, expired, or is gone.
-const FINAL_CODES = new Set(['plan_applied', 'plan_expired', 'not_found']);
+// confirmed already, expired, is gone, or does not match its digest.
+const FINAL_CODES = new Set(['plan_applied', 'plan_expired', 'not_found', 'digest_mismatch']);
+
+// Confirm errors after which some changes may have been applied.
+const MAYBE_APPLIED_CODES = new Set(['internal_error', 'rpc_error']);
 
 const FILTER_KINDS = new Set(['addTag', 'removeTag', 'moveDomain', 'setExpiry']);
 
@@ -83,9 +92,21 @@ export interface State {
   result: Result | null;
   /** In 'plan', the last confirm's message; in 'error', why nothing can be confirmed. */
   error: string | null;
+  /**
+   * The plan a confirm was tried for, or whose confirm result is shown;
+   * once set, the view never says nothing was written, and the same
+   * plan delivered again does not bring the Confirm button back.
+   */
+  triedPlanId: string | null;
 }
 
-export const initialState: State = { status: 'waiting', plan: null, result: null, error: null };
+export const initialState: State = {
+  status: 'waiting',
+  plan: null,
+  result: null,
+  error: null,
+  triedPlanId: null,
+};
 
 // Every item through `item`; one item that is not an object or that
 // `item` refuses makes the whole list null.
@@ -255,24 +276,31 @@ export function confirmCount(plan: Plan): number {
 /**
  * A result from the host: a plan to show, or a bulk_confirm result
  * opened on its own (done). While the user's confirm is in flight the
- * host's results are ignored, so the confirm's answer is always shown.
+ * host's results are ignored, so the confirm's answer is always shown;
+ * a plan whose confirm was already tried is ignored too.
  */
 export function withToolResult(state: State, outcome: ToolOutcome): State {
   if (state.status === 'confirming') return state;
   if (!outcome.ok) return { ...initialState, status: 'error', error: outcome.message };
   const plan = parsePlan(outcome.data);
-  if (plan !== null) return { ...initialState, status: 'plan', plan };
+  if (plan !== null) {
+    if (plan.planId === state.triedPlanId) return state;
+    return { ...initialState, status: 'plan', plan };
+  }
   const result = parseResult(outcome.data);
-  if (result !== null) return { ...initialState, status: 'done', result };
+  if (result !== null) {
+    return { ...initialState, status: 'done', result, triedPlanId: result.planId };
+  }
   return { ...initialState, status: 'error', error: UNEXPECTED_RESULT };
 }
 
 /**
  * The answer to the user's confirm. An error that leaves the plan
- * confirmable puts the Confirm button back with the message; a plan
- * that was confirmed, expired or is gone, a timeout (the confirm may
- * still be running) or an unexpected answer ends in 'error', with no
- * button.
+ * confirmable (an invalid request) puts the Confirm button back with
+ * the message. A plan that was confirmed, expired, is gone or does not
+ * match its digest, a timeout (the confirm may still be running), a
+ * failure after which some changes may have been applied, or an
+ * unexpected answer ends in 'error', with no button.
  */
 export function withConfirmOutcome(state: State, outcome: ToolOutcome): State {
   if (outcome.ok) {
@@ -282,6 +310,9 @@ export function withConfirmOutcome(state: State, outcome: ToolOutcome): State {
   }
   if (outcome.code === 'timeout') {
     return { ...state, status: 'error', error: CONFIRM_TIMEOUT_MESSAGE };
+  }
+  if (MAYBE_APPLIED_CODES.has(outcome.code)) {
+    return { ...state, status: 'error', error: CONFIRM_FAILED_MESSAGE };
   }
   const status = FINAL_CODES.has(outcome.code) ? 'error' : 'plan';
   return { ...state, status, error: outcome.message };

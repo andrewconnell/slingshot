@@ -435,7 +435,13 @@ describe('withToolResult and withConfirmOutcome', () => {
   it('keeps the plan when a confirm answers with an unexpected result', () => {
     const plan = parsePlan(csvPlan());
     const next = withConfirmOutcome({ ...initialState, status: 'confirming', plan }, ok({}));
-    expect(next).toEqual({ status: 'error', plan, result: null, error: UNEXPECTED });
+    expect(next).toEqual({
+      status: 'error',
+      plan,
+      result: null,
+      error: UNEXPECTED,
+      triedPlanId: null,
+    });
   });
 });
 
@@ -474,7 +480,7 @@ describe('bulk diff view', () => {
       'A link has at most 20 tags. (too_many_tags)',
     ]);
     expect(app().querySelector('table.creates')).toBeNull();
-    expect(confirmButton()?.textContent).toBe('Confirm 2 changes');
+    expect(confirmButton()?.textContent).toBe('Apply to 2 links');
   });
 
   it('renders a CSV plan with row numbers, a random-slug create and errors with columns', async () => {
@@ -523,13 +529,14 @@ describe('bulk diff view', () => {
     ]);
     expect(text()).toContain('3 changes on 2 links, 2 new links, 3 errors, 1 unchanged.');
     expect(text()).toContain(`Nothing has been written. The plan expires at ${EXPIRES}.`);
-    expect(confirmButton()?.textContent).toBe('Confirm 4 changes');
+    // 2 changed links and 2 new links
+    expect(confirmButton()?.textContent).toBe('Apply to 4 links');
     expect(confirmButton()?.getAttribute('type')).toBe('button');
   });
 
-  it('says 1 change on a plan with one item', async () => {
+  it('says 1 link on a plan with one item', async () => {
     await shown(ok(filterPlan({ changes: [(filterPlan().changes as unknown[])[0]] })));
-    expect(confirmButton()?.textContent).toBe('Confirm 1 change');
+    expect(confirmButton()?.textContent).toBe('Apply to 1 link');
   });
 
   it('offers no Confirm on a plan with only errors', async () => {
@@ -582,6 +589,7 @@ describe('bulk diff view', () => {
     bridge.callTool.mockResolvedValue(ok(confirmResult()));
     confirmButton()?.click();
     await flush();
+    expect(app().querySelector('h1')?.textContent).toBe('Bulk change confirmed');
     expect(text()).toContain('Applied 2, refused 3.');
     expect(confirmButton()).toBeNull();
     expect(text()).not.toContain('Nothing has been written.');
@@ -634,6 +642,10 @@ describe('bulk diff view', () => {
     ['plan_expired', 'This plan expired. Run the dry run again.'],
     ['plan_applied', 'This plan was already confirmed.'],
     ['not_found', 'No such bulk plan.'],
+    [
+      'digest_mismatch',
+      'The digest does not match this plan. Use the digest the dry run returned.',
+    ],
   ])('shows %s with its message and no Confirm', async (code, message) => {
     const { bridge, view } = await shown();
     bridge.callTool.mockResolvedValue(failed(code, message));
@@ -659,20 +671,85 @@ describe('bulk diff view', () => {
     expect(confirmButton()).toBeNull();
   });
 
-  it('restores the Confirm button after rpc_error, with the message', async () => {
+  it.each([
+    ['internal_error', 'Something went wrong.'],
+    ['rpc_error', 'The host refused the call.'],
+  ])('says changes may have been applied after %s, with no Confirm', async (code, message) => {
     const { bridge, view } = await shown();
-    bridge.callTool.mockResolvedValueOnce(failed('rpc_error', 'The host refused the call.'));
+    bridge.callTool.mockResolvedValue(failed(code, message));
+    confirmButton()?.click();
+    await flush();
+    expect(view.state().status).toBe('error');
+    expect(app().querySelector('.error')?.textContent).toBe(
+      'The confirm failed, and some changes may have been applied. Run the dry run again to check.',
+    );
+    expect(confirmButton()).toBeNull();
+    expect(text()).not.toContain('Nothing has been written.');
+    expect(bridge.callTool).toHaveBeenCalledTimes(1);
+  });
+
+  it('restores the Confirm button after a refused request, without saying nothing was written', async () => {
+    const { bridge, view } = await shown();
+    bridge.callTool.mockResolvedValueOnce(failed('tool_error', 'Input validation error: bad id'));
     confirmButton()?.click();
     await flush();
     expect(view.state().status).toBe('plan');
-    expect(app().querySelector('.error')?.textContent).toBe('The host refused the call.');
-    expect(confirmButton()?.textContent).toBe('Confirm 4 changes');
+    expect(app().querySelector('.error')?.textContent).toBe('Input validation error: bad id');
+    expect(confirmButton()?.textContent).toBe('Apply to 4 links');
+    expect(text()).not.toContain('Nothing has been written.');
+    expect(text()).toContain(`The plan expires at ${EXPIRES}.`);
     bridge.callTool.mockResolvedValueOnce(ok(confirmResult()));
     confirmButton()?.click();
     await flush();
     expect(bridge.callTool).toHaveBeenCalledTimes(2);
     expect(view.state().status).toBe('done');
     expect(app().querySelector('.error')).toBeNull();
+  });
+
+  it('ignores the confirmed plan delivered again after done', async () => {
+    const { bridge, view } = await shown();
+    bridge.callTool.mockResolvedValue(ok(confirmResult()));
+    confirmButton()?.click();
+    await flush();
+    bridge.emitResult(ok(csvPlan()));
+    await flush();
+    expect(view.state().status).toBe('done');
+    expect(confirmButton()).toBeNull();
+  });
+
+  it('ignores the plan delivered again after a final error', async () => {
+    const { bridge, view } = await shown();
+    bridge.callTool.mockResolvedValue(failed('timeout', 'The host did not answer.'));
+    confirmButton()?.click();
+    await flush();
+    bridge.emitResult(ok(csvPlan()));
+    await flush();
+    expect(view.state().status).toBe('error');
+    expect(confirmButton()).toBeNull();
+    expect(text()).not.toContain('Nothing has been written.');
+  });
+
+  it('ignores a plan whose confirm result was opened on its own', async () => {
+    const { bridge, view } = await shown(ok(confirmResult()));
+    bridge.emitResult(ok(csvPlan()));
+    await flush();
+    expect(view.state().status).toBe('done');
+    expect(confirmButton()).toBeNull();
+    // another plan still shows
+    bridge.emitResult(ok(csvPlan({ planId: 'other' })));
+    await flush();
+    expect(confirmButton()?.textContent).toBe('Apply to 4 links');
+    expect(text()).toContain('Nothing has been written.');
+  });
+
+  it('calls no tool on tool input or a host context change', async () => {
+    const { bridge, view } = await shown();
+    bridge.emitInput({ csv: 'id,title' });
+    bridge.emitContext({ theme: 'dark', variables: { '--color-text-primary': '#fff' } });
+    await flush();
+    expect(bridge.callTool).not.toHaveBeenCalled();
+    expect(view.state().status).toBe('plan');
+    expect(confirmButton()).not.toBeNull();
   });
 
   it('runs nothing on a confirm action without a plan to confirm', async () => {
@@ -711,7 +788,7 @@ describe('bulk diff view', () => {
     bridge.emitResult(ok(filterPlan({ planId: 'other' })));
     await flush();
     expect(view.state().plan?.planId).toBe('other');
-    expect(confirmButton()?.textContent).toBe('Confirm 2 changes');
+    expect(confirmButton()?.textContent).toBe('Apply to 2 links');
   });
 
   it('renders hostile short URLs, values, fields and messages as text', async () => {
@@ -754,6 +831,26 @@ describe('bulk diff view', () => {
     );
     expect(app().querySelector('img, b')).toBeNull();
     expect(text()).toContain(HOSTILE);
+    expect(text()).toContain(`${HOSTILE} (<b>c</b>)`);
+  });
+
+  it('renders hostile text in a filter plan as text', async () => {
+    await shown(
+      ok(
+        filterPlan({
+          changes: [
+            { linkId: L1, shortUrl: HOSTILE, field: 'tags', before: [HOSTILE], after: ['<b>t</b>'] },
+          ],
+          errors: [{ linkId: L3, shortUrl: `"><img src=y>`, code: '<b>c</b>', message: HOSTILE }],
+        }),
+      ),
+    );
+    expect(app().querySelector('img, b')).toBeNull();
+    expect(app().querySelector('tbody.link th')?.textContent?.trim()).toBe(HOSTILE);
+    const errors = [...app().querySelectorAll('table.errors tbody td')].map((td) =>
+      td.textContent?.trim(),
+    );
+    expect(errors).toEqual([`"><img src=y>`, `${HOSTILE} (<b>c</b>)`]);
   });
 
   it('gives every action button type="button"', async () => {
