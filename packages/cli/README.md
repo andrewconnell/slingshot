@@ -81,7 +81,8 @@ $ slingshot csv dry-run links.csv
 Row 3  https://go.example.net/launch  title: Launch -> Launch day
 Row 3  https://go.example.net/launch  tags: news -> 2026|news
 Row 5  error  stale (updated_at): The link changed after the export. Export it again.
-Row 7  new  https://go.example.net/spring
+Row 7  new  https://go.example.net/spring  destination: https://www.example.com/spring
+Row 7  new  https://go.example.net/spring  title: Spring sale
 Dry run: 2 changes on 1 link, 1 new link, 1 error, 3 unchanged. Nothing was written.
 To apply: slingshot csv confirm <planId> <digest>
 The plan expires at 2026-12-13T10:15:00.000Z.
@@ -93,12 +94,12 @@ Applied 2, refused 0.
 
 1. `csv export` writes the links that `--domain`, `--tag` and `--q` match (all three optional, combined with AND) to `--out`, byte for byte, byte order mark included. More than 1000 matches is refused: narrow the filters.
 1. Edit the file. Keep the `id` and `updated_at` columns, and add rows with an empty `id` for new links. In Excel, save as **CSV UTF-8 (Comma delimited)**.
-1. `csv dry-run` sends the whole file and prints one line per changed field, new link and refused row, in row order, then a summary and the exact `csv confirm` command. It exits `1` when any row has an error; the other rows are still in the plan. A file longer than 1,048,576 characters exits `2` before any call: split it. Check every line before you confirm, especially `slug` changes, which is how a spreadsheet's rewrite of `007` to `7` shows up.
+1. `csv dry-run` sends the whole file and prints, in row order, one line per changed field, one line per field of a new link (its destination, title, tags and any other cell you filled; the domain and slug are in its short URL, or in `random slug on <domain>` when the slug is empty), and one line per refused row. A value with a line break or another control character, or one that starts with `"`, is printed as a JSON string, so every value stays on its line. Then it prints a summary and, only when the plan has something to apply, the exact `csv confirm` command and the plan's expiry. It exits `1` when any row has an error; the other rows are still in the plan. A file longer than 1,048,576 characters exits `2` before any call: split it. Check every line before you confirm, especially `slug` changes, which is how a spreadsheet's rewrite of `007` to `7` shows up.
 1. `csv confirm` applies the plan within 15 minutes of the dry run. It prints each applied and refused row, and exits `1` when any row is refused (for example `changed`, when the link was edited after the dry run). A plan is applied once: a second confirm answers `plan_applied`.
 
-`dry-run` and `confirm` take `--api-url` like the other commands. An API refusal of the whole request (`invalid_csv`, `too_many_rows`, `too_many_changes`, `too_many_fetches`, `plan_expired`, `plan_applied`, `digest_mismatch`) prints its message on stderr and exits `1`.
+`export`, `dry-run` and `confirm` all take `--api-url` like the other commands. An API refusal of the whole request (`invalid_csv`, `too_many_rows`, `too_many_changes`, `too_many_fetches`, `plan_expired`, `plan_applied`, `digest_mismatch`) prints its message on stderr and exits `1`.
 
-A confirm can take about two minutes, and `csv confirm` sends it once and waits up to 180 s. If it stops waiting (`could not reach <host>`), the confirm may still be running on the server. Run `csv dry-run` on the same file to see what it did: a row whose change applied now shows as `stale`, and a new link with a slug now shows as `slug_taken`. A new link with an empty slug shows as new again, so search for it before you confirm a second plan with that row.
+A confirm can take about two minutes, and `csv confirm` sends it once and waits up to 180 s. If it stops waiting (`could not reach <host>`), or the API answers with a server error, some rows may have been applied. `csv confirm` then prints the error, says so, and exits `1`. Run `csv dry-run` on the same file to see what it did: a row whose change applied now shows as `stale`, and a new link with a slug now shows as `slug_taken`. A new link with an empty slug shows as new again and is not protected from a second create, so remove those rows from the CSV before you confirm a new plan.
 
 ## Exit codes
 

@@ -98,6 +98,8 @@ export interface CsvPlanView {
   creates: {
     row: number;
     shortUrl: string | null;
+    /** The hostname from the `domain` field, which every create has. */
+    domain: string;
     fields: { field: string; value: string }[];
   }[];
   errors: {
@@ -166,14 +168,21 @@ export function parseCsvPlan(x: unknown): CsvPlanView {
       before: textOrNull(c, 'before'),
       after: textOrNull(c, 'after'),
     })),
-    creates: list(x, 'creates').map((c) => ({
-      row: num(c, 'row'),
-      shortUrl: textOrNull(c, 'shortUrl'),
-      fields: list(c, 'fields').map((f) => ({
+    creates: list(x, 'creates').map((c) => {
+      const fields = list(c, 'fields').map((f) => ({
         field: text(f, 'field'),
         value: text(f, 'value'),
-      })),
-    })),
+      }));
+      // the API requires a domain for every new link
+      const domain = fields.find((f) => f.field === 'domain')?.value;
+      if (domain === undefined) throw new Error(UNEXPECTED_PLAN);
+      return {
+        row: num(c, 'row'),
+        shortUrl: textOrNull(c, 'shortUrl'),
+        domain,
+        fields,
+      };
+    }),
     errors: list(x, 'errors').map((e) => ({
       row: num(e, 'row'),
       column: textOrNull(e, 'column'),

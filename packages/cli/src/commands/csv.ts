@@ -2,6 +2,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { EXIT, UsageError, parseOptions, plural } from '../config.ts';
 import type { Deps } from '../deps.ts';
+import { HttpError } from '../http.ts';
 import { ApiError, slingshotFromEnv } from '../slingshot/client.ts';
 import type { BulkResultView, CsvPlanView } from '../slingshot/types.ts';
 
@@ -10,11 +11,42 @@ const CSV_MAX_CHARS = 1048576;
 
 const USAGE_LINE = 'Usage: slingshot csv export|dry-run|confirm';
 
-function cell(value: string | null): string {
-  return value ?? '(empty)';
+const MAYBE_APPLIED =
+  'Some rows may have been applied. Run slingshot csv dry-run on the same file again to see what is left.';
+
+const EMPTY_SLUG_WARNING =
+  'Rows that create a link with an empty slug are not protected from a second create: remove them from the CSV before you confirm a new plan.';
+
+// Characters that could break a line of output or move the cursor:
+// C0 and C1 controls (CR, LF, tab, escape), DEL and the Unicode line
+// and paragraph separators.
+const UNSAFE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
+const UNSAFE_AFTER_JSON = /[\u007f-\u009f\u2028\u2029]/g;
+
+/**
+ * A value on one line. A value with any unsafe character is printed as
+ * a JSON string, with the characters JSON leaves as they are escaped
+ * too, so a multi-line cell cannot break or fake a line of the plan. A
+ * value that starts with a quote is quoted as well, so it cannot pass
+ * for an escaped one.
+ */
+function oneLine(value: string): string {
+  if (!UNSAFE.test(value) && !value.startsWith('"')) return value;
+  return JSON.stringify(value).replace(
+    UNSAFE_AFTER_JSON,
+    (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`,
+  );
 }
 
-/** The plan, one line per change, new link and error, in row order. */
+function cell(value: string | null): string {
+  return value === null ? '(empty)' : oneLine(value);
+}
+
+/**
+ * The plan in row order: one line per changed field, one per field of a
+ * new link (its domain, and its slug when it has a short URL, are in
+ * the link's name), and one per error.
+ */
 function planLines(plan: CsvPlanView): string[] {
   const rows: { row: number; line: string }[] = [];
   for (const c of plan.changes) {
@@ -24,16 +56,20 @@ function planLines(plan: CsvPlanView): string[] {
     });
   }
   for (const c of plan.creates) {
-    const domain = c.fields.find((f) => f.field === 'domain')?.value;
-    const target =
-      c.shortUrl ?? `random slug on ${domain ?? 'the default domain'}`;
-    rows.push({ row: c.row, line: `Row ${c.row}  new  ${target}` });
+    const target = `Row ${c.row}  new  ${c.shortUrl ?? `random slug on ${c.domain}`}`;
+    const shown = c.fields.filter(
+      (f) => f.field !== 'domain' && !(f.field === 'slug' && c.shortUrl !== null),
+    );
+    if (shown.length === 0) rows.push({ row: c.row, line: target });
+    for (const f of shown) {
+      rows.push({ row: c.row, line: `${target}  ${f.field}: ${oneLine(f.value)}` });
+    }
   }
   for (const e of plan.errors) {
-    const column = e.column === null ? '' : ` (${e.column})`;
+    const column = e.column === null ? '' : ` (${oneLine(e.column)})`;
     rows.push({
       row: e.row,
-      line: `Row ${e.row}  error  ${e.code}${column}: ${e.message}`,
+      line: `Row ${e.row}  error  ${e.code}${column}: ${oneLine(e.message)}`,
     });
   }
   // a stable sort keeps a row's own lines in the order they came
@@ -137,7 +173,24 @@ async function confirmCommand(args: string[], deps: Deps): Promise<number> {
     throw new UsageError('Usage: slingshot csv confirm <planId> <digest>');
   }
   const client = slingshotFromEnv(deps, values['api-url']);
-  const result = await client.confirmPlan(planId, digest);
+  let result: BulkResultView;
+  try {
+    result = await client.confirmPlan(planId, digest);
+  } catch (error) {
+    // A refusal of the whole request (4xx) applied nothing. A 5xx, an
+    // answer that is not JSON, or no answer at all (a network error or
+    // the 180 s timeout, status 0) may come after some rows applied.
+    if (
+      !(error instanceof HttpError) ||
+      (error instanceof ApiError && error.status < 500)
+    ) {
+      throw error;
+    }
+    deps.err(error.message);
+    deps.err(MAYBE_APPLIED);
+    deps.err(EMPTY_SLUG_WARNING);
+    return EXIT.problems;
+  }
   for (const line of confirmLines(result)) deps.out(line);
   return result.refused.length > 0 ? EXIT.problems : EXIT.ok;
 }

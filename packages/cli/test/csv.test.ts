@@ -10,6 +10,12 @@ const env = {
   SLINGSHOT_API_URL: 'https://links.example.com',
   SLINGSHOT_API_TOKEN: 'slt_secret_value',
 };
+// for the --api-url tests: the flag is the only place the URL comes from
+const tokenOnly = { SLINGSHOT_API_TOKEN: 'slt_secret_value' };
+const MAYBE_APPLIED = [
+  'Some rows may have been applied. Run slingshot csv dry-run on the same file again to see what is left.',
+  'Rows that create a link with an empty slug are not protected from a second create: remove them from the CSV before you confirm a new plan.',
+];
 const base = 'https://links.example.com/api/bulk';
 const planId = '0b5c3d3e-5d2c-4b43-9d3e-1a2b3c4d5e6f';
 const digest = 'a'.repeat(64);
@@ -45,9 +51,35 @@ function plan(over: Record<string, unknown> = {}): Record<string, unknown> {
       },
     ],
     creates: [
-      { row: 3, shortUrl: null, fields: [{ field: 'domain', value: 'aconn.me' }] },
-      { row: 5, shortUrl: 'https://aconn.me/new', fields: [] },
-      { row: 6, shortUrl: null, fields: [] },
+      {
+        row: 3,
+        shortUrl: null,
+        fields: [
+          { field: 'domain', value: 'aconn.me' },
+          { field: 'destination', value: 'https://x.test/three' },
+        ],
+      },
+      {
+        row: 5,
+        shortUrl: 'https://aconn.me/new',
+        fields: [
+          { field: 'domain', value: 'aconn.me' },
+          { field: 'slug', value: 'new' },
+          { field: 'destination', value: 'https://x.test/five' },
+          { field: 'title', value: 'Launch' },
+          { field: 'tags', value: 'a|b' },
+        ],
+      },
+      {
+        row: 6,
+        shortUrl: null,
+        fields: [
+          { field: 'domain', value: 'aconn.me' },
+          { field: 'destination', value: 'https://x.test/six' },
+          // a multi-line cell that tries to fake a line of the plan
+          { field: 'title', value: 'Line one\r\nRow 9  new  https://aconn.me/fake' },
+        ],
+      },
     ],
     errors: [
       { row: 4, linkId: null, column: 'status', code: 'invalid_value', message: 'bad' },
@@ -160,10 +192,13 @@ describe('csv dry-run', () => {
     expect(deps.stdout).toEqual([
       'Row 2  https://aconn.me/a  title: (empty) -> Hello',
       'Row 2  https://aconn.me/a  destination: https://x.test/ -> https://y.test/',
-      'Row 3  new  random slug on aconn.me',
+      'Row 3  new  random slug on aconn.me  destination: https://x.test/three',
       'Row 4  error  invalid_value (status): bad',
-      'Row 5  new  https://aconn.me/new',
-      'Row 6  new  random slug on the default domain',
+      'Row 5  new  https://aconn.me/new  destination: https://x.test/five',
+      'Row 5  new  https://aconn.me/new  title: Launch',
+      'Row 5  new  https://aconn.me/new  tags: a|b',
+      'Row 6  new  random slug on aconn.me  destination: https://x.test/six',
+      'Row 6  new  random slug on aconn.me  title: "Line one\\r\\nRow 9  new  https://aconn.me/fake"',
       'Row 7  error  duplicate: twice',
       'Dry run: 2 changes on 1 link, 3 new links, 2 errors, 1 unchanged. Nothing was written.',
       `To apply: slingshot csv confirm ${planId} ${digest}`,
@@ -195,7 +230,7 @@ describe('csv dry-run', () => {
         }),
       ),
     });
-    const deps = testDeps({ env, fetch });
+    const deps = testDeps({ env: tokenOnly, fetch });
     writeFileSync(join(deps.cwd, 'in.csv'), 'x');
     expect(
       await csv(
@@ -206,6 +241,64 @@ describe('csv dry-run', () => {
     expect(deps.stdout[1]).toBe(
       'Dry run: 1 change on 1 link, 0 new links, 0 errors, 0 unchanged. Nothing was written.',
     );
+  });
+
+  it('prints every value on one line, as a JSON string when it needs escaping', async () => {
+    const change = (field: string, before: string | null, after: string | null) => ({
+      row: 2,
+      linkId: 'l1',
+      shortUrl: 'https://aconn.me/a',
+      field,
+      before,
+      after,
+    });
+    const { fetch } = fakeFetch({
+      [route]: jsonReply(
+        200,
+        plan({
+          changes: [
+            change('title', 'a\nb', 'tab\there'),
+            change('og_title_override', '"quoted"', 'esc\u001b[2J'),
+            change('og_description_override', 'line\u2028sep', 'next\u0085line'),
+          ],
+          // a new link with nothing to show but its name
+          creates: [{ row: 3, shortUrl: null, fields: [{ field: 'domain', value: 'aconn.me' }] }],
+          errors: [
+            { row: 4, linkId: null, column: 'ti\ntle', code: 'invalid_value', message: 'bad\r\nRow 5  new  x' },
+          ],
+        }),
+      ),
+    });
+    const deps = testDeps({ env, fetch });
+    writeFileSync(join(deps.cwd, 'in.csv'), 'x');
+    expect(await csv(['dry-run', 'in.csv'], deps)).toBe(1);
+    expect(deps.stdout.slice(0, 5)).toEqual([
+      'Row 2  https://aconn.me/a  title: "a\\nb" -> "tab\\there"',
+      'Row 2  https://aconn.me/a  og_title_override: "\\"quoted\\"" -> "esc\\u001b[2J"',
+      'Row 2  https://aconn.me/a  og_description_override: "line\\u2028sep" -> "next\\u0085line"',
+      'Row 3  new  random slug on aconn.me',
+      'Row 4  error  invalid_value ("ti\\ntle"): "bad\\r\\nRow 5  new  x"',
+    ]);
+    for (const line of deps.stdout) expect(line).not.toMatch(/[\r\n\u001b\u0085\u2028]/);
+  });
+
+  it('refuses a plan with a new link that has no domain', async () => {
+    const { fetch } = fakeFetch({
+      [route]: jsonReply(
+        200,
+        plan({
+          creates: [
+            { row: 3, shortUrl: null, fields: [{ field: 'destination', value: 'https://x.test/' }] },
+          ],
+        }),
+      ),
+    });
+    const deps = testDeps({ env, fetch });
+    writeFileSync(join(deps.cwd, 'in.csv'), 'x');
+    await expect(csv(['dry-run', 'in.csv'], deps)).rejects.toThrow(
+      'The API sent a plan in an unexpected shape.',
+    );
+    expect(deps.stdout).toEqual([]);
   });
 
   it('prints no confirm line when the plan has no items', async () => {
@@ -289,30 +382,83 @@ describe('csv confirm', () => {
     expect(JSON.parse(calls[0]?.body ?? '')).toEqual({ digest });
   });
 
-  it('exits 0 when nothing is refused, with a 180 s signal', async () => {
+  it('exits 0 when nothing is refused, and sends the 180 s signal', async () => {
     const timeout = vi.spyOn(AbortSignal, 'timeout');
-    const { fetch } = fakeFetch({
+    const { fetch: answer } = fakeFetch({
       [route]: jsonReply(200, { planId, applied: [], refused: [] }),
     });
-    const deps = testDeps({ env, fetch });
+    const signals: unknown[] = [];
+    const fetch: typeof answer = (input, init) => {
+      signals.push(init?.signal);
+      return answer(input, init);
+    };
+    const deps = testDeps({ env: tokenOnly, fetch });
     expect(
       await csv(
         ['confirm', planId, digest, '--api-url', 'https://links.example.com'],
         deps,
       ),
     ).toBe(0);
-    expect(timeout).toHaveBeenCalledWith(180000);
+    // one signal, the 180 s one, and not the 30 s default
+    expect(timeout.mock.calls).toEqual([[180000]]);
+    expect(signals).toHaveLength(1);
+    expect(signals[0]).toBe(timeout.mock.results[0]?.value);
     expect(deps.stdout).toEqual(['Applied 0, refused 0.']);
   });
 
-  it('is sent once even on a 503', async () => {
+  it('is sent once even on a 503, and says some rows may have been applied', async () => {
     const { fetch, calls } = fakeFetch({
       [route]: jsonReply(503, { error: { code: 'busy', message: 'Busy.' } }),
     });
     const deps = testDeps({ env, fetch });
     expect(await csv(['confirm', planId, digest], deps)).toBe(1);
     expect(calls).toHaveLength(1);
-    expect(deps.stderr).toEqual(['Busy.']);
+    expect(deps.stderr).toEqual(['Busy.', ...MAYBE_APPLIED]);
+  });
+
+  it.each([
+    ['a network error', new TypeError('fetch failed')],
+    ['the 180 s timeout', new DOMException('timed out', 'TimeoutError')],
+  ])('says some rows may have been applied after %s', async (_name, error) => {
+    let calls = 0;
+    const deps = testDeps({
+      env,
+      fetch: () => {
+        calls += 1;
+        return Promise.reject(error);
+      },
+    });
+    expect(await csv(['confirm', planId, digest], deps)).toBe(1);
+    expect(calls).toBe(1);
+    expect(deps.stderr).toEqual(['could not reach links.example.com', ...MAYBE_APPLIED]);
+    expect(deps.stdout).toEqual([]);
+  });
+
+  it('says some rows may have been applied after an answer that is not JSON', async () => {
+    const { fetch } = fakeFetch({ [route]: new Response('<html>', { status: 200 }) });
+    const deps = testDeps({ env, fetch });
+    expect(await csv(['confirm', planId, digest], deps)).toBe(1);
+    expect(deps.stderr).toEqual([
+      'links.example.com sent a response that is not JSON',
+      ...MAYBE_APPLIED,
+    ]);
+  });
+
+  it('reports a refusal of the whole request without the warning', async () => {
+    const { fetch } = fakeFetch({
+      [route]: jsonReply(409, {
+        error: { code: 'plan_applied', message: 'The plan was already applied.' },
+      }),
+    });
+    const deps = testDeps({ env, fetch });
+    expect(await csv(['confirm', planId, digest], deps)).toBe(1);
+    expect(deps.stderr).toEqual(['The plan was already applied.']);
+  });
+
+  it('lets an answer in an unexpected shape surface', async () => {
+    const { fetch } = fakeFetch({ [route]: jsonReply(200, { planId }) });
+    const deps = testDeps({ env, fetch });
+    await expect(csv(['confirm', planId, digest], deps)).rejects.toThrow('unexpected shape');
   });
 
   it('refuses missing or extra arguments', async () => {

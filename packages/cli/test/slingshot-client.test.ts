@@ -410,6 +410,16 @@ describe('SlingshotClient CSV calls', () => {
     });
     const client = make(fetch);
     expect((await client.csvDryRun('x')).planId).toBe(planId);
+    const withCreate = {
+      ...plan,
+      creates: [{ row: 2, shortUrl: null, fields: [{ field: 'domain', value: 'aconn.me' }] }],
+    };
+    const { fetch: createFetch } = fakeFetch({
+      [`POST ${base}/api/bulk/csv/dry-run`]: jsonReply(200, withCreate),
+    });
+    expect((await make(createFetch).csvDryRun('x')).creates).toEqual([
+      { row: 2, shortUrl: null, domain: 'aconn.me', fields: [{ field: 'domain', value: 'aconn.me' }] },
+    ]);
     expect(await client.confirmPlan(planId, 'd')).toEqual({ planId, applied: [], refused: [] });
   });
 
@@ -419,6 +429,8 @@ describe('SlingshotClient CSV calls', () => {
     [{ ...plan, changes: [1] }],
     [{ ...plan, changes: 'x' }],
     [{ ...plan, planId: 1 }],
+    // a new link always has a domain field
+    [{ ...plan, creates: [{ row: 2, shortUrl: null, fields: [{ field: 'destination', value: 'https://x.test/' }] }] }],
   ])('rejects a malformed plan %#', async (answer) => {
     const { fetch } = fakeFetch({ [`POST ${base}/api/bulk/csv/dry-run`]: jsonReply(200, answer) });
     await expect(make(fetch).csvDryRun('x')).rejects.toThrow('unexpected shape');
