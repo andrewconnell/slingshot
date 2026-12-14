@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ApiFailure } from '../src/service/errors';
 import { resolveRange } from '../src/stats/service';
-import { callApi, createDomainViaApi, createLinkViaApi, newAccount } from './helpers/api';
+import { callApi, createDomainViaApi, createLinkViaApi, freshHost, newAccount } from './helpers/api';
 import { seedBreakdown, seedDaily } from './helpers/clicks';
 import { callTool } from './helpers/mcp';
 
@@ -225,6 +225,145 @@ describe('GET /stats for a tag or a domain', () => {
   });
 });
 
+// Daily rows for each day from `from` to `to`, inclusive.
+function days(
+  from: string,
+  to: string,
+  source: 'edge' | 'shortio',
+  clicks = 1,
+): Array<[string, 'edge' | 'shortio', number]> {
+  const rows: Array<[string, 'edge' | 'shortio', number]> = [];
+  for (let t = Date.parse(`${from}T00:00:00Z`); t <= Date.parse(`${to}T00:00:00Z`); t += 86_400_000) {
+    rows.push([new Date(t).toISOString().slice(0, 10), source, clicks]);
+  }
+  return rows;
+}
+
+describe('GET /stats cutovers', () => {
+  const RANGE = 'from=2027-01-01&to=2027-01-31';
+
+  it('marks the first edge day of a domain with short.io history, all-time', async () => {
+    const { token, host, link } = await setup();
+    await seedDaily(link.id, [
+      ...days('2027-01-01', '2027-01-10', 'shortio'),
+      ...days('2027-01-08', '2027-01-12', 'edge'),
+    ]);
+    const res = await callApi(token, 'GET', `/stats?link=${link.id}&${RANGE}`);
+    expect(res.status).toBe(200);
+    expect(res.body.cutovers).toEqual([{ domain: host, date: '2027-01-08' }]);
+    const later = await callApi(token, 'GET', `/stats?link=${link.id}&from=2027-03-01&to=2027-03-31`);
+    expect(later.body.cutovers).toEqual([{ domain: host, date: '2027-01-08' }]);
+  });
+
+  it('takes the first edge day over every link of the domain, not only the charted one', async () => {
+    const { token, host, link } = await setup();
+    const sibling = await linkOn(token, host);
+    await seedDaily(link.id, [
+      ...days('2027-01-01', '2027-01-10', 'shortio'),
+      ['2027-01-08', 'edge', 4],
+    ]);
+    await seedDaily(sibling.id, [['2027-01-06', 'edge', 1]]);
+    const res = await callApi(token, 'GET', `/stats?link=${link.id}&${RANGE}`);
+    expect(res.body.cutovers).toEqual([{ domain: host, date: '2027-01-06' }]);
+  });
+
+  it('lists nothing for edge clicks only', async () => {
+    const { token, link } = await setup();
+    await seedDaily(link.id, days('2027-01-08', '2027-01-12', 'edge'));
+    const res = await callApi(token, 'GET', `/stats?link=${link.id}&${RANGE}`);
+    expect(res.body.cutovers).toEqual([]);
+  });
+
+  it('lists nothing, not a null date, for short.io history only', async () => {
+    const { token, host, link } = await setup();
+    await seedDaily(link.id, days('2027-01-01', '2027-01-10', 'shortio'));
+    for (const query of [`link=${link.id}`, `domain=${host}`]) {
+      const res = await callApi(token, 'GET', `/stats?${query}&${RANGE}`);
+      expect(res.status).toBe(200);
+      expect(res.body.cutovers, query).toEqual([]);
+    }
+  });
+
+  it('ignores an edge day with no clicks', async () => {
+    const { token, host, link } = await setup();
+    await seedDaily(link.id, [
+      ['2027-01-02', 'shortio', 5],
+      ['2027-01-05', 'edge', 0],
+      ['2027-01-08', 'edge', 2],
+    ]);
+    const res = await callApi(token, 'GET', `/stats?link=${link.id}&${RANGE}`);
+    expect(res.body.cutovers).toEqual([{ domain: host, date: '2027-01-08' }]);
+  });
+
+  it('ignores a short.io day with no clicks', async () => {
+    const { token, host, link } = await setup();
+    await seedDaily(link.id, [
+      ['2027-01-02', 'shortio', 0],
+      ['2027-01-08', 'edge', 2],
+    ]);
+    for (const query of [`link=${link.id}`, `domain=${host}`]) {
+      const res = await callApi(token, 'GET', `/stats?${query}&${RANGE}`);
+      expect(res.status).toBe(200);
+      expect(res.body.cutovers, query).toEqual([]);
+    }
+  });
+
+  it('lists a domain once when one link has the history and another the edge clicks', async () => {
+    const { token, host, link } = await setup();
+    const edgeOnly = await linkOn(token, host);
+    await seedDaily(link.id, days('2027-01-01', '2027-01-10', 'shortio'));
+    await seedDaily(edgeOnly.id, [
+      ['2027-01-09', 'edge', 3],
+      ['2027-01-11', 'edge', 1],
+    ]);
+    // another domain of the account, with its own cutover, is out of scope
+    const host2 = await createDomainViaApi(token);
+    const elsewhere = await linkOn(token, host2);
+    await seedDaily(elsewhere.id, [
+      ['2027-01-01', 'shortio', 1],
+      ['2027-01-02', 'edge', 1],
+    ]);
+    const res = await callApi(token, 'GET', `/stats?domain=${host}&${RANGE}`);
+    expect(res.body.cutovers).toEqual([{ domain: host, date: '2027-01-09' }]);
+  });
+
+  it('lists each domain of a tag, ordered by date', async () => {
+    const { token, host, link } = await setup(['t']);
+    const host2 = await createDomainViaApi(token);
+    const second = await linkOn(token, host2, ['t']);
+    await seedDaily(link.id, [
+      ['2027-01-01', 'shortio', 1],
+      ['2027-01-20', 'edge', 1],
+    ]);
+    await seedDaily(second.id, [
+      ['2027-01-01', 'shortio', 1],
+      ['2027-01-04', 'edge', 1],
+    ]);
+    const res = await callApi(token, 'GET', `/stats?tag=t&${RANGE}`);
+    expect(res.body.cutovers).toEqual([
+      { domain: host2, date: '2027-01-04' },
+      { domain: host, date: '2027-01-20' },
+    ]);
+  });
+
+  it('orders domains with the same cutover day by hostname', async () => {
+    const { token } = await newAccount();
+    const hosts = [freshHost(), freshHost()];
+    for (const hostname of hosts) {
+      await createDomainViaApi(token, hostname);
+      const link = await linkOn(token, hostname, ['same']);
+      await seedDaily(link.id, [
+        ['2027-01-01', 'shortio', 1],
+        ['2027-01-05', 'edge', 1],
+      ]);
+    }
+    const res = await callApi(token, 'GET', `/stats?tag=same&${RANGE}`);
+    expect(res.body.cutovers).toEqual(
+      [...hosts].sort().map((domain) => ({ domain, date: '2027-01-05' })),
+    );
+  });
+});
+
 describe('GET /stats refusals', () => {
   it('needs exactly one subject', async () => {
     const { token, link } = await setup();
@@ -345,7 +484,7 @@ describe('GET /stats/top-links', () => {
 
 describe('stats tools', () => {
   it('get_stats summarises a link range', async () => {
-    const { token, link } = await setup();
+    const { token, host, link } = await setup();
     await seedDaily(link.id, [
       ['2026-12-01', 'edge', 3],
       ['2026-11-30', 'shortio', 5],
@@ -358,7 +497,10 @@ describe('stats tools', () => {
     });
     expect(res.isError, res.text[0]).toBe(false);
     expect(res.structured.totals.clicks).toBe(9);
-    expect(res.text[0]).toBe('9 clicks from 2026-11-30 to 2026-12-01 (edge 3, short.io 6).');
+    // short.io history and edge clicks: the summary names the cutover
+    expect(res.text[0]).toBe(
+      `9 clicks from 2026-11-30 to 2026-12-01 (edge 3, short.io 6). Cutover from short.io: ${host} on 2026-12-01.`,
+    );
   });
 
   it('get_stats says 1 click in the singular', async () => {
@@ -370,6 +512,46 @@ describe('stats tools', () => {
       to: '2026-12-01',
     });
     expect(res.text[0]).toBe('1 click from 2026-12-01 to 2026-12-01 (edge 1, short.io 0).');
+  });
+
+  it('get_stats names each cutover in its summary', async () => {
+    const { token, host, link } = await setup(['t']);
+    const host2 = await createDomainViaApi(token);
+    const second = await linkOn(token, host2, ['t']);
+    await seedDaily(link.id, [
+      ['2027-01-01', 'shortio', 2],
+      ['2027-01-08', 'edge', 3],
+    ]);
+    const one = await callTool(token, 'get_stats', {
+      link: link.id,
+      from: '2027-01-01',
+      to: '2027-01-31',
+    });
+    expect(one.isError, one.text[0]).toBe(false);
+    expect(one.text[0]).toBe(
+      `5 clicks from 2027-01-01 to 2027-01-31 (edge 3, short.io 2). Cutover from short.io: ${host} on 2027-01-08.`,
+    );
+    await seedDaily(second.id, [
+      ['2027-01-01', 'shortio', 1],
+      ['2027-01-04', 'edge', 1],
+    ]);
+    const two = await callTool(token, 'get_stats', { tag: 't', from: '2027-01-01', to: '2027-01-31' });
+    expect(two.text[0]).toBe(
+      `7 clicks from 2027-01-01 to 2027-01-31 (edge 4, short.io 3). Cutover from short.io: ${host2} on 2027-01-04. Cutover from short.io: ${host} on 2027-01-08.`,
+    );
+    expect(two.structured.cutovers).toEqual([
+      { domain: host2, date: '2027-01-04' },
+      { domain: host, date: '2027-01-08' },
+    ]);
+  });
+
+  it('get_stats refuses input that fails its schema', async () => {
+    const { token } = await newAccount();
+    for (const args of [{ link: 'not-a-uuid' }, { tag: 't', from: 20270101 }, { tag: 't', x: 1 }]) {
+      const res = await callTool(token, 'get_stats', args);
+      expect(res.isError, JSON.stringify(args)).toBe(true);
+      expect(res.text[0], JSON.stringify(args)).toContain('Input validation error');
+    }
   });
 
   it('get_stats without a subject is invalid_request', async () => {

@@ -1,3 +1,4 @@
+import { csv } from './commands/csv.ts';
 import { domain } from './commands/domain-attach.ts';
 import { importHistory, probeHistory } from './commands/history.ts';
 import { importLinks } from './commands/import-links.ts';
@@ -15,6 +16,7 @@ export type Command = (args: string[], deps: Deps) => Promise<number>;
 
 // Each command task adds its entry here and its line to USAGE.
 export const COMMANDS: Record<string, Command> = {
+  csv,
   domain,
   'import-history': importHistory,
   'import-links': importLinks,
@@ -36,6 +38,8 @@ Commands:
                   (--via <verify hostname> before, --live after)
   domain attach   Attach a hostname to the redirect Worker
                   (--replace-records at cutover, --dry-run to preview)
+  csv             Export links as CSV, dry-run an edited CSV, confirm the plan
+                  (csv export --out <file>, csv dry-run <file>, csv confirm <planId> <digest>)
   whoami          Check the API token and show the account
   help            Show this help
   --version       Print the version`;

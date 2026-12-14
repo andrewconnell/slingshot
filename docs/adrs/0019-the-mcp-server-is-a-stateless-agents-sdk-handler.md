@@ -62,7 +62,7 @@ The admin Worker must serve an MCP server at `/mcp` whose tools manage links, te
 | Rationale | Nothing in scope needs a session, and the stateless handler is the SDK's supported way to serve MCP from a Worker, with no binding to add |
 | Rejected Alternatives | Option 1 (deprecated, and a DO binding and migration for features no tool uses); Option 2 (re-implements a moving protocol) |
 | Key Assumptions | MCP clients send `POST` and can live without a server-initiated stream. `agents` 0.36.0 and `@modelcontextprotocol/server` 2.4.0 stay pinned exact |
-| Implementation Outline | `packages/admin/src/mcp/handler.ts` (`mcpHandler`), `src/mcp/server.ts` (factory and registrars), `src/mcp/result.ts` (result shapes), `src/mcp/tools/*.ts` (28 tools) |
+| Implementation Outline | `packages/admin/src/mcp/handler.ts` (`mcpHandler`), `src/mcp/server.ts` (factory and registrars), `src/mcp/result.ts` (result shapes), `src/mcp/tools/*.ts` (32 tools) |
 | Approval | 2026-12-13 |
 
 The rules:
@@ -98,7 +98,11 @@ Risks & Mitigations:
 
 Follow-Up Actions:
 
-- Issue [#7](https://github.com/andrewconnell/slingshot/issues/7) registers its MCP Apps resources and CSV tools through `MCP_REGISTRARS`.
+- Done in issue [#7](https://github.com/andrewconnell/slingshot/issues/7): `registerCsvTools`, `registerEditorTools` and `registerAppResources` (the MCP Apps `ui://` resources, ADR [0021](0021-mcp-apps-are-self-contained-views-served-by-the-admin-worker.md)) are appended to `MCP_REGISTRARS`, with no change to the handler, auth or transport.
+
+## Amendments
+
+- 2026-12-13, issue [#7](https://github.com/andrewconnell/slingshot/issues/7): the server has 32 tools (`csv_export`, `csv_dry_run`, `open_link_editor` and the app-only `preview_open_graph` were added) and four `ui://` resources. `registerAppResources` stays last in `MCP_REGISTRARS`. `toolResult` takes `{ jsonText: false }` to leave out the JSON text block for a result too large to send twice (`preview_open_graph`'s image). The Follow-Up Actions were updated in place; the decision is unchanged.
 
 ## References
 

@@ -1,9 +1,12 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import { PRODUCT_VERSION } from '../discovery';
 import type { ServiceContext } from '../service/context';
+import { registerAppResources } from './apps/views';
 import { registerAccountTools } from './tools/account';
 import { registerBulkTools } from './tools/bulk';
+import { registerCsvTools } from './tools/csv';
 import { registerDomainTools } from './tools/domains';
+import { registerEditorTools } from './tools/editor';
 import { registerLinkTools } from './tools/links';
 import { registerReportTools } from './tools/reports';
 import { registerStatsTools } from './tools/stats';
@@ -15,8 +18,8 @@ import { registerTokenTools } from './tools/tokens';
 // service context.
 export type ToolRegistrar = (server: McpServer, ctx: ServiceContext) => void;
 
-// Every module's registrar, in order. Tasks that add tools, and issue
-// #7's UI resources, append theirs here.
+// Every module's registrar, in order. Tasks that add tools append
+// theirs before registerAppResources, which serves the MCP Apps views.
 export const MCP_REGISTRARS: readonly ToolRegistrar[] = [
   registerAccountTools,
   registerLinkTools,
@@ -27,10 +30,13 @@ export const MCP_REGISTRARS: readonly ToolRegistrar[] = [
   registerStatsTools,
   registerReportTools,
   registerBulkTools,
+  registerCsvTools,
+  registerEditorTools,
+  registerAppResources,
 ];
 
 export const SERVER_INSTRUCTIONS =
-  'Slingshot manages shortlinks. Links are addressed by id; use search_links or get_link with a shortUrl to find one. Slugs are case-sensitive. For changes to many links, call bulk_dry_run, show the result, then call bulk_confirm with its planId and digest.';
+  'Slingshot manages shortlinks. Links are addressed by id; use search_links or get_link with a shortUrl to find one. Slugs are case-sensitive. For changes to many links, call bulk_dry_run, show the result, then call bulk_confirm with its planId and digest. To edit many links in a spreadsheet, call csv_export, edit the CSV, call csv_dry_run with the whole text, show the result, then call bulk_confirm.';
 
 // A fresh server for one request, with every registrar's tools.
 export function createSlingshotServer(

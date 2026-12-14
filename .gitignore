@@ -3,6 +3,8 @@ node_modules/
 .build/
 dist/
 .wrangler/
+# generated at build time (packages/admin/build-apps.mts)
+*.gen.ts
 .dev.vars
 *.log
 *.local.*

@@ -50,6 +50,38 @@ const breakdownSql = (linkSet: string, rowFilter: string) => `
   ) WHERE rank <= ${BREAKDOWN_TOP}
   ORDER BY dimension, clicks DESC, value`;
 
+// The short.io cutover of each domain that has an in-scope link with
+// short.io history: the domain's first day with edge clicks, over all
+// of its links and all time (the redirect Worker records nothing for a
+// domain before its DNS moves). A domain with no edge clicks yet has
+// no group, so it is absent rather than listed with a null day. The
+// alias is `cutover`, not `date`: a bare `date` in a HAVING or ORDER BY
+// can resolve to the column c.date.
+//
+// Each link's first edge day is one lookup on the click_daily primary
+// key (link_id, date, source): rows in date order, stopping at the
+// first match. The short.io check stops at a link's first such row
+// too, so neither scans a link's whole history.
+const cutoverSql = (linkSet: string) => `
+  SELECT d.hostname AS domain, MIN(f.first_edge) AS cutover
+    FROM (
+      SELECT l.domain_id AS domain_id,
+             (SELECT c.date FROM click_daily c
+               WHERE c.link_id = l.id AND c.source = 'edge' AND c.clicks > 0
+               ORDER BY c.date LIMIT 1) AS first_edge
+        FROM link l
+       WHERE l.domain_id IN (
+         SELECT hl.domain_id FROM link hl
+          WHERE hl.id IN (${linkSet})
+            AND EXISTS (
+              SELECT 1 FROM click_daily h
+               WHERE h.link_id = hl.id AND h.source = 'shortio' AND h.clicks > 0))
+    ) f
+    JOIN domain d ON d.id = f.domain_id
+   WHERE f.first_edge IS NOT NULL
+   GROUP BY d.id
+   ORDER BY cutover, domain`;
+
 function emptyBreakdowns(): Breakdowns {
   return { country: [], referrer_host: [], browser: [], os: [], device_class: [] };
 }
@@ -101,7 +133,7 @@ export async function getStats(ctx: ServiceContext, query: StatsQueryInput): Pro
 
   const linkSet = LINK_SET(filter.where);
   const db = ctx.env.DB;
-  const [daily, dated, imported] = await db.batch([
+  const [daily, dated, imported, cutovers] = await db.batch([
     db
       .prepare(
         `SELECT date, source, SUM(clicks) AS clicks FROM click_daily
@@ -115,6 +147,7 @@ export async function getStats(ctx: ServiceContext, query: StatsQueryInput): Pro
     db
       .prepare(breakdownSql(linkSet, "period = 'all' AND source = 'shortio'"))
       .bind(...filter.values),
+    db.prepare(cutoverSql(linkSet)).bind(...filter.values),
   ]);
 
   const days = new Map<string, { date: string; edge: number; shortio: number }>();
@@ -132,6 +165,10 @@ export async function getStats(ctx: ServiceContext, query: StatsQueryInput): Pro
     to,
     totals,
     daily: [...days.values()],
+    cutovers: (cutovers!.results as Array<{ domain: string; cutover: string }>).map((row) => ({
+      domain: row.domain,
+      date: row.cutover,
+    })),
     breakdowns: breakdownsOf(dated!.results as unknown as BreakdownRow[]),
     importedBreakdowns: breakdownsOf(imported!.results as unknown as BreakdownRow[]),
   };

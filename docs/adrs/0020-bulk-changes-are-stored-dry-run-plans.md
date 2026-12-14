@@ -70,11 +70,11 @@ The rules:
 - **Operations and filter.** `addTag`, `removeTag`, `moveDomain` and `setExpiry` (an ISO date or `null`), applied to every link the search filter (without paging) matches. At least one filter key is required (`400 filter_required`), so "every link" is never one call. A `moveDomain` to a domain not in the account is `400 unknown_domain`.
 - **At most 100 links** (`BULK_MAX_LINKS`). More matches → `400 too_many_links` before anything is stored. Why: each row costs at most 6 D1 queries (the link read, the target domain and slug checks on a move, the write batch, and the reconcile's two reads) and at most 8 KV operations (put and delete, each retried once, plus the reconcile's two keys), so 100 rows stay under 1,000 of each with room for the plan reads. Reconciles run in `waitUntil` after a 10 s delay.
 - **The dry run writes no link.** It reads the matching links once, newest first, and decides per link: unchanged, an error (`too_many_tags`, `slug_taken` when the target or an earlier row of the same plan already has the slug, `destination_loops`, `invalid_schedule`), or a change with its exact `updateLink` input. Errors never enter the plan, so a confirm cannot half-move a pair of links with the same slug.
-- **The stored plan.** `bulk_plan.items_json` holds `[{ id, updatedAt, shortUrl, input }]` for the changes only. `digest` is the lowercase hex SHA-256 of the UTF-8 `JSON.stringify({ v: 1, accountId, operation, items })`. `expires_at` is 15 minutes after the dry run (`BULK_PLAN_TTL_MS`). A filter that matches nothing stores an empty plan, and confirming it applies nothing.
+- **The stored plan.** `bulk_plan.items_json` holds `[{ id, updatedAt, shortUrl, input }]` for the changes only. A CSV plan also holds create items, and its items carry a `row` (see [Amendments](#amendments)). `digest` is the lowercase hex SHA-256 of the UTF-8 `JSON.stringify({ v: 1, accountId, operation, items })`. `expires_at` is 15 minutes after the dry run (`BULK_PLAN_TTL_MS`). A filter that matches nothing stores an empty plan, and confirming it applies nothing.
 - **Pruning.** Each dry run that stores a plan first deletes the account's plans whose 15 minutes have passed, confirmed or not. A refused dry run (`filter_required`, `too_many_links`, `unknown_domain`) stores nothing and prunes nothing. Confirming such a plan then answers `404 not_found`, not `409 plan_expired` or `409 plan_applied`.
 - **The confirm.** Order: unknown plan → `404 not_found`; digest differs → `400 digest_mismatch`; then one guarded `UPDATE` sets `applied_at` only if it is unset and the plan has not expired. If it changes no row, a re-read answers `409 plan_applied` or `409 plan_expired`. Two confirms can never both apply.
 - **Per-row apply.** Each item runs `updateLink(ctx, id, input, { expectUpdatedAt: updatedAt, batchId: planId })` in plan order. `expectUpdatedAt` different from the row it reads is the existing `409 conflict`, and the same `updated_at` guards every statement of the batch, so a change landing at any point after the dry run is refused. A refused row is reported as `changed` (edited since), `gone` (deleted since), or the write's own code; the others apply. `batchId` is written to `change_log.batch_id`.
-- **Result rows.** `applied` and `refused` carry the dry run's `shortUrl`, so after a `moveDomain` it is the old URL; the link id identifies the link.
+- **Result rows.** `applied` and `refused` carry the dry run's `shortUrl`, so after a `moveDomain` it is the old URL; the link id identifies the link. A refused new link of a CSV plan has `linkId: null`, and `shortUrl: null` when its slug was to be random (see [Amendments](#amendments)).
 - **A fault mid-confirm.** A failure that is not a refusal answers `500`. Rows already applied stay applied and the plan stays claimed; find them with `change_log.batch_id = <planId>` and run a new dry run for the rest.
 
 ## Consequences
@@ -100,7 +100,16 @@ Risks & Mitigations:
 
 Follow-Up Actions:
 
-- Issue [#7](https://github.com/andrewconnell/slingshot/issues/7) reuses `bulk_plan` and `applyBulk`'s loop for CSV apply.
+- Done in issue [#7](https://github.com/andrewconnell/slingshot/issues/7): CSV apply stores its plans in `bulk_plan` and confirms them through `applyBulk` (ADR [0022](0022-csv-bulk-edit-format-and-apply.md)).
+
+## Amendments
+
+- 2026-12-13, issue [#7](https://github.com/andrewconnell/slingshot/issues/7) (CSV bulk edit, ADR [0022](0022-csv-bulk-edit-format-and-apply.md)). The decision is unchanged. The Stored plan and Result rows rules and the Follow-Up Actions were updated in place. What changed:
+  - **Plan items are a union.** An update item keeps this ADR's shape, `{ id, updatedAt, shortUrl, input }`, with an optional `row`. A create item is `{ create: true, row, shortUrl, input }`, where `shortUrl` is `null` when the slug is picked at confirm. Only a CSV plan has `row` or create items.
+  - **CSV plans reuse `bulk_plan`.** Their `operation_json` is `{"kind":"csv"}` and their `filter_json` is `{}`. The digest formula is unchanged. A filter plan's items have no `row` or `create` key, so filter-plan digests are the same as before.
+  - **`createLink` takes `{ batchId }`.** `applyBulk` applies a create item with `createLink(ctx, { ...input, source: 'created' }, { batchId: planId })`, so its `change_log` row carries the plan id, like an update's.
+  - **Result contract.** `applied` and `refused` rows carry an optional `row` (CSV plans only). A refused row's `linkId` and `shortUrl` are nullable: a refused create has `linkId: null`, and `shortUrl: null` when its slug was to be random. It keeps the write's own code, for example `slug_taken` or `unknown_domain`. An applied create's `linkId` and `shortUrl` are the new link's. Clients that read `BulkResult` must accept `null` in those two fields.
+  - **Size.** A create costs at most 7 D1 queries (the domain, up to 5 slug checks, the insert batch) and 2 KV operations, so the 100-item limit still fits one invocation. A CSV plan also allows at most 25 items that fetch OpenGraph data (`too_many_fetches`).
 
 ## References
 

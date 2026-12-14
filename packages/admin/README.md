@@ -87,7 +87,7 @@ A token is `slt_` plus 43 base64url characters (32 random bytes). Only its SHA-2
 
 ## MCP server
 
-The MCP server is at `https://<admin host>/mcp`, over streamable HTTP. Its tools call the same services as the REST API, in-process, and validate their input with the same zod schemas, so a tool and its REST operation answer the same way. The design is in ADR [0019](../../docs/adrs/0019-the-mcp-server-is-a-stateless-agents-sdk-handler.md).
+The MCP server is at `https://<admin host>/mcp`, over streamable HTTP. Its 32 tools call the same services as the REST API, in-process, and validate their input with the same zod schemas, so a tool and its REST operation answer the same way. It also serves four [MCP Apps](#mcp-apps) views as `ui://` resources. The design is in ADR [0019](../../docs/adrs/0019-the-mcp-server-is-a-stateless-agents-sdk-handler.md).
 
 ### Connect a client
 
@@ -102,7 +102,7 @@ A request with an `Origin` header (a browser page) is refused with `403` unless 
 
 ### Tools
 
-The Kind column is the tool's annotations: read-only is `readOnlyHint: true`, writes is `readOnlyHint: false` with `destructiveHint: false`, and destructive is `readOnlyHint: false` with `destructiveHint: true`, which a client may ask the user to approve. `bulk_dry_run` is read-only: it stores its plan but writes no link.
+The Kind column is the tool's annotations: read-only is `readOnlyHint: true`, writes is `readOnlyHint: false` with `destructiveHint: false`, and destructive is `readOnlyHint: false` with `destructiveHint: true`, which a client may ask the user to approve. `bulk_dry_run` and `csv_dry_run` are read-only: they store a plan but write no link. A tool with a view in the [MCP Apps](#mcp-apps) table also opens that view in a host that supports MCP Apps.
 
 | Tool | What it does | REST operation | Kind |
 | --- | --- | --- | --- |
@@ -133,7 +133,11 @@ The Kind column is the tool's annotations: read-only is `readOnlyHint: true`, wr
 | `not_found_report` | The paths that answered not found in a range | `GET /api/reports/not-found` | read-only |
 | `health_report` | Health and schedule counts and the links with a problem | `GET /api/reports/health` | read-only |
 | `bulk_dry_run` | Plans one change to every link a filter matches and stores the plan. Writes no link | `POST /api/bulk/dry-run` | read-only |
-| `bulk_confirm` | Applies a stored plan by `planId` and `digest` | `POST /api/bulk/{planId}/apply` | destructive |
+| `bulk_confirm` | Applies a stored plan, from `bulk_dry_run` or `csv_dry_run`, by `planId` and `digest` | `POST /api/bulk/{planId}/apply` | destructive |
+| `csv_export` | Exports the links the [search](#search) filters match (at most 1000) as CSV. Returns `{ csv, rows }` (see [Bulk edit by CSV](#bulk-edit-by-csv)) | `GET /api/bulk/export` | read-only |
+| `csv_dry_run` | Plans an edited CSV (`{ csv }`) and stores the plan. Writes no link | `POST /api/bulk/csv/dry-run` | read-only |
+| `open_link_editor` | Opens the link editor: an existing link by `id`, or a new link with an optional `destination` and `domain`. Returns `{ link, prefill, domains }` | `GET /api/links/{id}` plus `GET /api/domains` | read-only |
+| `preview_open_graph` | App-only (`visibility: ["app"]`): the link editor's preview. A `destination`'s OpenGraph card and an `image` (the given one, else the card's) as a data URL. Stores nothing | `GET /api/og-preview` | read-only |
 
 Tool inputs take JSON numbers, not strings. An unknown key or a value the schema refuses gets an `isError` result whose text starts with `Input validation error:`, and the tool does not run.
 
@@ -145,7 +149,45 @@ A tool that succeeds returns:
 1. A text block with the data as JSON, for clients that ignore structured content.
 1. `structuredContent`: the same data as an object, the shape of the matching REST response (`{ link }`, `{ links, nextCursor }`, the `Stats` object, and so on, as `/openapi.json` publishes them).
 
+`preview_open_graph` leaves out the JSON text block, so its image is not sent twice.
+
 A refusal returns `isError: true`, a text block `<code>: <message>` and `structuredContent: { "error": { "code", "message" } }`, with the same codes and messages as the REST API (see [Error codes](#error-codes)). Any other failure returns `internal_error: Something went wrong.` and logs only the tool name and the error name, never the input or the error message.
+
+### MCP Apps
+
+A host that supports MCP Apps (SEP-1865, protocol `2026-01-26`) shows a view in a sandboxed iframe with the result of the tool that opens it. The design is in ADR [0021](../../docs/adrs/0021-mcp-apps-are-self-contained-views-served-by-the-admin-worker.md).
+
+| View | Resource | Opened by | What it shows and calls |
+| --- | --- | --- | --- |
+| Link editor | `ui://slingshot/link-editor.html` | `open_link_editor` | A form for a new or an existing link, with a preview of its OpenGraph card. Saves with `create_link` or `update_link`, previews with `preview_open_graph` |
+| Stats chart | `ui://slingshot/stats.html` | `get_stats` | Clicks per day, short.io stacked under edge, a dashed line at each [cutover](#stats-and-reports) inside the range, and the top values per dimension. A new range calls `get_stats` again |
+| Bulk diff | `ui://slingshot/bulk-diff.html` | `bulk_dry_run`, `csv_dry_run`, `bulk_confirm` | Every change, new link and refused row of a plan, and an **Apply to N links** button that calls `bulk_confirm`. Nothing is written before the click |
+| Not-found report | `ui://slingshot/not-found.html` | `not_found_report` | The paths that answered not found. **Create link** opens a form with the path as the slug; **Save** calls `create_link` |
+
+`get_link`, `create_link` and `update_link` open no view, so an agent's own lookups do not pop up editors. A host without MCP Apps gets the same tools and the same text results: every tool keeps its summary and JSON text. The server offers the view-opening tools to every client, because a stateless server does not see the client's capabilities after `initialize`.
+
+The resources carry `_meta.ui.prefersBorder: true` and no `csp`, so the host applies the spec's default policy: inline script and style only, `data:` images only, and no network connections. The views make no network request of their own. They read the tool result that opened them and call tools through the host, which runs each call with the caller's own credentials. That is why the editor's OpenGraph image comes from `preview_open_graph` as a `data:` URL. Every value from a tool result is shown as escaped text: not-found paths and referrer hosts come from scanners, titles and OpenGraph values from third-party pages.
+
+Some hosts' iframe sandboxes block form submission, so a view runs a form's action on the click of its submit button, not on the `submit` event.
+
+- **Link editor.** A new link is saved without `template`, so the domain's default template applies, as with `POST /api/links`. Redirect status and passthrough start at **Default** and are sent only when you pick a value. An edit sends `update_link` with only the fields you changed, and no `updated_at` guard: another writer's change to a field you did not touch is kept.
+- **Bulk diff.** A confirm can take about two minutes (up to 100 links, 25 of them fetching OpenGraph data), so the view waits up to 180 s. If it gives up, or the confirm fails with `internal_error` or a JSON-RPC error, the view says some changes may have been applied, warns that CSV rows that create a link with an empty slug are not protected from a second create, and shows no Confirm button. Run the dry run again to see what changed.
+- **Not-found report.** **Create link** is two steps, not the one click the design asked for, because a link needs a destination. A path is offered only when it is a valid slug after one leading `/` is removed, with its case kept; any other path shows "Not a valid slug". Paths may come with or without the leading `/`. The redirect Worker records the URL path without it, case kept, at most 256 characters, and the nightly roll-up of issue [#9](https://github.com/andrewconnell/slingshot/issues/9) should write `not_found_daily.path` in that same form.
+
+#### Developing the views
+
+Each view is framework-free browser TypeScript in `packages/admin/apps/<view>/`: `main.ts` (one `startView` call), `model.ts` (state and narrowing of tool results) and `view.ts` (rendering and actions). `apps/shared/` holds the bridge to the host (`bridge.ts`), the escaping `html` tag (`html.ts`), the mount and event delegation (`mount.ts`), narrowing helpers (`narrow.ts`) and `style.css`.
+
+```shell
+npm run apps:build -w packages/admin    # bundle the views into src/mcp/apps/views.gen.ts
+cd packages/admin
+npx vitest run -c vitest.apps.config.mts [filter]   # view tests in happy-dom
+npx tsc --noEmit -p tsconfig.apps.json              # type-check the views
+```
+
+`apps:build` bundles each view with esbuild and inlines it with `style.css` into one HTML document, all written to `src/mcp/apps/views.gen.ts`. The file is gitignored; never commit it. The admin `typecheck`, `test` and `test:coverage` scripts run `apps:build` first, and `wrangler.toml` runs it as its `[build]` command, which Wrangler runs on `wrangler types`, `wrangler dev` and `wrangler deploy` (watching `apps/`). In a fresh clone, run one of these before a bare `tsc` can find the module. The view tests cover `apps/` at 100% with istanbul, and any `fetch` or XHR in them throws.
+
+To add a view, create `apps/<name>/main.ts` (lowercase letters, digits and dashes), add the name to `ViewName` and `VIEWS` in `src/mcp/apps/views.ts`, and give the tool that opens it `_meta: appToolMeta('<name>')`. The rules for views are in `.claude/rules/WORKERS.md`, section "MCP App views".
 
 ### Bulk changes
 
@@ -189,11 +231,114 @@ The confirm checks the plan, then claims it once:
 | `409` | `plan_applied` | The plan was already confirmed |
 | `409` | `plan_expired` | The 15 minutes have passed. Run the dry run again |
 
-It then applies each change in plan order, through the same write path as `PATCH /api/links/{id}`, and only if the link's `updatedAt` is still the one the dry run read. The result lists `applied` and `refused` links. A link edited since the dry run is refused as `changed`, a deleted one as `gone`, and any other refusal keeps the write's own code (for example `slug_taken` when another link took the slug in between). Refused links are left as they are, and the rest apply. Each applied change's `change_log` row has `batch_id` set to the plan id. Each row's `shortUrl` is the one the dry run showed, so after a `moveDomain` it is the old short URL; use `linkId` to find the link.
+It then applies each change in plan order, through the same write path as `PATCH /api/links/{id}`, and only if the link's `updatedAt` is still the one the dry run read. The result lists `applied` and `refused` links. A link edited since the dry run is refused as `changed`, a deleted one as `gone`, and any other refusal keeps the write's own code (for example `slug_taken` when another link took the slug in between). Refused links are left as they are, and the rest apply. Each applied change's `change_log` row has `batch_id` set to the plan id. Each row's `shortUrl` is the one the dry run showed, so after a `moveDomain` it is the old short URL; use `linkId` to find the link. A [CSV plan](#bulk-edit-by-csv)'s rows also carry `row`, and a refused new link has `linkId: null` (and `shortUrl: null` when its slug was to be random), so a client must accept `null` in both fields.
 
 Each dry run that stores a plan first deletes the account's plans whose 15 minutes have passed, confirmed or not. A refused dry run (`filter_required`, `too_many_links`, `unknown_domain`) stores nothing and prunes nothing. Confirming an old plan can therefore answer `404 not_found` instead of `409 plan_expired` or `409 plan_applied`.
 
 If a confirm fails partway with `500`, the changes applied before the failure stay applied and the plan stays claimed. Find them with `change_log.batch_id = <planId>`, then run a new dry run for the rest.
+
+### Bulk edit by CSV
+
+Edit many links in a spreadsheet: export them, edit the file, dry-run it, and confirm the plan. The confirm is the same `bulk_confirm` (`POST /api/bulk/{planId}/apply`) as above, so a CSV plan is single-use, expires after 15 minutes, and refuses a link changed after the dry run. The design is in ADR [0022](../../docs/adrs/0022-csv-bulk-edit-format-and-apply.md). From a terminal, `slingshot csv` runs the same three steps (see [`packages/cli/README.md`](../cli/README.md#edit-links-as-csv)).
+
+1. Export with `csv_export` or `GET /api/bulk/export`. The [search](#search) filters (without `limit` and `cursor`) narrow it; without one it exports every link. At most 1000 links, newest first; more answers `400 too_many_links`. The REST answer is a file (`text/csv; charset=utf-8`, `slingshot-links.csv`); the tool returns `{ csv, rows }`.
+1. Edit values, and add rows with an empty `id` for new links. Keep the `id` and `updated_at` columns as exported. You may delete rows and columns you do not change: a missing column is never changed, and a missing row leaves its link alone. CSV never deletes a link.
+1. Dry-run the whole text with `csv_dry_run` or `POST /api/bulk/csv/dry-run` (`{ "csv": "..." }`). Nothing is written. The result has `planId`, `digest`, `expiresAt`, `operation` (`{ "kind": "csv" }`), `rows` (data rows read), `unchanged`, and:
+   - `changes`: one entry per changed field, with `row`, `linkId`, `shortUrl`, `field` (the column) and `before` and `after` as CSV cells (`null` for empty).
+   - `creates`: one entry per new link, with `row`, `shortUrl` (`null` when the slug is to be random) and `fields`, the non-empty cells read.
+   - `errors`: one entry per refused cell or row, with `row`, `linkId` (`null` for a new link), `column` (`null` for a check across rows), `code` and `message`, sorted by row.
+1. Check the diff, then confirm with `bulk_confirm` (`POST /api/bulk/{planId}/apply` with `{ "digest": "..." }`) within 15 minutes.
+
+```shell
+curl -o links.csv "https://links.example.com/api/bulk/export?domain=go.example.net" \
+  -H "Authorization: Bearer $SLINGSHOT_API_TOKEN"
+
+jq -Rs '{csv: .}' links.csv | curl -X POST https://links.example.com/api/bulk/csv/dry-run \
+  -H "Authorization: Bearer $SLINGSHOT_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  --data-binary @-
+
+curl -X POST https://links.example.com/api/bulk/<planId>/apply \
+  -H "Authorization: Bearer $SLINGSHOT_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"digest":"<digest>"}'
+```
+
+#### Columns
+
+The export has these 24 columns, in this order. A row's values are checked by the same rules as a REST body, and compared with the link's in export form: URLs as their `href`, dates as ISO, tags as a sorted set, and everything else exactly, slug case included.
+
+| Column | Holds | On import |
+| --- | --- | --- |
+| `id` | The link id | The key. Empty means a new link |
+| `short_url` | `shortUrl` | Read-only, ignored |
+| `domain`, `slug`, `destination` | As the API | Required on an existing link. A changed `domain` or `slug` moves the link |
+| `title` | `title` | Empty is `null` |
+| `status` | `301`, `302`, `307` or `308` | Required on an existing link |
+| `tags` | The tags, sorted, joined by `\|`. A `\|` or `\` inside a tag is escaped with `\` | Empty is no tags. Each tag is trimmed, and empty parts are dropped |
+| `utm_source`, `utm_medium`, `utm_campaign`, `utm_term`, `utm_content` | `utm.*` | Empty is `null` |
+| `starts_at`, `expires_at` | ISO 8601 in UTC, as the API returns it | Empty is `null`. Needs an offset |
+| `expired_destination` | URL | Empty is `null` |
+| `og_passthrough` | `true` or `false` | Required on an existing link. Case-insensitive, so `TRUE` works |
+| `og_title_override`, `og_description_override`, `og_image_override`, `og_site_name_override` | `ogOverrides.*` | Empty is `null` |
+| `source`, `created_at` | As the API | Read-only, ignored |
+| `updated_at` | As the API | Read-only. The stale guard (below) |
+
+A row without an `id` creates a link. It needs `domain` and `destination`; every other empty cell takes the API's default, and an empty `slug` gets a random slug at confirm. A new link takes no template, not even the domain's default, so the diff shows exactly what is created. Its OpenGraph data is fetched at confirm, and its `source` is `created`. A changed `destination` on an existing link refetches OpenGraph data at confirm, as `PATCH` does.
+
+Keep the `updated_at` column. A row whose `updated_at` differs from the link's is refused as `stale`, so an edit someone made after your export is never overwritten. Without the column, or with an empty cell, the row has no such guard: a change made after the export shows in the diff as your row's value replacing theirs, and confirming applies it. Changes made after the dry run are always refused at confirm.
+
+#### Format
+
+- UTF-8, comma-separated, RFC 4180. The export starts with a byte order mark (Excel needs it to read UTF-8) and ends every row with CRLF. Import accepts CRLF or LF and one leading byte order mark.
+- A cell is quoted when it holds `,`, `"`, a line break, or leading or trailing whitespace; `"` inside is doubled. A quoted cell may span lines.
+- Formula guard: the export puts one `'` before a cell that starts with `=`, `+`, `-`, `@`, a tab, a carriage return or `'`, so a spreadsheet shows it as text and never runs it. Import removes one leading `'` from every cell, so values round-trip.
+- The first row is the header, with exact lowercase column names from the table. `id` is required. An unknown or repeated column, a syntax error, or a row whose field count differs from the header's is `400 invalid_csv`, and nothing is stored. A row whose cells are all empty is skipped.
+- `row` numbers are spreadsheet rows: the header is row 1, every row counts once (blank ones too), and a quoted cell that spans lines is one row.
+
+#### Spreadsheets
+
+- **Excel.** Save as **CSV UTF-8 (Comma delimited)**. Another encoding turns non-ASCII characters into U+FFFD (`�`), which the dry run shows as changes.
+- **Values a spreadsheet rewrites.** Excel turns numeric- and date-looking values into numbers and dates, for example the slug `007` into `7`. The dry run shows this as a `slug` change, not an error: check every slug change before you confirm. A date rewritten as `12/13/2026` in `starts_at` or `expires_at` is a row error that names the column. A rewritten `updated_at` makes the row `stale`: export again and keep that column as text.
+- **Google Sheets** may strip a leading `'` when it imports a file, so a value that really starts with `'` can lose it. The dry run shows it as a change.
+
+#### Limits
+
+| Limit | Value | Refusal | Why |
+| --- | --- | --- | --- |
+| CSV text | 1,048,576 characters (`CSV_MAX_CHARS`) | `400 invalid_request`; for the tool, an input validation error | Stays under the MCP SDK's 4 MiB request body limit |
+| Data rows | 1,000 (`CSV_MAX_ROWS`) | `400 too_many_rows` | The dry run reads every row's link in one D1 query |
+| Rows that change or create a link | 100 (`BULK_MAX_LINKS`) | `400 too_many_changes` | A confirm runs in one invocation: up to 6 D1 queries and 8 KV operations per change and 7 D1 queries and 2 KV operations per new link, under the 1,000-per-invocation limits |
+| Rows that create a link or change a destination | 25 (`CSV_MAX_FETCHES`) | `400 too_many_fetches` | Each one fetches OpenGraph data for up to 5 s, so 25 keep a confirm near two minutes |
+| Links in one export | 1,000 (`CSV_EXPORT_MAX_LINKS`) | `400 too_many_links` | Matches the dry run's row limit |
+
+A refused file stores nothing; split it and dry-run each part. The 100 and 25 limits count rows that passed their own cell checks, before the domain, slug, loop and schedule checks, so a file near a limit can be refused although some of its rows would have been errors.
+
+#### Row errors
+
+A refused row never enters the plan; the other rows do.
+
+| Code | Column | When |
+| --- | --- | --- |
+| `invalid_value` | the cell's | The value breaks the REST rule for that field, for example a reformatted date or a malformed URL, or the `id` is not a link id. The message starts with the column |
+| `missing_value` | the cell's | A required cell is empty: `domain`, `slug`, `destination`, `status` or `og_passthrough` on an existing link, `domain` or `destination` on a new one |
+| `duplicate_id` | `id` | An earlier row has the same `id` |
+| `not_found` | `id` | The `id` is not a link of this account |
+| `stale` | `updated_at` | The link changed after the export, or a spreadsheet rewrote the cell. Export again |
+| `unknown_domain` | `null` | The `domain` is not one of the account's |
+| `slug_taken` | `null` | The slug is already a link on that domain, or an earlier row of the file takes it. Swapping two links' slugs takes two applies |
+| `destination_loops` | `null` | The destination or expired destination would be the link's own short URL |
+| `invalid_schedule` | `null` | `expires_at` is not after `starts_at`, or `expired_destination` is set without `expires_at` |
+
+#### Confirming a CSV plan
+
+The plan checks are the [bulk confirm](#bulk-changes)'s (`404 not_found`, `400 digest_mismatch`, `409 plan_applied`, `409 plan_expired`). Then each row applies in row order:
+
+- A change applies only if the link's `updatedAt` is still the one the dry run read. A link edited since is refused as `changed`, a deleted one as `gone`.
+- A new link is created through the same write path as `POST /api/links`, with the plan id in its `change_log` row. A refusal keeps the write's own code, for example `slug_taken` when another writer took the slug after the dry run, or `unknown_domain` when the domain was deleted.
+- `applied` and `refused` rows carry `row`. A refused new link has `linkId: null`, and `shortUrl: null` when its slug was to be random. An applied new link has its new id and short URL.
+
+A confirm can take about two minutes. The CLI waits 180 s, and so does the bulk diff view. When the client stops waiting, some rows may have been applied. To see what it did, look for `change_log.batch_id = <planId>`, or dry-run the same file again: a row whose change applied now shows as `stale` (its link changed after the export; without the `updated_at` column it shows as unchanged), and a new link with an explicit slug now shows as `slug_taken`. A new link with an empty slug has no such guard and shows as new again, so remove those rows from the CSV before you confirm a new plan.
 
 ## REST API
 
@@ -224,7 +369,10 @@ Every route is under `/api`, takes a token as described above, and answers `Cach
 | `GET` | `/api/reports/not-found` | The paths that answered not found in a range (`from`, `to`, `domain`, `limit`) |
 | `GET` | `/api/reports/health` | Health and schedule counts, and the links with a problem (`domain`, `tag`, `limit`) |
 | `POST` | `/api/bulk/dry-run` | Plans one change to every link a `filter` matches and stores the plan for 15 minutes. Writes no link (see [Bulk changes](#bulk-changes)) |
-| `POST` | `/api/bulk/{planId}/apply` | Applies a stored plan, once, given its `digest` |
+| `GET` | `/api/bulk/export` | The links the search filters match (at most 1000, newest first) as a CSV file (see [Bulk edit by CSV](#bulk-edit-by-csv)) |
+| `POST` | `/api/bulk/csv/dry-run` | Plans an edited CSV (`{ "csv": "..." }`) and stores the plan for 15 minutes. Writes no link |
+| `POST` | `/api/bulk/{planId}/apply` | Applies a stored plan, from either dry run, once, given its `digest` |
+| `GET` | `/api/og-preview` | A `destination`'s OpenGraph card and an `image` as a data URL, for a preview. Stores nothing (see [OpenGraph](#opengraph)) |
 
 A domain hostname accepts Unicode and is stored as lowercase punycode with no trailing dot. A domain is a D1 row only: the API never attaches the hostname to a Worker (ADR [0011](../../docs/adrs/0011-shortlink-hostnames-are-custom-domains-outside-wrangler-config.md)). Links are addressed by id, because a slug repeats across domains. Slugs are case-sensitive: `Ab` and `ab` are two links. For the short.io importer, `POST /api/links` with `source: "shortio-import"` also takes `shortioId` and `createdAt`. An import takes no defaults from the domain's `defaultTemplate`, so an imported link keeps the expiry, UTM parameters, tags and passthrough it had on short.io. A template the import names in `template` still applies.
 
@@ -234,7 +382,7 @@ Every error is `{ "error": { "code": "...", "message": "..." } }`.
 
 | Status | Code | When |
 | --- | --- | --- |
-| `400` | `invalid_request` | The body, query or path does not match the schema, a hostname is not a DNS name, an edit sends no field, `shortioId` or `createdAt` comes without `source: "shortio-import"`, or template tags plus link tags exceed 20 |
+| `400` | `invalid_request` | The body, query or path does not match the schema, a hostname is not a DNS name, an edit sends no field, `shortioId` or `createdAt` comes without `source: "shortio-import"`, template tags plus link tags exceed 20, a CSV dry run's text is longer than 1,048,576 characters, or an OpenGraph preview names neither a `destination` nor an `image` |
 | `400` | `invalid_cursor` | The search `cursor` is not one the API returned |
 | `400` | `invalid_slug` | A slug, or a template's expanded slug pattern, is not a valid slug |
 | `400` | `invalid_schedule` | `expiresAt` is not after `startsAt`, `expiredDestination` has no `expiresAt`, or a template's `defaultExpiry` passes the year 9999 |
@@ -247,7 +395,11 @@ Every error is `{ "error": { "code": "...", "message": "..." } }`.
 | `400` | `admin_hostname` | The domain is the admin Worker's own hostname |
 | `400` | `invalid_range` | A stats or not-found range has `from` after `to`, or covers more than 3660 days |
 | `400` | `filter_required` | A bulk dry run names no filter |
-| `400` | `too_many_links` | More than 100 links match a bulk dry run's filter |
+| `400` | `too_many_links` | More than 100 links match a bulk dry run's filter, or more than 1000 match a CSV export's |
+| `400` | `invalid_csv` | A CSV dry run's text has a syntax error, no header, a header without `id`, an unknown or repeated column, or a row whose field count differs from the header's |
+| `400` | `too_many_rows` | A CSV dry run has more than 1000 data rows |
+| `400` | `too_many_changes` | More than 100 rows of a CSV dry run change or create a link |
+| `400` | `too_many_fetches` | More than 25 rows of a CSV dry run create a link or change a destination, each of which fetches OpenGraph data |
 | `400` | `digest_mismatch` | A bulk confirm's digest is not the one its dry run returned |
 | `404` | `not_found` | No such domain, template, tag, link, token or bulk plan in the account, or no such API route |
 | `409` | `slug_taken` | The slug is already a link on that domain |
@@ -319,6 +471,16 @@ The fetcher checks the URL again before every hop and refuses:
 
 The Worker also sets `global_fetch_strictly_public`. The policy is in ADR [0015](../../docs/adrs/0015-outbound-opengraph-fetching-policy.md).
 
+`GET /api/og-preview` (`preview_open_graph`, the link editor's preview) takes a `destination`, an `image` URL, or both, and stores nothing. With a `destination` it fetches the page as above and returns `og` (the parsed values) and `failure`. It then fetches the `image`, or else the card's image, and returns it as `image` (`url`, the final URL after redirects, and `dataUrl`) with `imageFailure`. A failed fetch is a `200` with `failure` or `imageFailure` set: `blocked_url`, `timeout`, `network`, `status` or `too_many_redirects`, and also `not_html` for the page and `not_image` or `too_large` for the image.
+
+| Image limit | Value |
+| --- | --- |
+| Total time | 5 s, after the page's own 5 s, so a preview takes up to 10 s |
+| Redirects and host checks | As the page fetch |
+| Size | 512 KiB (`OG_IMAGE_MAX_BYTES`). A larger `Content-Length` is refused before the read, and the read stops at the limit |
+| Types | `image/png`, `image/jpeg`, `image/gif`, `image/webp`, and the first bytes must match the `Content-Type`. SVG is refused |
+| Returned as | A `data:<type>;base64,` URL, never stored |
+
 ### Write path
 
 Every link change runs in this order (ADR [0014](../../docs/adrs/0014-admin-writes-go-through-services-with-kv-write-through-and-reconcile.md)):
@@ -374,16 +536,23 @@ A range is `from` and `to` as `YYYY-MM-DD`, inclusive UTC days. Without them it 
 | `subject` | The link (`id`, `shortUrl`), tag (`name`) or domain (`hostname`) |
 | `totals` | `clicks`, `edge` and `shortio` over the range |
 | `daily` | Only the days with clicks, oldest first, each split into `edge` and `shortio`, so a chart shows where short.io history stops and edge clicks start |
+| `cutovers` | The short.io cutover of each domain in scope that has short.io history: `domain` and `date`, ordered by date, then domain. Empty until edge clicks are recorded |
 | `breakdowns` | The dated breakdown rows in the range, both sources summed: the top 20 values per dimension by clicks, ties by value |
 | `importedBreakdowns` | The short.io whole-period breakdowns. They have no date, so they are never added to a range |
 
 Each breakdown object has every dimension key (`country`, `referrer_host`, `browser`, `os`, `device_class`), with an empty list when there is no data.
 
+`cutovers` is derived, never stored. For each domain that has a link in scope with `shortio` clicks, it is the domain's first edge day: the earliest day with `edge` clicks over all of that domain's links and all time, not only the range or the links in scope. The redirect Worker records no events for a domain before its DNS moves (verification traffic records none), so the first edge day is when the domain moved. The `get_stats` summary names each one, and the stats chart draws a line at each date inside its range. Because it is derived from current links:
+
+- It can move later when the link with the domain's earliest edge clicks is deleted, since its clicks go with it.
+- A domain drops out when its only link with short.io history is deleted.
+- It is empty until the nightly roll-up of issue [#9](https://github.com/andrewconnell/slingshot/issues/9) writes `edge` rows.
+
 Stats count the account's current links and current tag membership. A deleted link's clicks are deleted with it, so they leave its domain's and tags' stats too. A tag's stats cover the links that have the tag now, for the whole range, and none of the links that had it before.
 
 `GET /api/stats/top-links` (`top_links`) lists the links with clicks in the range, most clicks first (ties by id), with `id`, `shortUrl`, `title`, `destination` and `clicks`. Links with no clicks are left out. `domain` and `tag` narrow it (unknown → `404`), and `limit` is 1 to 100 (default 10).
 
-`GET /api/reports/not-found` (`not_found_report`) lists the paths that answered not found, per domain and path, over the range: `hits` summed, `lastSeen` (the latest day with hits) and `lastReferrerHost` (that day's referrer host). Days with 0 hits are left out. The list is ordered by hits, most first, then by hostname and path. `domain` narrows it (unknown → `404`), and `limit` is 1 to 200 (default 50).
+`GET /api/reports/not-found` (`not_found_report`) lists the paths that answered not found, per domain and path, over the range: `hits` summed, `lastSeen` (the latest day with hits) and `lastReferrerHost` (that day's referrer host). A `path` is the URL path without its leading `/`, case kept, as the redirect Worker records it; rows written with a leading `/` are reported as they are stored, and the [not-found view](#mcp-apps) accepts both. Days with 0 hits are left out. The list is ordered by hits, most first, then by hostname and path. `domain` narrows it (unknown → `404`), and `limit` is 1 to 200 (default 50).
 
 `GET /api/reports/health` (`health_report`) covers the account's links, narrowed by `domain` and `tag` (unknown → `404`):
 
@@ -406,7 +575,8 @@ Stats count the account's current links and current tag membership. A deleted li
 | `requireAuth`, `c.var.auth` | `src/api/app.ts` | Hono middleware that exposes the validated `AuthProps` to routes. |
 | `register<Resource>Routes(app)` | `src/api/*.ts` | One module per REST resource. It defines routes with `createRoute` (paths relative to `/api`), reads `c.var.auth.accountId`, and is called from `createApiApp()`. |
 | `apiHandlers['/mcp']` | `src/provider.ts` | `guardApi(mcpHandler)`. Keep the wrapper: without it the allow-list re-check is skipped silently. `mcpHandler` (`src/mcp/handler.ts`) builds the caller's `ServiceContext` and hands it to every tool registrar; `getMcpAuthContext().props` also works inside a tool. |
-| `ToolRegistrar`, `MCP_REGISTRARS` | `src/mcp/server.ts` | One registrar per tool module. Add a module's registrar to `MCP_REGISTRARS`, and build results with `toolResult` and `runTool` from `src/mcp/result.ts`. |
+| `ToolRegistrar`, `MCP_REGISTRARS` | `src/mcp/server.ts` | One registrar per tool module. Add a module's registrar to `MCP_REGISTRARS`, before `registerAppResources`, and build results with `toolResult` and `runTool` from `src/mcp/result.ts`. |
+| `appToolMeta(view, visibility?)`, `registerAppResources` | `src/mcp/apps/views.ts` | `appToolMeta` is the `_meta` that makes a tool open an [MCP Apps](#mcp-apps) view; `['app']` hides the tool from the model. `registerAppResources` serves every view in `VIEWS` as a `ui://` resource from the generated `views.gen.ts`. |
 
 Scope every query by `accountId` from the props, never by anything in the request. Import `z` from `@hono/zod-openapi` so there is one zod copy. Return errors with `apiError()` from `src/http.ts`. The allow-list check is `isAllowed()` in `src/config.ts`; nothing else parses the list.
 
@@ -427,7 +597,10 @@ The test helpers are in `test/helpers/`:
 | `seedLinks(accountId, domain, n, opts?)` | Inserts `n` links (slugs `seed0` to `seed<n-1>`, optional `tags`) in one D1 batch, for tests that need many matching rows |
 | `mcpPost(token, message, options?)` | Sends one JSON-RPC message to `/mcp` through the whole Worker, reads the JSON or SSE reply, then waits for its `waitUntil` work |
 | `callTool(token, name, args?, envOverride?)` | Calls one tool and returns `isError`, `structured`, the `text` blocks, and `rpcError` when the reply is a JSON-RPC error |
-| `listTools(token)` | Returns the server's tool list, with input schemas and annotations |
+| `listTools(token)` | Returns the server's tool list, with input schemas, annotations and `_meta` |
+| `listResources(token)`, `readResource(token, uri)` | Return the server's resource list, and one resource's contents |
+| `callApiText(token, path)` | Like `callApi` for a response that is not JSON, such as the CSV export: returns the body as text, byte order mark kept |
+| `collectingCtx(accountId)` | A `ServiceContext` for a service-level test that collects the `waitUntil` work; await its `settle()` before the test ends |
 | `seedDaily(linkId, rows)`, `seedBreakdown(linkId, rows)` | Insert `click_daily` and `click_breakdown` rows directly, in `test/helpers/clicks.ts`. They stand in for the short.io import and the nightly roll-up |
 | `seedNotFound(domainId, rows)` | Inserts `not_found_daily` rows directly |
 | `setHealth(linkId, status, httpStatus, checkedAt)` | Sets a link's health columns directly, standing in for the health check |

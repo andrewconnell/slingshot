@@ -17,6 +17,8 @@ export const EXPECTED_TOOLS: string[] = [
   'create_link_from_template',
   'create_template',
   'create_token',
+  'csv_dry_run',
+  'csv_export',
   'delete_domain',
   'delete_link',
   'delete_tag',
@@ -31,6 +33,8 @@ export const EXPECTED_TOOLS: string[] = [
   'list_templates',
   'list_tokens',
   'not_found_report',
+  'open_link_editor',
+  'preview_open_graph',
   'revoke_token',
   'search_links',
   'top_links',
@@ -146,12 +150,48 @@ export async function callTool(
 // The tools the server lists (tools/list, id 1).
 export async function listTools(
   token: string,
-  // reason: tests read arbitrary JSON Schema and annotations
-): Promise<Array<{ name: string; description?: string; inputSchema: any; annotations?: any }>> {
+  // reason: tests read arbitrary JSON Schema, annotations and _meta
+): Promise<
+  Array<{ name: string; description?: string; inputSchema: any; annotations?: any; _meta?: any }>
+> {
   const res = await mcpPost(token, { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} });
   const reply = res.messages.find((m) => m.id === 1);
   if (reply === undefined || reply.result === undefined) {
     throw new Error(`listTools: no result (status ${res.status})`);
   }
   return reply.result.tools;
+}
+
+// The resources the server lists (resources/list, id 1).
+export async function listResources(
+  token: string,
+  // reason: tests read arbitrary resource metadata and _meta
+): Promise<
+  Array<{ uri: string; name: string; mimeType?: string; _meta?: any; [key: string]: any }>
+> {
+  const res = await mcpPost(token, { jsonrpc: '2.0', id: 1, method: 'resources/list', params: {} });
+  const reply = res.messages.find((m) => m.id === 1);
+  if (reply === undefined || reply.result === undefined) {
+    throw new Error(`listResources: no result (status ${res.status})`);
+  }
+  return reply.result.resources;
+}
+
+// Reads one resource (resources/read, id 1) and returns its contents.
+export async function readResource(
+  token: string,
+  uri: string,
+  // reason: tests read arbitrary resource contents and _meta
+): Promise<Array<{ uri: string; mimeType?: string; text?: string; _meta?: any }>> {
+  const res = await mcpPost(token, {
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'resources/read',
+    params: { uri },
+  });
+  const reply = res.messages.find((m) => m.id === 1);
+  if (reply === undefined || reply.result === undefined) {
+    throw new Error(`readResource: no result (status ${res.status})`);
+  }
+  return reply.result.contents;
 }

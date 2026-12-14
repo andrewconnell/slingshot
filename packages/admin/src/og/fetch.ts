@@ -1,8 +1,10 @@
 import { isHttpUrl, normalizeHostname } from '@andrewconnell/slingshot-core';
+import { base64 } from '../encoding';
 
-// Fetches a destination's OpenGraph data, bounded in time, redirects
-// and bytes, and refusing private and special hosts on every hop (ADR
-// 0015). It never throws: a failure returns empty data and a reason.
+// Fetches a destination's OpenGraph data, and an OpenGraph image for a
+// preview, bounded in time, redirects and bytes, and refusing private
+// and special hosts on every hop (ADR 0015). Neither throws: a failure
+// returns empty data and a reason.
 // Hostnames that resolve to a private address are left to the
 // platform's global_fetch_strictly_public flag.
 
@@ -245,12 +247,22 @@ async function readCapped(
   return text + decoder.decode();
 }
 
-type Outcome = OgData | OgFailure;
+export type HopFailure = 'blocked_url' | 'network' | 'status' | 'too_many_redirects';
 
-// The request loop. Every error, including a thrown fetch, becomes a
-// failure reason; the error itself is dropped, because its message can
-// carry the URL.
-async function follow(start: string, signal: AbortSignal): Promise<Outcome> {
+/**
+ * The request loop every outbound fetch shares (ADR 0015): manual
+ * redirects, at most OG_MAX_REDIRECTS, each hop's URL checked with
+ * isFetchableUrl first, no cookies, a fixed User-Agent. Returns the
+ * final 2xx response, whose body the caller reads or cancels, and its
+ * URL; else a failure reason, with every other body cancelled. A thrown
+ * fetch becomes 'network' and its error is dropped, because its message
+ * can carry the URL.
+ */
+export async function fetchFinal(
+  start: string,
+  signal: AbortSignal,
+  accept: string,
+): Promise<{ response: Response; url: string } | HopFailure> {
   let url = start;
   try {
     for (let hop = 0; hop <= OG_MAX_REDIRECTS; hop++) {
@@ -258,7 +270,7 @@ async function follow(start: string, signal: AbortSignal): Promise<Outcome> {
       const res = await fetch(url, {
         method: 'GET',
         redirect: 'manual',
-        headers: { 'user-agent': OG_USER_AGENT, accept: ACCEPT },
+        headers: { 'user-agent': OG_USER_AGENT, accept },
         signal,
       });
       if (REDIRECT_STATUSES.has(res.status)) {
@@ -276,14 +288,48 @@ async function follow(start: string, signal: AbortSignal): Promise<Outcome> {
         await discard(res);
         return 'status';
       }
-      if (!isHtml(res)) {
-        await discard(res);
-        return 'not_html';
-      }
-      const text = res.body === null ? '' : await readCapped(res.body, signal);
-      return await parseOpenGraph(text, url);
+      return { response: res, url };
     }
     return 'too_many_redirects';
+  } catch {
+    return 'network';
+  }
+}
+
+// Races `work` against the timeout; on timeout the signal aborts, which
+// cancels a request or body read in flight.
+async function withTimeout<T>(
+  work: (signal: AbortSignal) => Promise<T>,
+  timeoutMs: number,
+): Promise<T | 'timeout'> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const timedOut = new Promise<'timeout'>((resolve) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      resolve('timeout');
+    }, timeoutMs);
+  });
+  const outcome = await Promise.race([work(controller.signal), timedOut]);
+  clearTimeout(timer);
+  return outcome;
+}
+
+type Outcome = OgData | OgFailure;
+
+// Fetches the page and parses it. Every error, including a failing
+// body, becomes a failure reason; the error itself is dropped.
+async function follow(start: string, signal: AbortSignal): Promise<Outcome> {
+  const final = await fetchFinal(start, signal, ACCEPT);
+  if (typeof final === 'string') return final;
+  const { response: res, url } = final;
+  try {
+    if (!isHtml(res)) {
+      await discard(res);
+      return 'not_html';
+    }
+    const text = res.body === null ? '' : await readCapped(res.body, signal);
+    return await parseOpenGraph(text, url);
   } catch {
     return 'network';
   }
@@ -297,19 +343,135 @@ export async function fetchOpenGraph(
   url: string,
   opts: { timeoutMs?: number } = {},
 ): Promise<{ og: OgData; failure: OgFailure | null }> {
-  const controller = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  const timedOut = new Promise<OgFailure>((resolve) => {
-    timer = setTimeout(() => {
-      controller.abort();
-      resolve('timeout');
-    }, opts.timeoutMs ?? OG_TIMEOUT_MS);
-  });
-  const outcome = await Promise.race([follow(url, controller.signal), timedOut]);
-  clearTimeout(timer);
+  const outcome = await withTimeout(
+    (signal) => follow(url, signal),
+    opts.timeoutMs ?? OG_TIMEOUT_MS,
+  );
   if (typeof outcome === 'string') {
     console.warn('slingshot: og fetch failed', { reason: outcome });
     return { og: { ...EMPTY_OG }, failure: outcome };
   }
   return { og: outcome, failure: null };
+}
+
+export type OgImageFailure =
+  | 'blocked_url'
+  | 'timeout'
+  | 'network'
+  | 'status'
+  | 'not_image'
+  | 'too_large'
+  | 'too_many_redirects';
+
+export interface OgImage {
+  /** The final URL, after redirects. */
+  url: string;
+  dataUrl: string;
+}
+
+export const OG_IMAGE_MAX_BYTES = 524288;
+export const OG_IMAGE_TYPES: readonly string[] = [
+  'image/png',
+  'image/jpeg',
+  'image/gif',
+  'image/webp',
+];
+
+const IMAGE_ACCEPT = 'image/png,image/jpeg,image/gif,image/webp;q=0.9,*/*;q=0.1';
+
+// The type the first bytes are, among OG_IMAGE_TYPES, or null. SVG,
+// HTML and anything else have no signature here.
+function sniffImage(bytes: Uint8Array): string | null {
+  const starts = (sig: readonly number[], at = 0) =>
+    bytes.length >= at + sig.length && sig.every((b, i) => bytes[at + i] === b);
+  const ascii = (text: string) => [...text].map((c) => c.charCodeAt(0));
+  if (starts([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return 'image/png';
+  if (starts([0xff, 0xd8, 0xff])) return 'image/jpeg';
+  if (starts(ascii('GIF87a')) || starts(ascii('GIF89a'))) return 'image/gif';
+  if (starts(ascii('RIFF')) && starts(ascii('WEBP'), 8)) return 'image/webp';
+  return null;
+}
+
+// Reads the whole body when it is at most OG_IMAGE_MAX_BYTES, else
+// cancels the stream and returns null. Never holds more than the cap
+// plus one chunk. A timeout cancels the stream too.
+async function readBytesCapped(
+  body: ReadableStream<Uint8Array>,
+  signal: AbortSignal,
+): Promise<Uint8Array | null> {
+  const reader = body.getReader();
+  const onAbort = () => void reader.cancel();
+  signal.addEventListener('abort', onAbort, { once: true });
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      received += value.byteLength;
+      if (received > OG_IMAGE_MAX_BYTES) {
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    signal.removeEventListener('abort', onAbort);
+  }
+  const bytes = new Uint8Array(received);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+}
+
+// Fetches an image under the page fetch's hop rules. Accepts only a PNG,
+// JPEG, GIF or WebP whose Content-Type and first bytes agree, so a lying
+// Content-Type cannot pass SVG or HTML off as an image.
+async function followImage(
+  start: string,
+  signal: AbortSignal,
+): Promise<OgImage | OgImageFailure> {
+  const final = await fetchFinal(start, signal, IMAGE_ACCEPT);
+  if (typeof final === 'string') return final;
+  const { response: res, url } = final;
+  try {
+    const type = (res.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase();
+    if (!OG_IMAGE_TYPES.includes(type)) {
+      await discard(res);
+      return 'not_image';
+    }
+    if (Number(res.headers.get('content-length') ?? 0) > OG_IMAGE_MAX_BYTES) {
+      await discard(res);
+      return 'too_large';
+    }
+    const bytes = res.body === null ? new Uint8Array() : await readBytesCapped(res.body, signal);
+    if (bytes === null) return 'too_large';
+    if (sniffImage(bytes) !== type) return 'not_image';
+    return { url, dataUrl: `data:${type};base64,${base64(bytes)}` };
+  } catch {
+    return 'network';
+  }
+}
+
+/**
+ * Fetches an OpenGraph image as a data URL, for a preview only: it is
+ * never stored. Never throws: on failure it returns the reason and logs
+ * only the reason.
+ */
+export async function fetchOgImage(
+  url: string,
+  opts: { timeoutMs?: number } = {},
+): Promise<{ image: OgImage | null; failure: OgImageFailure | null }> {
+  const outcome = await withTimeout(
+    (signal) => followImage(url, signal),
+    opts.timeoutMs ?? OG_TIMEOUT_MS,
+  );
+  if (typeof outcome === 'string') {
+    console.warn('slingshot: og image fetch failed', { reason: outcome });
+    return { image: null, failure: outcome };
+  }
+  return { image: outcome, failure: null };
 }

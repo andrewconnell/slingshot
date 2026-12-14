@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { UsageError } from '../src/config.ts';
+import type { Deps } from '../src/deps.ts';
 import { HttpError, RateLimitedError } from '../src/http.ts';
 import {
   ApiError,
@@ -373,4 +374,73 @@ describe('slingshotFromEnv', () => {
       slingshotFromEnv(testDeps({ env: { SLINGSHOT_API_TOKEN: 't' } }), undefined),
     ).toThrow(new UsageError('Pass --api-url or set SLINGSHOT_API_URL.'));
   });
+});
+
+describe('SlingshotClient CSV calls', () => {
+  const planId = '0b5c3d3e-5d2c-4b43-9d3e-1a2b3c4d5e6f';
+  const plan = {
+    planId,
+    digest: 'd',
+    expiresAt: 'e',
+    rows: 1,
+    unchanged: 0,
+    changes: [],
+    creates: [],
+    errors: [],
+  };
+  const make = (fetch: Deps['fetch']) =>
+    new SlingshotClient({ apiUrl: base, token: 't', deps: testDeps({ fetch }) });
+
+  it('exports with no query when no filter is given', async () => {
+    const { fetch } = fakeFetch({ [`GET ${base}/api/bulk/export`]: new Response('\uFEFFa') });
+    expect(await make(fetch).exportCsv({})).toBe('\uFEFFa');
+  });
+
+  it('turns an export refusal into an ApiError', async () => {
+    const { fetch } = fakeFetch({
+      [`GET ${base}/api/bulk/export`]: jsonReply(400, { error: { code: 'bad', message: 'Bad.' } }),
+    });
+    await expect(make(fetch).exportCsv({})).rejects.toMatchObject({ status: 400, code: 'bad' });
+  });
+
+  it('dry-runs and confirms, narrowing the answers', async () => {
+    const { fetch } = fakeFetch({
+      [`POST ${base}/api/bulk/csv/dry-run`]: jsonReply(200, plan),
+      [`POST ${base}/api/bulk/${planId}/apply`]: jsonReply(200, { planId, applied: [], refused: [] }),
+    });
+    const client = make(fetch);
+    expect((await client.csvDryRun('x')).planId).toBe(planId);
+    const withCreate = {
+      ...plan,
+      creates: [{ row: 2, shortUrl: null, fields: [{ field: 'domain', value: 'aconn.me' }] }],
+    };
+    const { fetch: createFetch } = fakeFetch({
+      [`POST ${base}/api/bulk/csv/dry-run`]: jsonReply(200, withCreate),
+    });
+    expect((await make(createFetch).csvDryRun('x')).creates).toEqual([
+      { row: 2, shortUrl: null, domain: 'aconn.me', fields: [{ field: 'domain', value: 'aconn.me' }] },
+    ]);
+    expect(await client.confirmPlan(planId, 'd')).toEqual({ planId, applied: [], refused: [] });
+  });
+
+  it.each([
+    [[]],
+    [{ ...plan, rows: 'x' }],
+    [{ ...plan, changes: [1] }],
+    [{ ...plan, changes: 'x' }],
+    [{ ...plan, planId: 1 }],
+    // a new link always has a domain field
+    [{ ...plan, creates: [{ row: 2, shortUrl: null, fields: [{ field: 'destination', value: 'https://x.test/' }] }] }],
+  ])('rejects a malformed plan %#', async (answer) => {
+    const { fetch } = fakeFetch({ [`POST ${base}/api/bulk/csv/dry-run`]: jsonReply(200, answer) });
+    await expect(make(fetch).csvDryRun('x')).rejects.toThrow('unexpected shape');
+  });
+
+  it.each([[[]], [{ planId, applied: 'x', refused: [] }], [{ planId, applied: [{ shortUrl: 1 }], refused: [] }]])(
+    'rejects a malformed result %#',
+    async (answer) => {
+      const { fetch } = fakeFetch({ [`POST ${base}/api/bulk/${planId}/apply`]: jsonReply(200, answer) });
+      await expect(make(fetch).confirmPlan(planId, 'd')).rejects.toThrow('unexpected shape');
+    },
+  );
 });

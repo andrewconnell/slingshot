@@ -1,0 +1,277 @@
+/*
+ * Shared styles for the MCP Apps views. Colors, fonts and radii come
+ * from the host's CSS variables (MCP Apps host context
+ * styles.variables), each with a fallback for a host that sends none;
+ * [data-theme="dark"] carries dark fallbacks.
+ */
+:root {
+  color-scheme: light dark;
+  --sl-text: var(--color-text-primary, #1a1a1a);
+  --sl-text-muted: var(--color-text-secondary, #5c5c5c);
+  --sl-text-danger: var(--color-text-danger, #b42318);
+  --sl-text-success: var(--color-text-success, #067647);
+  --sl-bg: var(--color-background-primary, #ffffff);
+  --sl-bg-muted: var(--color-background-secondary, #f4f4f5);
+  --sl-bg-danger: var(--color-background-danger, #fef3f2);
+  --sl-bg-success: var(--color-background-success, #ecfdf3);
+  --sl-border: var(--color-border-primary, #d4d4d8);
+  --sl-ring: var(--color-ring-primary, #2563eb);
+  --sl-accent: var(--color-text-info, #2563eb);
+  --sl-bar-edge: var(--color-text-info, #2563eb);
+  --sl-bar-shortio: var(--color-text-tertiary, #a1a1aa);
+  --sl-font: var(--font-sans, system-ui, -apple-system, 'Segoe UI', sans-serif);
+  --sl-font-mono: var(--font-mono, ui-monospace, 'SFMono-Regular', Menlo, monospace);
+  --sl-text-sm: var(--font-text-sm-size, 0.875rem);
+  --sl-text-md: var(--font-text-md-size, 1rem);
+  --sl-radius: var(--border-radius-md, 8px);
+  --sl-radius-sm: var(--border-radius-sm, 4px);
+}
+
+[data-theme='dark'] {
+  --sl-text: var(--color-text-primary, #f4f4f5);
+  --sl-text-muted: var(--color-text-secondary, #a1a1aa);
+  --sl-text-danger: var(--color-text-danger, #fda29b);
+  --sl-text-success: var(--color-text-success, #75e0a7);
+  --sl-bg: var(--color-background-primary, #18181b);
+  --sl-bg-muted: var(--color-background-secondary, #27272a);
+  --sl-bg-danger: var(--color-background-danger, #3b1412);
+  --sl-bg-success: var(--color-background-success, #0b2e1c);
+  --sl-border: var(--color-border-primary, #3f3f46);
+  --sl-ring: var(--color-ring-primary, #60a5fa);
+  --sl-accent: var(--color-text-info, #60a5fa);
+  --sl-bar-edge: var(--color-text-info, #60a5fa);
+  --sl-bar-shortio: var(--color-text-tertiary, #71717a);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--sl-bg);
+  color: var(--sl-text);
+  font-family: var(--sl-font);
+  font-size: var(--sl-text-md);
+  line-height: 1.5;
+}
+
+#app {
+  padding: 12px;
+}
+
+h1,
+h2,
+h3 {
+  margin: 0 0 8px;
+  font-size: 1.1em;
+  line-height: 1.3;
+}
+
+p {
+  margin: 0 0 8px;
+}
+
+a {
+  color: var(--sl-accent);
+}
+
+code {
+  font-family: var(--sl-font-mono);
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--sl-text-sm);
+}
+
+th,
+td {
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--sl-border);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+label {
+  display: block;
+  margin: 0 0 8px;
+  font-size: var(--sl-text-sm);
+}
+
+input,
+select,
+textarea,
+button {
+  font: inherit;
+  color: inherit;
+}
+
+input:not([type='checkbox']),
+select,
+textarea {
+  display: block;
+  width: 100%;
+  margin-top: 2px;
+  padding: 4px 8px;
+  background: var(--sl-bg);
+  border: 1px solid var(--sl-border);
+  border-radius: var(--sl-radius-sm);
+}
+
+button {
+  padding: 4px 12px;
+  background: var(--sl-bg-muted);
+  border: 1px solid var(--sl-border);
+  border-radius: var(--sl-radius-sm);
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+:focus-visible {
+  outline: 2px solid var(--sl-ring);
+  outline-offset: 1px;
+}
+
+img {
+  max-width: 100%;
+  height: auto;
+}
+
+.error {
+  padding: 8px 12px;
+  color: var(--sl-text-danger);
+  background: var(--sl-bg-danger);
+  border-radius: var(--sl-radius-sm);
+}
+
+.muted {
+  color: var(--sl-text-muted);
+  font-size: var(--sl-text-sm);
+}
+
+.card {
+  margin: 0 0 12px;
+  padding: 12px;
+  border: 1px solid var(--sl-border);
+  border-radius: var(--sl-radius);
+}
+
+.diff-before {
+  color: var(--sl-text-danger);
+  background: var(--sl-bg-danger);
+  text-decoration: line-through;
+}
+
+.diff-after {
+  color: var(--sl-text-success);
+  background: var(--sl-bg-success);
+}
+
+.bar-edge {
+  fill: var(--sl-bar-edge);
+  background: var(--sl-bar-edge);
+}
+
+.bar-shortio {
+  fill: var(--sl-bar-shortio);
+  background: var(--sl-bar-shortio);
+}
+
+.cutover {
+  stroke: var(--sl-text-danger);
+  stroke-dasharray: 4 3;
+  color: var(--sl-text-danger);
+}
+
+.cutover-label {
+  fill: var(--sl-text-danger);
+  font-size: 11px;
+}
+
+svg.chart {
+  display: block;
+  height: auto;
+  margin: 0 0 8px;
+}
+
+.range {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  margin: 0 0 8px;
+}
+
+.range label {
+  margin: 0;
+}
+
+.swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  vertical-align: middle;
+}
+
+fieldset {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--sl-border);
+  border-radius: var(--sl-radius-sm);
+}
+
+fieldset.fields {
+  padding: 0;
+  border: 0;
+}
+
+legend {
+  padding: 0 4px;
+  font-size: var(--sl-text-sm);
+  color: var(--sl-text-muted);
+}
+
+ul {
+  margin: 0 0 8px;
+  padding-left: 20px;
+}
+
+.saved {
+  color: var(--sl-text-success);
+}
+
+/* fixed size, so the view's height does not change when the image
+   decodes after the size report */
+.og-image {
+  display: block;
+  width: 240px;
+  height: 126px;
+  margin: 0 0 8px;
+  object-fit: cover;
+  border-radius: var(--sl-radius-sm);
+  background: var(--sl-bg-muted);
+}
+
+.og-none {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.og-title {
+  font-weight: 600;
+}

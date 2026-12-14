@@ -7,15 +7,19 @@ export function errorName(err: unknown): string {
 }
 
 // A tool's success: a one-line summary, then the data as JSON text for
-// clients that ignore structured content, then the data itself.
-export function toolResult(summary: string, data: Record<string, unknown>): CallToolResult {
-  return {
-    content: [
-      { type: 'text', text: summary },
-      { type: 'text', text: JSON.stringify(data) },
-    ],
-    structuredContent: data,
-  };
+// clients that ignore structured content, then the data itself. With
+// jsonText false the JSON text is left out, for a result too large to
+// send twice (an image as a data URL).
+export function toolResult(
+  summary: string,
+  data: Record<string, unknown>,
+  options: { jsonText?: boolean } = {},
+): CallToolResult {
+  const content: CallToolResult['content'] = [{ type: 'text', text: summary }];
+  if (options.jsonText ?? true) {
+    content.push({ type: 'text', text: JSON.stringify(data) });
+  }
+  return { content, structuredContent: data };
 }
 
 // A tool's refusal, with the same code and message the REST API uses.

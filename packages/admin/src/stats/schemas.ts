@@ -60,6 +60,8 @@ export const StatsSchema = z
       shortio: z.number().int(),
     }),
     daily: z.array(z.object({ date: Day, edge: z.number().int(), shortio: z.number().int() })),
+    // per domain with short.io history in scope, its first edge day
+    cutovers: z.array(z.object({ domain: z.string(), date: Day })),
     breakdowns: BreakdownsSchema,
     importedBreakdowns: BreakdownsSchema,
   })

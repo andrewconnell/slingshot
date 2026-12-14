@@ -54,6 +54,15 @@ Each Worker package commits `worker-configuration.d.ts`. After any change to a b
 
 The Workers declare no `route`, `routes` or `zone_name`, and keep `workers_dev = false`. Shortlink hostnames are attached as Workers Custom Domains by the CLI, and the deploy attaches none. See ADR [0011](../../docs/adrs/0011-shortlink-hostnames-are-custom-domains-outside-wrangler-config.md).
 
+## MCP App views
+
+The admin Worker's MCP App views (`packages/admin/apps/`) run in the MCP host's sandboxed iframe and show text from scanners and third-party pages. See ADR [0021](../../docs/adrs/0021-mcp-apps-are-self-contained-views-served-by-the-admin-worker.md).
+
+- A view gets data only through MCP tools: the result of the tool that opened it, and `tools/call` through the host's bridge. It makes no network request (`fetch`, XHR, WebSocket, a remote `<img>`, `<script>` or stylesheet); `apps/test/no-network.ts` makes `fetch` and XHR throw in tests.
+- Declare no `_meta.ui.csp` domains (`connectDomains`, `resourceDomains`, `frameDomains`) without an ADR. The views rely on the spec's default policy, which blocks every remote origin.
+- Render every value through the escaping `html` tag (`apps/shared/html.ts`), and assign to `innerHTML` only that tag's output. Build no `href` or `src` from tool data; the one exception is an `<img>` whose source passes `isImageDataUrl` (a `data:image/(png|jpeg|gif|webp);base64,` URL).
+- Never commit `src/mcp/apps/views.gen.ts`. It is rebuilt by `npm run apps:build -w packages/admin`, by the admin `typecheck` and `test` scripts, and by Wrangler's `[build]` on `types`, `dev` and `deploy`.
+
 ## Coverage
 
 Coverage in the Workers pool uses the `istanbul` provider. The default `v8` provider does not work inside the Workers runtime.

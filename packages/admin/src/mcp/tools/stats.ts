@@ -1,6 +1,7 @@
 import { z } from '@hono/zod-openapi';
 import { StatsQuery, TopLinksQuery } from '../../stats/schemas';
 import { getStats, getTopLinks } from '../../stats/service';
+import { appToolMeta } from '../apps/views';
 import { plural, runTool, toolResult } from '../result';
 import type { ToolRegistrar } from '../server';
 
@@ -20,15 +21,17 @@ export const registerStatsTools: ToolRegistrar = (server, ctx) => {
         'Click statistics for one link (by id), one tag or one domain: totals, daily counts split by edge and short.io, and the top 20 countries, referrer hosts, browsers, operating systems and device classes. The range is inclusive UTC days (from, to, as 2026-12-13) and defaults to the last 30 days. Imported short.io whole-period breakdowns come back separately.',
       inputSchema: GetStatsInput,
       annotations: { readOnlyHint: true },
+      _meta: appToolMeta('stats'),
     },
     (args) =>
       runTool('get_stats', async () => {
         const stats = await getStats(ctx, args);
         const { clicks, edge, shortio } = stats.totals;
-        return toolResult(
+        const summary = [
           `${plural(clicks, 'click')} from ${stats.from} to ${stats.to} (edge ${edge}, short.io ${shortio}).`,
-          stats,
-        );
+          ...stats.cutovers.map((c) => `Cutover from short.io: ${c.domain} on ${c.date}.`),
+        ];
+        return toolResult(summary.join(' '), stats);
       }),
   );
 

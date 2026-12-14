@@ -5,7 +5,8 @@
     "target": "es2023",
     "module": "nodenext",
     "moduleResolution": "nodenext",
+    "allowImportingTsExtensions": true,
     "types": ["node"]
   },
-  "include": ["vitest.config.mts"]
+  "include": ["build-apps.mts", "vitest.config.mts", "vitest.apps.config.mts", "apps/test/build.test.ts"]
 }

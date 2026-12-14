@@ -15,7 +15,7 @@ import { createRoute, z } from '@hono/zod-openapi';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApiApp } from '../src/api/app';
 import { serviceContext } from '../src/api/context';
-import { actorOf, type ServiceContext } from '../src/service/context';
+import { actorOf } from '../src/service/context';
 import { isConstraintError, rethrowAs, toD1Time } from '../src/service/d1-errors';
 import { ApiFailure } from '../src/service/errors';
 import {
@@ -42,7 +42,7 @@ import {
   UtmPatch,
   UtmSchema,
 } from '../src/service/schemas';
-import { callApi, freshHost, newAccount, racingDb } from './helpers/api';
+import { callApi, collectingCtx, freshHost, newAccount, racingDb } from './helpers/api';
 import { captureLogs } from './helpers/fetch-mock';
 
 const TOKEN_PROPS = { v: 1, via: 'api_token', accountId: 'a', tokenId: 't' } as const;
@@ -662,22 +662,8 @@ describe('delayed reconcile', () => {
   });
 
   describe('scheduling', () => {
-    function collectingCtx(): { ctx: ServiceContext; promises: Promise<unknown>[] } {
-      const promises: Promise<unknown>[] = [];
-      const ctx: ServiceContext = {
-        env,
-        accountId,
-        actor: { kind: 'api_token', id: 't' },
-        now: new Date(),
-        waitUntil: (p) => {
-          promises.push(p);
-        },
-      };
-      return { ctx, promises };
-    }
-
     it('hands one link reconcile to waitUntil', async () => {
-      const { ctx, promises } = collectingCtx();
+      const { ctx, promises } = collectingCtx(accountId);
       scheduleLinkReconcile(ctx, linkId, [{ hostname: 'aconn.me', slug: 'Ab' }]);
       expect(promises).toHaveLength(1);
       await expect(promises[0]).resolves.toBeUndefined();
@@ -687,7 +673,7 @@ describe('delayed reconcile', () => {
     });
 
     it('hands one domain reconcile to waitUntil', async () => {
-      const { ctx, promises } = collectingCtx();
+      const { ctx, promises } = collectingCtx(accountId);
       scheduleDomainReconcile(ctx, domainId, 'aconn.me');
       expect(promises).toHaveLength(1);
       await expect(promises[0]).resolves.toBeUndefined();

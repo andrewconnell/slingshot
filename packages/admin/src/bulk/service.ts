@@ -9,7 +9,8 @@ import {
   toLink,
   type AdminLinkRow,
 } from '../links/read';
-import { checkNoLoop, checkSchedule, slugTaken, updateLink } from '../links/write';
+import type { LinkFilterInput } from '../links/schemas';
+import { checkNoLoop, checkSchedule, createLink, slugTaken, updateLink } from '../links/write';
 import type { ServiceContext } from '../service/context';
 import { toD1Time } from '../service/d1-errors';
 import { ApiFailure } from '../service/errors';
@@ -17,19 +18,21 @@ import {
   BULK_MAX_LINKS,
   BULK_PLAN_TTL_MS,
   type BulkDryRunInput,
-  type BulkOperationInput,
   type BulkPlan,
   type BulkResult,
   type PlanItem,
+  type PlanOperation,
+  type UpdatePlanItem,
 } from './schemas';
 
 // Binds a plan to its data: lowercase hex SHA-256 of the UTF-8
 // JSON.stringify({ v: 1, accountId, operation, items }). A confirm
 // names the plan and its digest, so it confirms exactly what the dry
-// run showed.
+// run showed. A filter plan's items have no row or create key, so its
+// digest is the same as before CSV plans existed.
 export async function planDigest(
   accountId: string,
-  operation: BulkOperationInput,
+  operation: PlanOperation,
   items: PlanItem[],
 ): Promise<string> {
   return sha256Hex(JSON.stringify({ v: 1, accountId, operation, items }));
@@ -47,7 +50,7 @@ type Outcome =
       field: Change['field'];
       before: Change['before'];
       after: Change['after'];
-      input: PlanItem['input'];
+      input: UpdatePlanItem['input'];
     };
 
 const UNCHANGED: Outcome = { kind: 'unchanged' };
@@ -58,7 +61,7 @@ function errorOf(failure: ApiFailure): Outcome {
 
 // The refusal a link write rule throws, or null when it passes. Only
 // an ApiFailure is a refusal; anything else is a fault and propagates.
-function refusalOf(check: () => void): ApiFailure | null {
+export function refusalOf(check: () => void): ApiFailure | null {
   try {
     check();
     return null;
@@ -204,7 +207,7 @@ export async function dryRunBulk(ctx: ServiceContext, body: BulkDryRunInput): Pr
     );
   }
 
-  const items: PlanItem[] = [];
+  const items: UpdatePlanItem[] = [];
   const changes: Change[] = [];
   const errors: PlanError[] = [];
   const claimed = new Set<string>();
@@ -233,6 +236,30 @@ export async function dryRunBulk(ctx: ServiceContext, body: BulkDryRunInput): Pr
     }
   }
 
+  const { planId, digest, expiresAt } = await storePlan(ctx, operation, filter, items);
+  return {
+    planId,
+    digest,
+    expiresAt,
+    operation,
+    filter,
+    matched: rows.length,
+    unchanged,
+    changes,
+    errors,
+  };
+}
+
+// Stores a plan for a later confirm, valid for BULK_PLAN_TTL_MS, and
+// prunes the account's expired plans in the same batch. items_json is
+// the items as given (JSON.stringify drops an undefined key), and the
+// digest binds them.
+export async function storePlan(
+  ctx: ServiceContext,
+  operation: PlanOperation,
+  filter: LinkFilterInput | Record<string, never>,
+  items: PlanItem[],
+): Promise<{ planId: string; digest: string; expiresAt: string }> {
   const planId = crypto.randomUUID();
   const digest = await planDigest(ctx.accountId, operation, items);
   const now = toD1Time(ctx.now);
@@ -259,17 +286,7 @@ export async function dryRunBulk(ctx: ServiceContext, body: BulkDryRunInput): Pr
         expiresAt,
       ),
   ]);
-  return {
-    planId,
-    digest,
-    expiresAt,
-    operation,
-    filter,
-    matched: rows.length,
-    unchanged,
-    changes,
-    errors,
-  };
+  return { planId, digest, expiresAt };
 }
 
 // The bulk_plan columns a confirm reads.
@@ -293,12 +310,14 @@ function refusalOfRow(failure: ApiFailure): { code: string; message: string } {
 
 // Confirms a stored plan by its id and digest: claims it once (a guarded
 // UPDATE of applied_at, so two confirms cannot both apply, and an
-// expired plan is never claimed), then applies each item in plan order
-// through updateLink, guarded by the updated_at the dry run saw and
-// logged under the plan id. A row whose link changed or was deleted
-// since is refused and left as it is; the rest apply. A fault other
-// than a refusal propagates: the rows before it stay applied and the
-// plan stays claimed.
+// expired plan is never claimed), then applies each item in plan order,
+// logged under the plan id: a change through updateLink, guarded by the
+// updated_at the dry run saw, and a new link through createLink. A
+// change whose link changed or was deleted since is refused and left as
+// it is, and a new link a write rule refuses (such as a slug taken
+// since) is refused with that rule's code; the rest apply. A fault
+// other than a refusal propagates: the rows before it stay applied and
+// the plan stays claimed.
 export async function applyBulk(
   ctx: ServiceContext,
   planId: string,
@@ -343,21 +362,36 @@ export async function applyBulk(
     throw new ApiFailure(409, 'plan_expired', 'This plan expired. Run the dry run again.');
   }
 
-  // written by dryRunBulk from its PlanItem[]
+  // written by storePlan from its PlanItem[]
   const items = JSON.parse(plan.items_json) as PlanItem[];
   const result: BulkResult = { planId, applied: [], refused: [] };
   for (const item of items) {
+    // a result row has a row key only when its item has one
+    const row = item.row === undefined ? {} : { row: item.row };
     try {
-      await updateLink(ctx, item.id, item.input, {
-        expectUpdatedAt: item.updatedAt,
-        batchId: planId,
-      });
-      result.applied.push({ linkId: item.id, shortUrl: item.shortUrl });
+      if ('create' in item) {
+        const link = await createLink(
+          ctx,
+          { ...item.input, source: 'created' },
+          { batchId: planId },
+        );
+        result.applied.push({ linkId: link.id, shortUrl: link.shortUrl, ...row });
+      } else {
+        await updateLink(ctx, item.id, item.input, {
+          expectUpdatedAt: item.updatedAt,
+          batchId: planId,
+        });
+        result.applied.push({ linkId: item.id, shortUrl: item.shortUrl, ...row });
+      }
     } catch (err) {
       if (!(err instanceof ApiFailure)) {
         throw err;
       }
-      result.refused.push({ linkId: item.id, shortUrl: item.shortUrl, ...refusalOfRow(err) });
+      result.refused.push(
+        'create' in item
+          ? { linkId: null, shortUrl: item.shortUrl, ...row, code: err.code, message: err.message }
+          : { linkId: item.id, shortUrl: item.shortUrl, ...row, ...refusalOfRow(err) },
+      );
     }
   }
   return result;
