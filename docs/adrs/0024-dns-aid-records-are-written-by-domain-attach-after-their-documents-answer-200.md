@@ -114,6 +114,7 @@ Follow-Up Actions:
 ## References
 
 - Issue: [#8](https://github.com/andrewconnell/slingshot/issues/8)
+- PR: [#28](https://github.com/andrewconnell/slingshot/pull/28)
 - Design: `docs/superpowers/specs/issue-1066-20261212-slingshot-shortlinks-design.md` (sections "Agent discovery", "Domains", "Cutover, per domain", "Calls I made")
 - Code: `packages/core/src/discovery.ts`, `packages/cli/src/discovery/`, `packages/cli/src/commands/domain-attach.ts`, `packages/cli/src/commands/verify.ts`, `packages/cli/src/cloudflare/client.ts`
 - Related ADRs: [0011](0011-shortlink-hostnames-are-custom-domains-outside-wrangler-config.md), [0017](0017-cutover-verification-through-a-redirect-verify-hostname.md), [0023](0023-agent-discovery-documents-are-one-ai-catalog-built-in-core.md)

@@ -100,6 +100,7 @@ Follow-Up Actions:
 ## References
 
 - Issue: [#8](https://github.com/andrewconnell/slingshot/issues/8)
+- PR: [#28](https://github.com/andrewconnell/slingshot/pull/28)
 - Design: `docs/superpowers/specs/issue-1066-20261212-slingshot-shortlinks-design.md` (sections "Redirect Worker" step 1, "Discovery documents", "Agent discovery")
 - Code: `packages/core/src/discovery.ts`, `packages/admin/src/web/app.ts`, `packages/redirect/src/index.ts`
 - Related ADRs: [0001](0001-cloudflare-only-architecture.md), [0019](0019-the-mcp-server-is-a-stateless-agents-sdk-handler.md), [0024](0024-dns-aid-records-are-written-by-domain-attach-after-their-documents-answer-200.md)
