@@ -31,7 +31,8 @@ export const JOBS: Readonly<Record<string, readonly Job[]>> = {
  * exception. An unknown expression is a failure too.
  */
 export async function runScheduled(cron: string, env: Env, now: Date): Promise<void> {
-  const jobs = JOBS[cron];
+  // own keys only: an inherited key such as `constructor` is unknown too
+  const jobs = Object.hasOwn(JOBS, cron) ? JOBS[cron] : undefined;
   if (jobs === undefined) {
     console.error('slingshot: unknown cron');
     throw new Error('slingshot: scheduled job failed');

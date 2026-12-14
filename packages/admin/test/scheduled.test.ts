@@ -107,9 +107,14 @@ describe('scheduled', () => {
     expect(text).not.toContain('https://');
   });
 
-  it('logs an unknown cron and rejects', async () => {
-    const logs = captureLogs();
-    await expect(run('0 0 * * *', NIGHTLY_AT)).rejects.toThrow('slingshot: scheduled job failed');
-    expect(logs.text()).toContain('slingshot: unknown cron');
-  });
+  it.each([['0 0 * * *'], ['constructor'], ['toString'], ['__proto__']])(
+    'logs the unknown cron %j and rejects with the fixed message',
+    async (cron) => {
+      const logs = captureLogs();
+      await expect(run(cron, NIGHTLY_AT)).rejects.toThrow(
+        new Error('slingshot: scheduled job failed'),
+      );
+      expect(logs.text()).toContain('slingshot: unknown cron');
+    },
+  );
 });
