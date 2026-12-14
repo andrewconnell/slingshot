@@ -14,6 +14,7 @@ Two Workers split the work. The redirect Worker serves the shortlink domains fro
 npm install                      # install every workspace's dependencies
 npm run typecheck                # type-check every workspace package (tsc --noEmit); a Worker package first runs types:check
 npm run types:check -w packages/redirect  # fail when worker-configuration.d.ts is stale; regenerate with npm run types -w packages/redirect
+npm run apps:build -w packages/admin  # build the MCP App views into src/mcp/apps/views.gen.ts (gitignored); typecheck and test run it first
 npm test                         # run every workspace package's tests (Vitest; Workers pool, plain Node for cli)
 npm run build -w packages/cli    # bundle the CLI to packages/cli/dist/slingshot.mjs with esbuild (no runtime dependencies)
 npm run typecheck:scripts        # type-check scripts/**/*.mts (tsconfig.scripts.json, noEmit)

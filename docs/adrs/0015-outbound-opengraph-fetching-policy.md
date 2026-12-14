@@ -61,7 +61,7 @@ When a link is created, or its destination changes, the admin Worker fetches the
 | Rationale | Host rules in code catch every IP-literal spelling a URL can carry and the common wildcard-DNS spellings, and the platform flag covers what a Worker cannot check before `fetch` |
 | Rejected Alternatives | Option 2 (time of check differs from time of use, so DNS rebinding defeats it); Option 3 (one control, no defense in depth) |
 | Key Assumptions | `global_fetch_strictly_public` keeps a Worker's `fetch` on the public internet. Workers cannot fetch IP addresses directly |
-| Implementation Outline | `packages/admin/src/og/fetch.ts` (`isFetchableUrl`, `fetchOpenGraph`); called from `packages/admin/src/links/write.ts` |
+| Implementation Outline | `packages/admin/src/og/fetch.ts` (`isFetchableUrl`, `fetchFinal`, `fetchOpenGraph`, `fetchOgImage`); called from `packages/admin/src/links/write.ts` and, for the link editor's preview, `packages/admin/src/og/preview.ts` |
 | Approval | Pending |
 
 The rules:
@@ -79,6 +79,7 @@ The rules:
 - **Request shape.** No cookies or credentials, a fixed `User-Agent` (`SlingshotBot/1.0`).
 - **Output.** At most the title (300 characters), description (1,000), image URL (an `http` or `https` `href`, at most 2048 characters) and site name (200). Precedence: `og:*`, then `twitter:*`, then `<title>` and `<meta name="description">`. Per-link overrides are stored apart and win in the KV record.
 - **Failure.** The fetcher never throws. A failure returns empty values and a reason, and logs only the reason (never the URL or the error, whose message can carry the URL). The link is written anyway: a new destination stores empty values, and a failed `refresh` of an unchanged destination keeps the stored ones.
+- **Preview image (issue [#7](https://github.com/andrewconnell/slingshot/issues/7)).** The link editor's preview (`GET /api/og-preview` and the app-only MCP tool `preview_open_graph`) fetches an image URL, the given one or the card's, through the same request loop (`fetchFinal`): every hop checked, manual redirects, at most 5, no cookies, the same `User-Agent`. It has its own 5 s timeout, so a preview that fetches the page and then its image takes up to 10 s. It accepts only `image/png`, `image/jpeg`, `image/gif` and `image/webp`, and only when the first bytes match that `Content-Type`, so SVG, HTML or anything with a lying header is refused (`not_image`). At most 512 KiB (`OG_IMAGE_MAX_BYTES = 524288`): a larger `Content-Length` is refused before the body is read, and the stream is cancelled once it passes the cap (`too_large`). The image is returned base64-encoded as a `data:` URL in the response and is never stored or logged; a failure logs only the reason.
 - **Accepted residual (ruling F16).** Any other DNS name that resolves to a private address is left to `global_fetch_strictly_public`. That includes wildcard-DNS spellings the name checks do not decode, such as sslip.io's dash-encoded IPv6 names (`--1.sslip.io`) and hex-encoded names. The Worker does no DNS pre-resolution.
 
 ## Consequences
@@ -86,7 +87,7 @@ The rules:
 Positive Impacts:
 
 - No IP literal, special-use name or dotted or dashed embedded-IPv4 name, direct or through a redirect, is fetched. Other wildcard-DNS spellings of a private host pass the name checks and rely on `global_fetch_strictly_public` (the accepted residual, ruling F16).
-- One fetch costs at most 5 s and 256 KiB of body.
+- One fetch costs at most 5 s and 256 KiB of body. A preview image costs at most another 5 s and 512 KiB.
 - A failed fetch never blocks a link.
 
 Trade-Offs:
@@ -97,12 +98,17 @@ Trade-Offs:
 
 Risks & Mitigations:
 
-- A public-looking DNS name resolves to a private address (DNS rebinding included) → left to `global_fetch_strictly_public`; if the platform flag does not cover a case, this is a theoretical SSRF. Accepted for v1, and the response only ever yields the four parsed values, to an allow-listed caller.
+- A public-looking DNS name resolves to a private address (DNS rebinding included) → left to `global_fetch_strictly_public`; if the platform flag does not cover a case, this is a theoretical SSRF. Accepted for v1. A link write yields only the four parsed values.
+- The preview returns raw response bytes → since issue [#7](https://github.com/andrewconnell/slingshot/issues/7), `/api/og-preview` returns up to 512 KiB of a fetched response's bytes, as a data URL, from any URL that passes the per-hop checks, on demand and without writing a link. Where the residual above applies, a caller could read back an internal endpoint's response if it is a PNG, JPEG, GIF or WebP whose first bytes match its `Content-Type`. Any other response (HTML, JSON, text, SVG) is never returned: a `Content-Type` that is not one of the four is refused before the body is read, and a body whose first bytes do not match its `Content-Type` is refused after the read. The caller must hold an OAuth token from an allow-listed identity or an API token of the account. Accepted for v1 on the same grounds as the residual.
 - Cloudflare changes the flag's behavior → re-check the compatibility-flag docs when the compatibility date moves.
 
 Follow-Up Actions:
 
 - None for v1. Revisit the residual if the platform offers a resolve-and-pin fetch.
+
+## Amendments
+
+- 2026-12-13, issue [#7](https://github.com/andrewconnell/slingshot/issues/7): the link editor's preview fetches OpenGraph images under this policy. The Preview image rule was added, and the Implementation Outline, Positive Impacts and Risks were updated in place. The page fetch is unchanged.
 
 ## References
 

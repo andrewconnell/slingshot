@@ -1,6 +1,6 @@
 # @andrewconnell/slingshot-cli
 
-The `slingshot` command moves shortlink domains from short.io to Slingshot without breaking a link: a read-only inventory, an idempotent link import, a resumable click history import, a status-and-`Location` cutover check, and the step that attaches a domain to the redirect Worker. The design is in ADRs [0016](../../docs/adrs/0016-short-io-migration-runs-through-an-archived-idempotent-cli.md), [0017](../../docs/adrs/0017-cutover-verification-through-a-redirect-verify-hostname.md) and [0018](../../docs/adrs/0018-cli-ships-as-an-esbuild-bundle-published-by-oidc-on-release.md).
+The `slingshot` command moves shortlink domains from short.io to Slingshot without breaking a link: a read-only inventory, an idempotent link import, a resumable click history import, a status-and-`Location` cutover check, and the step that attaches a domain to the redirect Worker. It also exports links as CSV and applies an edited CSV after a dry run. The design is in ADRs [0016](../../docs/adrs/0016-short-io-migration-runs-through-an-archived-idempotent-cli.md), [0017](../../docs/adrs/0017-cutover-verification-through-a-redirect-verify-hostname.md) and [0018](../../docs/adrs/0018-cli-ships-as-an-esbuild-bundle-published-by-oidc-on-release.md).
 
 The CLI talks to the Slingshot REST API, short.io and the Cloudflare API. `verify` also sends plain `GET`s to each shortlink domain and to the verify hostname. It talks to nothing else. It has no runtime dependencies: `dist/slingshot.mjs` is one esbuild bundle.
 
@@ -34,6 +34,9 @@ Every command exits with a code from the [exit codes](#exit-codes) table. Files 
 | `verify --domain <host> --via <verify host>` | Before cutover: lists the domain's short.io links, records short.io's answers for every short.io slug and every imported slug, and compares them with Slingshot's through the verify hostname | the archive only |
 | `verify --domain <host> --live` | After cutover: compares the live domain with the recorded answers | the archive only |
 | `domain attach <host> [--replace-records] [--dry-run] [--verification-host]` | Attaches a hostname to the `slingshot-redirect` Worker as a Custom Domain | Cloudflare, the archive |
+| `csv export --out <file> [--domain <host>] [--tag <tag>] [--q <text>]` | Exports the matching links (at most 1000) as CSV. See [Edit links as CSV](#edit-links-as-csv) | `<file>` |
+| `csv dry-run <file>` | Plans an edited CSV and prints the diff and the confirm command. Exit `1` when any row has an error | nothing (the plan is stored by the API) |
+| `csv confirm <planId> <digest>` | Applies the plan a dry run printed. Exit `1` when any row is refused | Slingshot links |
 | `help`, `--version` | Usage and version | nothing |
 
 Options shared by most commands:
@@ -67,12 +70,42 @@ read -rs CLOUDFLARE_API_TOKEN && export CLOUDFLARE_API_TOKEN
 
 A password manager's environment injection works as well. The CLI never prints a token or API key.
 
+## Edit links as CSV
+
+`slingshot csv` edits many links in a spreadsheet through the REST API, in three steps: export, dry run, confirm. Nothing is written to the links before `csv confirm`. The columns, the format, the limits, the row errors and what Excel and Google Sheets do to a file are in [`packages/admin/README.md`](../admin/README.md#bulk-edit-by-csv). The design is in ADR [0022](../../docs/adrs/0022-csv-bulk-edit-format-and-apply.md).
+
+```console
+$ slingshot csv export --domain go.example.net --out links.csv
+Wrote links.csv (2311 bytes).
+$ slingshot csv dry-run links.csv
+Row 3  https://go.example.net/launch  title: Launch -> Launch day
+Row 3  https://go.example.net/launch  tags: news -> 2026|news
+Row 5  error  stale (updated_at): The link changed after the export. Export it again.
+Row 7  new  https://go.example.net/spring
+Dry run: 2 changes on 1 link, 1 new link, 1 error, 3 unchanged. Nothing was written.
+To apply: slingshot csv confirm <planId> <digest>
+The plan expires at 2026-12-13T10:15:00.000Z.
+$ slingshot csv confirm <planId> <digest>
+Applied: Row 3 https://go.example.net/launch
+Applied: Row 7 https://go.example.net/spring
+Applied 2, refused 0.
+```
+
+1. `csv export` writes the links that `--domain`, `--tag` and `--q` match (all three optional, combined with AND) to `--out`, byte for byte, byte order mark included. More than 1000 matches is refused: narrow the filters.
+1. Edit the file. Keep the `id` and `updated_at` columns, and add rows with an empty `id` for new links. In Excel, save as **CSV UTF-8 (Comma delimited)**.
+1. `csv dry-run` sends the whole file and prints one line per changed field, new link and refused row, in row order, then a summary and the exact `csv confirm` command. It exits `1` when any row has an error; the other rows are still in the plan. A file longer than 1,048,576 characters exits `2` before any call: split it. Check every line before you confirm, especially `slug` changes, which is how a spreadsheet's rewrite of `007` to `7` shows up.
+1. `csv confirm` applies the plan within 15 minutes of the dry run. It prints each applied and refused row, and exits `1` when any row is refused (for example `changed`, when the link was edited after the dry run). A plan is applied once: a second confirm answers `plan_applied`.
+
+`dry-run` and `confirm` take `--api-url` like the other commands. An API refusal of the whole request (`invalid_csv`, `too_many_rows`, `too_many_changes`, `too_many_fetches`, `plan_expired`, `plan_applied`, `digest_mismatch`) prints its message on stderr and exits `1`.
+
+A confirm can take about two minutes, and `csv confirm` sends it once and waits up to 180 s. If it stops waiting (`could not reach <host>`), the confirm may still be running on the server. Run `csv dry-run` on the same file to see what it did: a row whose change applied now shows as `stale`, and a new link with a slug now shows as `slug_taken`. A new link with an empty slug shows as new again, so search for it before you confirm a second plan with that row.
+
 ## Exit codes
 
 | Code | Meaning |
 | --- | --- |
 | `0` | The command finished and found nothing to report |
-| `1` | The command ran and found problems: findings, mismatches, skipped or failed links, or a failed request |
+| `1` | The command ran and found problems: findings, mismatches, skipped or failed links, CSV rows with errors or refused, or a failed request |
 | `2` | Usage or configuration error: a bad flag, a missing secret, a bad hostname |
 | `3` | Stopped by rate limiting. Run the same command again later to resume |
 

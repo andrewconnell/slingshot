@@ -17,7 +17,9 @@ Architecture decisions for Slingshot. Use the [template](0000-adr-template.md) f
 | [0016](0016-short-io-migration-runs-through-an-archived-idempotent-cli.md) | The short.io migration runs through an archived, idempotent CLI | Accepted | `inventory`, `shortioId`, archive, probe, checkpoint, `displayPath`, breakdowns-only, skipped features |
 | [0017](0017-cutover-verification-through-a-redirect-verify-hostname.md) | Cutover verification through a redirect verify hostname | Accepted | `x-slingshot-host`, verify hostname, `verify-expected.json`, Custom Domain, rollback, `no-store` |
 | [0019](0019-the-mcp-server-is-a-stateless-agents-sdk-handler.md) | The MCP server is a stateless Agents SDK handler behind the OAuth provider | Accepted | `createMcpHandler`, no Durable Object, no session, `McpAgent` deprecated, `guardApi`, `no-store`, `ToolRegistrar`, `MCP_REGISTRARS` |
-| [0020](0020-bulk-changes-are-stored-dry-run-plans.md) | Bulk changes are stored dry-run plans confirmed by id and digest | Accepted | `bulk_plan`, dry run, `planId`, digest, 100 links, 15 minutes, single-use claim, `expectUpdatedAt`, `batch_id` |
+| [0020](0020-bulk-changes-are-stored-dry-run-plans.md) | Bulk changes are stored dry-run plans confirmed by id and digest | Accepted | `bulk_plan`, dry run, `planId`, digest, 100 links, 15 minutes, single-use claim, `expectUpdatedAt`, `batch_id`, plan items union, nullable refused `linkId` |
+| [0021](0021-mcp-apps-are-self-contained-views-served-by-the-admin-worker.md) | MCP Apps are self-contained views served by the admin Worker | Proposed | `ui://`, `text/html;profile=mcp-app`, `_meta.ui`, AppBridge, esbuild, `views.gen.ts`, happy-dom, no network, escaping `html` tag |
+| [0022](0022-csv-bulk-edit-format-and-apply.md) | CSV bulk edit format and apply | Proposed | RFC 4180, BOM, formula guard, `updated_at`, `stale`, `bulk_plan`, limits, `too_many_changes`, `too_many_fetches` |
 
 ## Build & release
 
@@ -43,7 +45,7 @@ Architecture decisions for Slingshot. Use the [template](0000-adr-template.md) f
 | [0008](0008-workflow-dependencies-are-locked-in-actions-lock.md) | Workflow dependencies are locked in `actions.lock`, beside the SHA pins | Accepted | `actions.lock`, `gh actions-lock`, `--no-narrow`, `lock-local-deps`, SHA pins |
 | [0012](0012-no-invocation-logs-on-either-worker.md) | No persisted invocation logs on either Worker | Proposed | `invocation_logs = false`, traces off, OAuth codes, client IP, user agent, application logs |
 | [0013](0013-admin-sign-in-is-an-oauth-server-with-an-allow-list.md) | Admin sign-in: one Worker as OAuth server, upstream GitHub and Microsoft, allow-list as a Worker secret, hashed API tokens | Proposed | `OAuthProvider`, DCR, CIMD, GitHub, Microsoft `tid`/`oid`, allow-list secret, `tokenExchangeCallback`, `slt_` tokens, SHA-256 |
-| [0015](0015-outbound-opengraph-fetching-policy.md) | Outbound OpenGraph fetching policy | Proposed | SSRF, `global_fetch_strictly_public`, manual redirects, `HTMLRewriter`, 256 KiB, 5 s, embedded IPv4, DNS residual |
+| [0015](0015-outbound-opengraph-fetching-policy.md) | Outbound OpenGraph fetching policy | Proposed | SSRF, `global_fetch_strictly_public`, manual redirects, `HTMLRewriter`, 256 KiB, 5 s, embedded IPv4, DNS residual, preview image, 512 KiB, data URL |
 | [0018](0018-cli-ships-as-an-esbuild-bundle-published-by-oidc-on-release.md) | The CLI ships as an esbuild bundle published by OIDC on release events only | Accepted | esbuild, trusted publishing, OIDC, provenance, `--ignore-scripts`, tag on `main` |
 
 ---

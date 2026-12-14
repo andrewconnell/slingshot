@@ -98,7 +98,11 @@ Risks & Mitigations:
 
 Follow-Up Actions:
 
-- Issue [#7](https://github.com/andrewconnell/slingshot/issues/7) registers its MCP Apps resources and CSV tools through `MCP_REGISTRARS`.
+- Done in issue [#7](https://github.com/andrewconnell/slingshot/issues/7): `registerCsvTools`, `registerEditorTools` and `registerAppResources` (the MCP Apps `ui://` resources, ADR [0021](0021-mcp-apps-are-self-contained-views-served-by-the-admin-worker.md)) are appended to `MCP_REGISTRARS`, with no change to the handler, auth or transport.
+
+## Amendments
+
+- 2026-12-13, issue [#7](https://github.com/andrewconnell/slingshot/issues/7): the server has 32 tools (`csv_export`, `csv_dry_run`, `open_link_editor` and the app-only `preview_open_graph` were added) and four `ui://` resources. `registerAppResources` stays last in `MCP_REGISTRARS`. `toolResult` takes `{ jsonText: false }` to leave out the JSON text block for a result too large to send twice (`preview_open_graph`'s image). The Follow-Up Actions were updated in place; the decision is unchanged.
 
 ## References
 
