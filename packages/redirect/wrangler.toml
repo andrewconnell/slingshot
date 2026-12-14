@@ -11,7 +11,7 @@ preview_urls = false
 [observability]
 enabled = true
 
-# Logs (application logs and exceptions, never invocation logs) go to
+# Logs (application logs, never invocation logs) go to
 # an OpenTelemetry destination when the deploy fills in destinations
 # from CLOUDFLARE_OBSERVABILITY_LOGS_DESTINATION
 # (scripts/fill-otel-destination.mts). Traces stay off (ADR 0012).

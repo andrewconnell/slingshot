@@ -71,7 +71,7 @@ The rules:
 - **At most 100 links** (`BULK_MAX_LINKS`). More matches → `400 too_many_links` before anything is stored. Why: each row costs at most 6 D1 queries (the link read, the target domain and slug checks on a move, the write batch, and the reconcile's two reads) and at most 8 KV operations (put and delete, each retried once, plus the reconcile's two keys), so 100 rows stay under 1,000 of each with room for the plan reads. Reconciles run in `waitUntil` after a 10 s delay.
 - **The dry run writes no link.** It reads the matching links once, newest first, and decides per link: unchanged, an error (`too_many_tags`, `slug_taken` when the target or an earlier row of the same plan already has the slug, `destination_loops`, `invalid_schedule`), or a change with its exact `updateLink` input. Errors never enter the plan, so a confirm cannot half-move a pair of links with the same slug.
 - **The stored plan.** `bulk_plan.items_json` holds `[{ id, updatedAt, shortUrl, input }]` for the changes only. A CSV plan also holds create items, and its items carry a `row` (see [Amendments](#amendments)). `digest` is the lowercase hex SHA-256 of the UTF-8 `JSON.stringify({ v: 1, accountId, operation, items })`. `expires_at` is 15 minutes after the dry run (`BULK_PLAN_TTL_MS`). A filter that matches nothing stores an empty plan, and confirming it applies nothing.
-- **Pruning.** Each dry run that stores a plan first deletes the account's plans whose 15 minutes have passed, confirmed or not. A refused dry run (`filter_required`, `too_many_links`, `unknown_domain`) stores nothing and prunes nothing. Confirming such a plan then answers `404 not_found`, not `409 plan_expired` or `409 plan_applied`.
+- **Pruning.** Each dry run that stores a plan first deletes the account's plans whose 15 minutes have passed, confirmed or not. A nightly job also deletes every account's expired plans (see [Amendments](#amendments)). A refused dry run (`filter_required`, `too_many_links`, `unknown_domain`) stores nothing and prunes nothing. Confirming such a plan then answers `404 not_found`, not `409 plan_expired` or `409 plan_applied`.
 - **The confirm.** Order: unknown plan → `404 not_found`; digest differs → `400 digest_mismatch`; then one guarded `UPDATE` sets `applied_at` only if it is unset and the plan has not expired. If it changes no row, a re-read answers `409 plan_applied` or `409 plan_expired`. Two confirms can never both apply.
 - **Per-row apply.** Each item runs `updateLink(ctx, id, input, { expectUpdatedAt: updatedAt, batchId: planId })` in plan order. `expectUpdatedAt` different from the row it reads is the existing `409 conflict`, and the same `updated_at` guards every statement of the batch, so a change landing at any point after the dry run is refused. A refused row is reported as `changed` (edited since), `gone` (deleted since), or the write's own code; the others apply. `batchId` is written to `change_log.batch_id`.
 - **Result rows.** `applied` and `refused` carry the dry run's `shortUrl`, so after a `moveDomain` it is the old URL; the link id identifies the link. A refused new link of a CSV plan has `linkId: null`, and `shortUrl: null` when its slug was to be random (see [Amendments](#amendments)).
@@ -101,6 +101,7 @@ Risks & Mitigations:
 Follow-Up Actions:
 
 - Done in issue [#7](https://github.com/andrewconnell/slingshot/issues/7): CSV apply stores its plans in `bulk_plan` and confirms them through `applyBulk` (ADR [0022](0022-csv-bulk-edit-format-and-apply.md)).
+- Done in issue [#9](https://github.com/andrewconnell/slingshot/issues/9): the nightly prune of expired plans across all accounts.
 
 ## Amendments
 
@@ -110,11 +111,13 @@ Follow-Up Actions:
   - **`createLink` takes `{ batchId }`.** `applyBulk` applies a create item with `createLink(ctx, { ...input, source: 'created' }, { batchId: planId })`, so its `change_log` row carries the plan id, like an update's.
   - **Result contract.** `applied` and `refused` rows carry an optional `row` (CSV plans only). A refused row's `linkId` and `shortUrl` are nullable: a refused create has `linkId: null`, and `shortUrl: null` when its slug was to be random. It keeps the write's own code, for example `slug_taken` or `unknown_domain`. An applied create's `linkId` and `shortUrl` are the new link's. Clients that read `BulkResult` must accept `null` in those two fields.
   - **Size.** A create costs at most 7 D1 queries (the domain, up to 5 slug checks, the insert batch) and 2 KV operations, so the 100-item limit still fits one invocation. A CSV plan also allows at most 25 items that fetch OpenGraph data (`too_many_fetches`).
+- 2026-12-14, issue [#9](https://github.com/andrewconnell/slingshot/issues/9) (nightly jobs). The decision is unchanged; the Pruning rule and the Follow-Up Actions were updated in place. What was added:
+  - **Nightly prune.** The `30 2 * * *` cron runs `pruneExpiredPlans` (`src/bulk/prune.ts`) after the roll-up, also when the roll-up failed: `DELETE FROM bulk_plan WHERE expires_at <= now` across all accounts, applied or not. It uses the same predicate as the dry-run prune in `storePlan`, with no grace period, so in practice it catches the plans of accounts that stopped making dry runs; an unexpired plan is never touched. `applyBulk` reads a plan's items before it claims the plan and never reads the row again, so a confirm already applying is not affected. Migration `0004_nightly_jobs.sql` adds the `bulk_plan (expires_at)` index. The job logs `slingshot: plans pruned` with the count.
 
 ## References
 
 - Issue: [#6](https://github.com/andrewconnell/slingshot/issues/6)
 - PR: [#23](https://github.com/andrewconnell/slingshot/pull/23)
 - Design: `docs/superpowers/specs/issue-1066-20261212-slingshot-shortlinks-design.md` (section "Bulk edit by CSV")
-- Code: `packages/admin/src/bulk/service.ts`, `packages/admin/src/bulk/schemas.ts`, `packages/core/migrations/0003_bulk_plan.sql`
+- Code: `packages/admin/src/bulk/service.ts`, `packages/admin/src/bulk/schemas.ts`, `packages/admin/src/bulk/prune.ts`, `packages/core/migrations/0003_bulk_plan.sql`
 - Related ADRs: [0014](0014-admin-writes-go-through-services-with-kv-write-through-and-reconcile.md), [0019](0019-the-mcp-server-is-a-stateless-agents-sdk-handler.md)

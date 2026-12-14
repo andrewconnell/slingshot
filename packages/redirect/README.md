@@ -53,6 +53,8 @@ Each click and each not-found request writes one Analytics Engine data point wit
 | `browser`, `os`, `device` | Coarse classes parsed from the user agent |
 | `bot` | `human`, `preview`, `search` or `other` |
 
+The admin Worker's nightly roll-up reads these events back into D1: an event with a `linkId`, outcome `redirect` or `expired`, and bot class `human` counts as a click, and a `not-found` event with no `linkId` counts as a not-found hit of any client (see [`packages/admin/README.md`](../admin/README.md#scheduled-jobs) and ADR [0026](../../docs/adrs/0026-the-nightly-roll-up-replaces-each-day-from-analytics-engine.md)). `passthrough` events and bot traffic are not clicks.
+
 An event stores no IP address, no full user agent, no full referrer URL and no query string. `/`, preview, QR, `/.well-known/*`, `405` and `503` write no event. `console.*` calls carry only fixed messages and link or domain ids. Invocation logs are off for this Worker, because they would store the client IP and user agent headers (see ADR [0012](../../docs/adrs/0012-no-invocation-logs-on-either-worker.md)).
 
 ## Bots
@@ -70,6 +72,8 @@ The case-insensitive substring lists are in `src/ua.ts`: `SEARCH_CRAWLERS`, `PRE
 | `EVENTS` | Analytics Engine binding | Dataset `slingshot_events` |
 
 `wrangler.toml` holds placeholders for the D1 and KV ids (`PLACEHOLDER_SET_BY_BOOTSTRAP`); CI fills them at deploy. It declares no routes: shortlink hostnames are attached as Workers Custom Domains (see ADR [0011](../../docs/adrs/0011-shortlink-hostnames-are-custom-domains-outside-wrangler-config.md)).
+
+Logs can be exported over OpenTelemetry. `[observability.logs]` has `enabled = true` and no `destinations`; when the optional GitHub secret `CLOUDFLARE_OBSERVABILITY_LOGS_DESTINATION` names a Logs destination created in the Cloudflare dashboard, the deploy fills it in with `scripts/fill-otel-destination.mts`. Only application logs are exported; invocation logs and traces stay off (ADR [0012](../../docs/adrs/0012-no-invocation-logs-on-either-worker.md)). Setting up the destination is described in [`packages/admin/README.md`](../admin/README.md#deploy-your-instance).
 
 After any change to a binding or var in `wrangler.toml`, regenerate the types and commit the result:
 
