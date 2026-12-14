@@ -120,6 +120,7 @@ Follow-Up Actions:
 ## References
 
 - Issue: [#9](https://github.com/andrewconnell/slingshot/issues/9)
+- PR: [#29](https://github.com/andrewconnell/slingshot/pull/29)
 - Design: `docs/superpowers/specs/issue-1066-20261212-slingshot-shortlinks-design.md` (sections "Crons", "Data model", "Left to the builder")
 - Code: `packages/admin/src/health/probe.ts`, `packages/admin/src/health/pool.ts`, `packages/admin/src/links/health.ts`, `packages/admin/src/og/fetch.ts`, `packages/admin/src/jobs/scheduled.ts`
 - Related ADRs: [0014](0014-admin-writes-go-through-services-with-kv-write-through-and-reconcile.md), [0015](0015-outbound-opengraph-fetching-policy.md), [0022](0022-csv-bulk-edit-format-and-apply.md)

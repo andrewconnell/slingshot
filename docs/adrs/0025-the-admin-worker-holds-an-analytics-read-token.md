@@ -101,6 +101,7 @@ Follow-Up Actions:
 ## References
 
 - Issue: [#9](https://github.com/andrewconnell/slingshot/issues/9)
+- PR: [#29](https://github.com/andrewconnell/slingshot/pull/29)
 - Design: `docs/superpowers/specs/issue-1066-20261212-slingshot-shortlinks-design.md` (sections "Domains", "Crons", "Deployment and instance configuration")
 - Code: `packages/admin/src/rollup/analytics.ts`, `packages/admin/wrangler.toml`, `.github/workflows/deploy-slingshot-admin.yml`, `packages/admin/test/bindings.test.ts`
 - Related ADRs: [0001](0001-cloudflare-only-architecture.md), [0013](0013-admin-sign-in-is-an-oauth-server-with-an-allow-list.md), [0026](0026-the-nightly-roll-up-replaces-each-day-from-analytics-engine.md)

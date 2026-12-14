@@ -116,6 +116,7 @@ Follow-Up Actions:
 ## References
 
 - Issue: [#9](https://github.com/andrewconnell/slingshot/issues/9)
+- PR: [#29](https://github.com/andrewconnell/slingshot/pull/29)
 - Design: `docs/superpowers/specs/issue-1066-20261212-slingshot-shortlinks-design.md` (sections "Crons", "Storage", "Data model")
 - Code: `packages/admin/src/rollup/queries.ts`, `packages/admin/src/rollup/service.ts`, `packages/admin/src/rollup/analytics.ts`, `packages/core/migrations/0004_nightly_jobs.sql`
 - Related ADRs: [0012](0012-no-invocation-logs-on-either-worker.md), [0016](0016-short-io-migration-runs-through-an-archived-idempotent-cli.md), [0021](0021-mcp-apps-are-self-contained-views-served-by-the-admin-worker.md), [0025](0025-the-admin-worker-holds-an-analytics-read-token.md)
