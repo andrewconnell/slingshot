@@ -298,7 +298,7 @@ export async function fetchFinal(
 
 // Races `work` against the timeout; on timeout the signal aborts, which
 // cancels a request or body read in flight.
-async function withTimeout<T>(
+export async function withTimeout<T>(
   work: (signal: AbortSignal) => Promise<T>,
   timeoutMs: number,
 ): Promise<T | 'timeout'> {

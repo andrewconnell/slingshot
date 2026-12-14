@@ -59,6 +59,8 @@ dataset = "slingshot_events"
 CLOUDFLARE_WORKER_ADMIN_HOSTNAME = ""
 OAUTH_GITHUB_CLIENT_ID = ""
 OAUTH_MICROSOFT_CLIENT_ID = ""
+# The account the Analytics Engine SQL API is queried in (ADR 0025). Set by the deploy workflow with --var.
+CLOUDFLARE_ACCOUNT_ID = ""
 
 # Uploaded by the deploy workflow with `--secrets-file`. The allow-list
 # is a secret because Wrangler versions that print plain-text vars
@@ -67,6 +69,8 @@ OAUTH_MICROSOFT_CLIENT_ID = ""
 [secrets]
 required = [
   "CLOUDFLARE_WORKER_ADMIN_ALLOWED_IDENTITIES",
+  # Account Analytics Read only: the roll-up reads events back (ADR 0025).
+  "CLOUDFLARE_WORKER_ADMIN_ANALYTICS_TOKEN",
   "OAUTH_GITHUB_CLIENT_SECRET",
   "OAUTH_MICROSOFT_CLIENT_SECRET",
 ]
