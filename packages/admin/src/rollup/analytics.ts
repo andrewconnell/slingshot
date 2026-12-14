@@ -1,4 +1,4 @@
-import { withTimeout } from '../og/fetch';
+import { discard, withTimeout } from '../og/fetch';
 
 // Reads events back from Analytics Engine through its SQL API, with an
 // Account Analytics Read token (ADR 0025). Every failure is an
@@ -64,7 +64,8 @@ async function run(
     return { failure: 'network', status: null };
   }
   if (!res.ok) {
-    await res.body?.cancel();
+    // a cancel that rejects must not turn this into another failure
+    await discard(res);
     return { failure: 'status', status: res.status };
   }
   let body: unknown;

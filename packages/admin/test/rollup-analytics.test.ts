@@ -93,6 +93,18 @@ describe('queryAnalytics', () => {
     expect(err.message).toBe('Analytics Engine query failed: status 403');
   });
 
+  it('still fails as status when the body cannot be cancelled', async () => {
+    const body = new ReadableStream<Uint8Array>({
+      cancel() {
+        throw new Error('boom');
+      },
+    });
+    mockAnalytics(() => new Response(body, { status: 403 }));
+    const err = await failure(queryAnalytics(ENV, 'SELECT 1'));
+    expect(err.code).toBe('status');
+    expect(err.status).toBe(403);
+  });
+
   it('fails on a non-2xx status with no body', async () => {
     mockAnalytics(() => new Response(null, { status: 500 }));
     const err = await failure(queryAnalytics(ENV, 'SELECT 1'));
