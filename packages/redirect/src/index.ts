@@ -1,4 +1,6 @@
 import {
+  AI_CATALOG_PATHS,
+  aiCatalog,
   API_CATALOG_CONTENT_TYPE,
   apiCatalog,
   isHostname,
@@ -27,6 +29,15 @@ import { forVerification, servedHost } from './verify-host';
 
 function wellKnown(url: URL, env: Env): Response {
   const parsed = parsePath(url.pathname);
+  if (
+    parsed.kind === 'well-known' &&
+    (AI_CATALOG_PATHS as readonly string[]).includes(`/.well-known/${parsed.name}`) &&
+    isHostname(env.CLOUDFLARE_WORKER_ADMIN_HOSTNAME)
+  ) {
+    return json(aiCatalog(env.CLOUDFLARE_WORKER_ADMIN_HOSTNAME), {
+      'access-control-allow-origin': '*',
+    });
+  }
   if (
     parsed.kind === 'well-known' &&
     parsed.name === 'api-catalog' &&
