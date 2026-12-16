@@ -20,8 +20,8 @@ Architecture decisions for Slingshot. Use the [template](0000-adr-template.md) f
 | [0020](0020-bulk-changes-are-stored-dry-run-plans.md) | Bulk changes are stored dry-run plans confirmed by id and digest | Accepted | `bulk_plan`, dry run, `planId`, digest, 100 links, 15 minutes, single-use claim, `expectUpdatedAt`, `batch_id`, plan items union, nullable refused `linkId` |
 | [0021](0021-mcp-apps-are-self-contained-views-served-by-the-admin-worker.md) | MCP Apps are self-contained views served by the admin Worker | Accepted | `ui://`, `text/html;profile=mcp-app`, `_meta.ui`, AppBridge, esbuild, `views.gen.ts`, happy-dom, no network, escaping `html` tag |
 | [0022](0022-csv-bulk-edit-format-and-apply.md) | CSV bulk edit format and apply | Accepted | RFC 4180, BOM, formula guard, `updated_at`, `stale`, `bulk_plan`, limits, `too_many_changes`, `too_many_fetches` |
-| [0026](0026-the-nightly-roll-up-replaces-each-day-from-analytics-engine.md) | The nightly roll-up replaces each UTC day from Analytics Engine | Proposed | `SUM(_sample_interval)`, replace per day, 3-day lookback, 80 days, `too_many_rows`, `human`, `argMax`, `edge` rows, `not_found_daily`, `json_each` |
-| [0027](0027-link-health-is-checked-hourly-in-batches.md) | Link health is checked hourly in batches of 100, under the outbound fetch policy | Proposed | `15 * * * *`, 100 links, 20 hours, 6 in flight, `followHops`, health statuses, `dns_error`, no `updated_at` bump, Workers Paid |
+| [0026](0026-the-nightly-roll-up-replaces-each-day-from-analytics-engine.md) | The nightly roll-up replaces each UTC day from Analytics Engine | Accepted | `SUM(_sample_interval)`, replace per day, 3-day lookback, 80 days, `too_many_rows`, `human`, `argMax`, `edge` rows, `not_found_daily`, `json_each` |
+| [0027](0027-link-health-is-checked-hourly-in-batches.md) | Link health is checked hourly in batches of 100, under the outbound fetch policy | Accepted | `15 * * * *`, 100 links, 20 hours, 6 in flight, `followHops`, health statuses, `dns_error`, no `updated_at` bump, Workers Paid |
 
 ## Build & release
 
@@ -49,7 +49,7 @@ Architecture decisions for Slingshot. Use the [template](0000-adr-template.md) f
 | [0013](0013-admin-sign-in-is-an-oauth-server-with-an-allow-list.md) | Admin sign-in: one Worker as OAuth server, upstream GitHub and Microsoft, allow-list as a Worker secret, hashed API tokens | Proposed | `OAuthProvider`, DCR, CIMD, GitHub, Microsoft `tid`/`oid`, allow-list secret, `tokenExchangeCallback`, `slt_` tokens, SHA-256 |
 | [0015](0015-outbound-opengraph-fetching-policy.md) | Outbound OpenGraph fetching policy | Proposed | SSRF, `global_fetch_strictly_public`, manual redirects, `HTMLRewriter`, 256 KiB, 5 s, embedded IPv4, DNS residual, preview image, 512 KiB, data URL, `followHops` |
 | [0018](0018-cli-ships-as-an-esbuild-bundle-published-by-oidc-on-release.md) | The CLI ships as an esbuild bundle published by OIDC on release events only | Accepted | esbuild, trusted publishing, OIDC, provenance, `--ignore-scripts`, tag on `main` |
-| [0025](0025-the-admin-worker-holds-an-analytics-read-token.md) | The admin Worker holds one Cloudflare API token, limited to Account Analytics Read | Proposed | `CLOUDFLARE_WORKER_ADMIN_ANALYTICS_TOKEN`, Account Analytics Read, Analytics Engine SQL API, no edit rights, `CLOUDFLARE_ACCOUNT_ID` var |
+| [0025](0025-the-admin-worker-holds-an-analytics-read-token.md) | The admin Worker holds one Cloudflare API token, limited to Account Analytics Read | Accepted | `CLOUDFLARE_WORKER_ADMIN_ANALYTICS_TOKEN`, Account Analytics Read, Analytics Engine SQL API, no edit rights, `CLOUDFLARE_ACCOUNT_ID` var |
 
 ---
 

@@ -1,8 +1,8 @@
 ---
 number: "0025"
 title: The admin Worker holds one Cloudflare API token, limited to Account Analytics Read
-status: Proposed
-approval_date:
+status: Accepted
+approval_date: 2026-12-16
 ---
 
 # The admin Worker holds one Cloudflare API token, limited to Account Analytics Read

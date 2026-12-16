@@ -1,8 +1,8 @@
 ---
 number: "0026"
 title: The nightly roll-up replaces each UTC day from Analytics Engine
-status: Proposed
-approval_date:
+status: Accepted
+approval_date: 2026-12-16
 ---
 
 # The nightly roll-up replaces each UTC day from Analytics Engine

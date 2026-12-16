@@ -1,8 +1,8 @@
 ---
 number: "0027"
 title: Link health is checked hourly in batches of 100, under the outbound fetch policy
-status: Proposed
-approval_date:
+status: Accepted
+approval_date: 2026-12-16
 ---
 
 # Link health is checked hourly in batches of 100, under the outbound fetch policy
