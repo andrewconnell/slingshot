@@ -1,8 +1,8 @@
 ---
 number: "0024"
 title: DNS-AID records are written by domain attach after their documents answer 200
-status: Proposed
-approval_date:
+status: Accepted
+approval_date: 2026-12-16
 ---
 
 # DNS-AID records are written by domain attach after their documents answer 200

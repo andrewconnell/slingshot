@@ -1,8 +1,8 @@
 ---
 number: "0023"
 title: Agent discovery documents are one AI Catalog built in core
-status: Proposed
-approval_date:
+status: Accepted
+approval_date: 2026-12-16
 ---
 
 # Agent discovery documents are one AI Catalog built in core
