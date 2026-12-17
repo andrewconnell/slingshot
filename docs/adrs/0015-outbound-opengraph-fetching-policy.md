@@ -61,14 +61,14 @@ When a link is created, or its destination changes, the admin Worker fetches the
 | Rationale | Host rules in code catch every IP-literal spelling a URL can carry and the common wildcard-DNS spellings, and the platform flag covers what a Worker cannot check before `fetch` |
 | Rejected Alternatives | Option 2 (time of check differs from time of use, so DNS rebinding defeats it); Option 3 (one control, no defense in depth) |
 | Key Assumptions | `global_fetch_strictly_public` keeps a Worker's `fetch` on the public internet. Workers cannot fetch IP addresses directly |
-| Implementation Outline | `packages/admin/src/og/fetch.ts` (`isFetchableUrl`, `fetchFinal`, `fetchOpenGraph`, `fetchOgImage`); called from `packages/admin/src/links/write.ts` and, for the link editor's preview, `packages/admin/src/og/preview.ts` |
+| Implementation Outline | `packages/admin/src/og/fetch.ts` (`isFetchableUrl`, `followHops`, `fetchFinal`, `fetchOpenGraph`, `fetchOgImage`); called from `packages/admin/src/links/write.ts` and, for the link editor's preview, `packages/admin/src/og/preview.ts`. Since issue [#9](https://github.com/andrewconnell/slingshot/issues/9), the link health probe (`packages/admin/src/health/probe.ts`) shares the hop loop; see Amendments |
 | Approval | Pending |
 
 The rules:
 
 - **When it fetches.** On link create (`openGraph: 'fetch'`, the default) and on a link update when the destination changes (`openGraph: 'auto'`, the default), or always with `openGraph: 'refresh'`. `skip` never fetches.
 - **Limits.** 5 s for the whole fetch, redirects included. At most 5 redirects. At most 256 KiB of body, read as a stream and then cancelled. Only `text/html` and `application/xhtml+xml`, decoded as UTF-8 and parsed with `HTMLRewriter`.
-- **Manual redirects.** `fetch` runs with `redirect: 'manual'`. Each `Location` is resolved against the current URL and checked again before the next request. An unparsable `Location` is refused like a blocked URL. The body of every redirect and error response is cancelled. A sixth redirect ends the fetch.
+- **Manual redirects.** `fetch` runs with `redirect: 'manual'`. Each `Location` is resolved against the current URL and checked again before the next request. An unparsable `Location` is refused like a blocked URL (the link health probe records it as `bad_redirect` instead; see the 2026-12-14 amendment). The body of every redirect and error response is cancelled. A sixth redirect ends the fetch.
 - **Host checks on every hop.** The hostname is checked after WHATWG URL parsing (so `0x7f000001` and `2130706433` become `127.0.0.1`) and after core's `normalizeHostname` (lowercase, one trailing dot removed, so `localhost.` and `printer.local.` cannot pass a suffix check). The fetcher refuses:
   - schemes other than `http` and `https`, credentials in the URL, and ports other than the default, 80 and 443
   - IPv4 and IPv6 literals
@@ -109,10 +109,13 @@ Follow-Up Actions:
 ## Amendments
 
 - 2026-12-13, issue [#7](https://github.com/andrewconnell/slingshot/issues/7): the link editor's preview fetches OpenGraph images under this policy. The Preview image rule was added, and the Implementation Outline, Positive Impacts and Risks were updated in place. The page fetch is unchanged.
+- 2026-12-14, issue [#9](https://github.com/andrewconnell/slingshot/issues/9) (link health, ADR [0027](0027-link-health-is-checked-hourly-in-batches.md)). The policy is unchanged; the Implementation Outline and the Manual redirects rule were updated in place. What changed:
+  - **One shared hop loop.** The redirect loop is `followHops` in `packages/admin/src/og/fetch.ts`, shared by the OpenGraph fetch and the link health probe (`packages/admin/src/health/probe.ts`). Every hop is still checked with `isFetchableUrl`, with manual redirects, at most 5, no cookies and the same `User-Agent`. `followHops` returns the first non-redirect response of any status, or a failure; `fetchFinal` maps that to the OpenGraph reasons as before, so the page fetch and the preview image behave as before.
+  - **The probe maps failures its own way.** The OpenGraph fetch still refuses an unparsable `Location` like a blocked URL. The probe records it, and a redirect with no `Location`, as `bad_redirect`. Either way, no request goes to that `Location`. Only the probe turns on loop detection (`redirect_loop`), and its timeout is 10 s for the whole chain instead of 5 s.
 
 ## References
 
 - Issue: [#4](https://github.com/andrewconnell/slingshot/issues/4)
 - PR: [#18](https://github.com/andrewconnell/slingshot/pull/18)
 - Code: `packages/admin/src/og/fetch.ts`, tests in `packages/admin/test/og.test.ts`
-- Related ADRs: [0013](0013-admin-sign-in-is-an-oauth-server-with-an-allow-list.md), [0014](0014-admin-writes-go-through-services-with-kv-write-through-and-reconcile.md)
+- Related ADRs: [0013](0013-admin-sign-in-is-an-oauth-server-with-an-allow-list.md), [0014](0014-admin-writes-go-through-services-with-kv-write-through-and-reconcile.md), [0027](0027-link-health-is-checked-hourly-in-batches.md)

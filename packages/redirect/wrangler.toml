@@ -11,9 +11,15 @@ preview_urls = false
 [observability]
 enabled = true
 
+# Logs (application logs, never invocation logs) go to
+# an OpenTelemetry destination when the deploy fills in destinations
+# from CLOUDFLARE_OBSERVABILITY_LOGS_DESTINATION
+# (scripts/fill-otel-destination.mts). Traces stay off (ADR 0012).
+#
 # Invocation logs store request headers, which carry the client IP and
 # the full user agent.
 [observability.logs]
+enabled = true
 invocation_logs = false
 
 # Automatic tracing would capture request URLs and query strings once a

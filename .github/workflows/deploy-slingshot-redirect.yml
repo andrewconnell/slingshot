@@ -22,6 +22,7 @@ on:
       - 'package-lock.json'
       - 'tsconfig.base.json'
       - 'scripts/fill-instance-ids.mts'
+      - 'scripts/fill-otel-destination.mts'
       - '.github/workflows/deploy-slingshot-redirect.yml'
       - '!**/*.md'
   workflow_dispatch:
@@ -84,6 +85,12 @@ jobs:
           CLOUDFLARE_D1_DATABASE_ID: ${{ secrets.CLOUDFLARE_D1_DATABASE_ID }}
           CLOUDFLARE_KV_LINKS_NAMESPACE_ID: ${{ secrets.CLOUDFLARE_KV_LINKS_NAMESPACE_ID }}
         run: node scripts/fill-instance-ids.mts packages/redirect/wrangler.toml
+
+      - name: 📡  Fill OpenTelemetry log destination
+        if: steps.gate.outputs.deploy == 'true'
+        env:
+          CLOUDFLARE_OBSERVABILITY_LOGS_DESTINATION: ${{ secrets.CLOUDFLARE_OBSERVABILITY_LOGS_DESTINATION }}
+        run: node scripts/fill-otel-destination.mts packages/redirect/wrangler.toml
 
       - name: 🚀  Deploy the Worker
         if: steps.gate.outputs.deploy == 'true'

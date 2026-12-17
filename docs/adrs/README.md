@@ -22,6 +22,8 @@ Architecture decisions for Slingshot. Use the [template](0000-adr-template.md) f
 | [0022](0022-csv-bulk-edit-format-and-apply.md) | CSV bulk edit format and apply | Accepted | RFC 4180, BOM, formula guard, `updated_at`, `stale`, `bulk_plan`, limits, `too_many_changes`, `too_many_fetches` |
 | [0023](0023-agent-discovery-documents-are-one-ai-catalog-built-in-core.md) | Agent discovery documents are one AI Catalog built in core | Accepted | `ai-catalog.json`, `ard.json`, AI Catalog v0.9, `urn:air`, `representativeQueries`, `application/json`, CORS, one document |
 | [0024](0024-dns-aid-records-are-written-by-domain-attach-after-their-documents-answer-200.md) | DNS-AID records are written by domain attach after their documents answer 200 | Accepted | `_index`, `_mcp`, `_catalog`, SVCB, `alpn`/`port` only, TTL 3600, conflict refuses, 12 × 10 s, DNSSEC warns, DoH `AD`, RFC 3597 |
+| [0026](0026-the-nightly-roll-up-replaces-each-day-from-analytics-engine.md) | The nightly roll-up replaces each UTC day from Analytics Engine | Accepted | `SUM(_sample_interval)`, replace per day, 3-day lookback, 80 days, `too_many_rows`, `human`, `argMax`, `edge` rows, `not_found_daily`, `json_each` |
+| [0027](0027-link-health-is-checked-hourly-in-batches.md) | Link health is checked hourly in batches of 100, under the outbound fetch policy | Accepted | `15 * * * *`, 100 links, 20 hours, 6 in flight, `followHops`, health statuses, `dns_error`, no `updated_at` bump, Workers Paid |
 
 ## Build & release
 
@@ -45,10 +47,11 @@ Architecture decisions for Slingshot. Use the [template](0000-adr-template.md) f
 | --- | --- | --- | --- |
 | [0007](0007-least-privilege-workflows-and-zizmor.md) | Workflows get least privilege per job, and zizmor gates every change | Accepted | `permissions`, `persist-credentials`, `env:` indirection, zizmor, App token scopes |
 | [0008](0008-workflow-dependencies-are-locked-in-actions-lock.md) | Workflow dependencies are locked in `actions.lock`, beside the SHA pins | Accepted | `actions.lock`, `gh actions-lock`, `--no-narrow`, `lock-local-deps`, SHA pins |
-| [0012](0012-no-invocation-logs-on-either-worker.md) | No persisted invocation logs on either Worker | Proposed | `invocation_logs = false`, traces off, OAuth codes, client IP, user agent, application logs |
+| [0012](0012-no-invocation-logs-on-either-worker.md) | No persisted invocation logs on either Worker | Proposed | `invocation_logs = false`, traces off, OAuth codes, client IP, user agent, application logs, OpenTelemetry logs, destinations |
 | [0013](0013-admin-sign-in-is-an-oauth-server-with-an-allow-list.md) | Admin sign-in: one Worker as OAuth server, upstream GitHub and Microsoft, allow-list as a Worker secret, hashed API tokens | Proposed | `OAuthProvider`, DCR, CIMD, GitHub, Microsoft `tid`/`oid`, allow-list secret, `tokenExchangeCallback`, `slt_` tokens, SHA-256 |
-| [0015](0015-outbound-opengraph-fetching-policy.md) | Outbound OpenGraph fetching policy | Proposed | SSRF, `global_fetch_strictly_public`, manual redirects, `HTMLRewriter`, 256 KiB, 5 s, embedded IPv4, DNS residual, preview image, 512 KiB, data URL |
+| [0015](0015-outbound-opengraph-fetching-policy.md) | Outbound OpenGraph fetching policy | Proposed | SSRF, `global_fetch_strictly_public`, manual redirects, `HTMLRewriter`, 256 KiB, 5 s, embedded IPv4, DNS residual, preview image, 512 KiB, data URL, `followHops` |
 | [0018](0018-cli-ships-as-an-esbuild-bundle-published-by-oidc-on-release.md) | The CLI ships as an esbuild bundle published by OIDC on release events only | Accepted | esbuild, trusted publishing, OIDC, provenance, `--ignore-scripts`, tag on `main` |
+| [0025](0025-the-admin-worker-holds-an-analytics-read-token.md) | The admin Worker holds one Cloudflare API token, limited to Account Analytics Read | Accepted | `CLOUDFLARE_WORKER_ADMIN_ANALYTICS_TOKEN`, Account Analytics Read, Analytics Engine SQL API, no edit rights, `CLOUDFLARE_ACCOUNT_ID` var |
 
 ---
 

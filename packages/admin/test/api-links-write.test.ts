@@ -12,6 +12,7 @@ import {
   newAccount,
   racingDb,
 } from './helpers/api';
+import { setHealth } from './helpers/clicks';
 import { captureLogs, mockFetch } from './helpers/fetch-mock';
 
 const OLD = 'https://www.example.com/old';
@@ -761,5 +762,27 @@ describe('updateLink options (Decision 14)', () => {
     expect(row!.batch_id).toBeNull();
     const [created] = await changeLogOf(link.id, 'create');
     expect(created!.batch_id).toBeNull();
+  });
+});
+
+describe('PATCH /api/links/:id health', () => {
+  it('resets health when the destination changes and keeps it otherwise', async () => {
+    const { token, host } = await setup();
+    const made = await createLinkViaApi(token, { domain: host, destination: OLD, openGraph: 'skip' });
+    const checked = { status: 'not_found', httpStatus: 404, checkedAt: '2026-12-13T00:00:00.000Z' };
+    await setHealth(made.id, checked.status, checked.httpStatus, checked.checkedAt);
+
+    const titled = await callApi(token, 'PATCH', `/links/${made.id}`, { title: 'T' });
+    expect(titled.status).toBe(200);
+    expect(titled.body.health).toEqual(checked);
+
+    const moved = await callApi(token, 'PATCH', `/links/${made.id}`, {
+      destination: NEW,
+      openGraph: 'skip',
+    });
+    expect(moved.status).toBe(200);
+    expect(moved.body.health).toEqual({ status: null, httpStatus: null, checkedAt: null });
+    const again = await callApi(token, 'GET', `/links/${made.id}`);
+    expect(again.body.health).toEqual({ status: null, httpStatus: null, checkedAt: null });
   });
 });

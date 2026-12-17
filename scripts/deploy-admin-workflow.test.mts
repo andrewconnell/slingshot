@@ -14,9 +14,10 @@ type Workflow = {
   jobs: { deploy: { if: string; env?: Record<string, string>; steps: Step[] } };
 };
 
-const PLAIN_VARS = ['CLOUDFLARE_WORKER_ADMIN_HOSTNAME', 'OAUTH_GITHUB_CLIENT_ID', 'OAUTH_MICROSOFT_CLIENT_ID'];
+const PLAIN_VARS = ['CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_WORKER_ADMIN_HOSTNAME', 'OAUTH_GITHUB_CLIENT_ID', 'OAUTH_MICROSOFT_CLIENT_ID'];
 const SECRET_KEYS = [
   'CLOUDFLARE_WORKER_ADMIN_ALLOWED_IDENTITIES',
+  'CLOUDFLARE_WORKER_ADMIN_ANALYTICS_TOKEN',
   'OAUTH_GITHUB_CLIENT_SECRET',
   'OAUTH_MICROSOFT_CLIENT_SECRET',
 ];
@@ -86,6 +87,15 @@ export const checks: Record<string, (t: string) => void> = {
     assert.equal(cleanup?.if, 'always()');
     assert.equal(wf.concurrency['cancel-in-progress'], false);
   },
+  otelDestinationFilledBeforeDeploy(t) {
+    const wf = parse(t);
+    const fill = indexOfStep(wf, 'Fill OpenTelemetry log destination');
+    const deploy = indexOfStep(wf, 'Deploy the Worker');
+    assert.ok(fill >= 0, 'the destination step exists');
+    assert.ok(deploy > fill, 'the destination is filled before the deploy');
+    const step = wf.jobs.deploy.steps[fill] as Step;
+    assert.deepEqual(Object.keys(step.env ?? {}), ['CLOUDFLARE_OBSERVABILITY_LOGS_DESTINATION']);
+  },
 };
 
 for (const [name, check] of Object.entries(checks)) {
@@ -98,6 +108,18 @@ test('self-test: the checks reject mutated workflows', () => {
     assert.notEqual(out, text, 'mutation must change the text');
     return out;
   };
+  // cuts the destination step's block and puts it back after the deploy
+  const moveOtelStepAfterDeploy = () => {
+    const block = text.match(/\n {6}- name: [^\n]*Fill OpenTelemetry log destination\n(?: {8}[^\n]*\n)+/);
+    assert.ok(block, 'the destination step block must be found');
+    const without = text.replace(block[0], '');
+    const anchor = '\n      # always(), on purpose';
+    assert.ok(without.includes(anchor));
+    // a replacer function keeps any `$` in the block literal
+    const out = without.replace(anchor, () => `${block[0]}${anchor}`);
+    assert.notEqual(out, text, 'mutation must change the text');
+    return out;
+  };
   const cases: Array<[string, string, string]> = [
     ['plainVarsAreOnlyPublicIdentifiers', 'unquoted --var', mutate('--var "OAUTH_GITHUB_CLIENT_ID:$OAUTH_GITHUB_CLIENT_ID"', '--var OAUTH_GITHUB_CLIENT_ID:$OAUTH_GITHUB_CLIENT_ID --var CLOUDFLARE_WORKER_ADMIN_ALLOWED_IDENTITIES:$X')],
     ['plainVarsAreOnlyPublicIdentifiers', '--var=', mutate('--var "OAUTH_GITHUB_CLIENT_ID:$OAUTH_GITHUB_CLIENT_ID"', '--var="OAUTH_GITHUB_CLIENT_ID:$OAUTH_GITHUB_CLIENT_ID" --var "OAUTH_GITHUB_CLIENT_SECRET:$S"')],
@@ -106,6 +128,9 @@ test('self-test: the checks reject mutated workflows', () => {
     ['noSecretsInWorkflowOrJobEnv', 'top-level env secret', mutate('env:\n  NODE_VERSION: 22.x', 'env:\n  NODE_VERSION: 22.x\n  LEAK: ${{ secrets.CLOUDFLARE_API_TOKEN }}')],
     ['orderingAndCleanup', 'cleanup not always', mutate("if: always()", "if: steps.gate.outputs.deploy == 'true'")],
     ['orderingAndCleanup', 'cancel in progress', mutate('cancel-in-progress: false', 'cancel-in-progress: true')],
+    ['otelDestinationFilledBeforeDeploy', 'step renamed', mutate('Fill OpenTelemetry log destination', 'Fill log destination')],
+    ['otelDestinationFilledBeforeDeploy', 'step after the deploy', moveOtelStepAfterDeploy()],
+    ['otelDestinationFilledBeforeDeploy', 'extra env key', mutate('          CLOUDFLARE_OBSERVABILITY_LOGS_DESTINATION: ${{ secrets.CLOUDFLARE_OBSERVABILITY_LOGS_DESTINATION }}\n', '          CLOUDFLARE_OBSERVABILITY_LOGS_DESTINATION: ${{ secrets.CLOUDFLARE_OBSERVABILITY_LOGS_DESTINATION }}\n          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}\n')],
   ];
   for (const [check, label, mutated] of cases) {
     assert.throws(() => (checks[check] as (t: string) => void)(mutated), assert.AssertionError, `${check} should fail for ${label}`);

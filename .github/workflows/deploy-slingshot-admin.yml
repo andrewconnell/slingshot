@@ -21,6 +21,7 @@ on:
       - 'package-lock.json'
       - 'tsconfig.base.json'
       - 'scripts/fill-instance-ids.mts'
+      - 'scripts/fill-otel-destination.mts'
       - '.github/workflows/deploy-slingshot-admin.yml'
       - '!**/*.md'
   workflow_dispatch:
@@ -87,6 +88,7 @@ jobs:
           CLOUDFLARE_KV_OAUTH_NAMESPACE_ID: ${{ secrets.CLOUDFLARE_KV_OAUTH_NAMESPACE_ID }}
           CLOUDFLARE_WORKER_ADMIN_HOSTNAME: ${{ secrets.CLOUDFLARE_WORKER_ADMIN_HOSTNAME }}
           CLOUDFLARE_WORKER_ADMIN_ALLOWED_IDENTITIES: ${{ secrets.CLOUDFLARE_WORKER_ADMIN_ALLOWED_IDENTITIES }}
+          CLOUDFLARE_WORKER_ADMIN_ANALYTICS_TOKEN: ${{ secrets.CLOUDFLARE_WORKER_ADMIN_ANALYTICS_TOKEN }}
           OAUTH_GITHUB_CLIENT_ID: ${{ secrets.OAUTH_GITHUB_CLIENT_ID }}
           OAUTH_GITHUB_CLIENT_SECRET: ${{ secrets.OAUTH_GITHUB_CLIENT_SECRET }}
           OAUTH_MICROSOFT_CLIENT_ID: ${{ secrets.OAUTH_MICROSOFT_CLIENT_ID }}
@@ -98,6 +100,7 @@ jobs:
             CLOUDFLARE_D1_DATABASE_ID CLOUDFLARE_KV_LINKS_NAMESPACE_ID \
             CLOUDFLARE_KV_OAUTH_NAMESPACE_ID CLOUDFLARE_WORKER_ADMIN_HOSTNAME \
             CLOUDFLARE_WORKER_ADMIN_ALLOWED_IDENTITIES \
+            CLOUDFLARE_WORKER_ADMIN_ANALYTICS_TOKEN \
             OAUTH_GITHUB_CLIENT_ID OAUTH_GITHUB_CLIENT_SECRET \
             OAUTH_MICROSOFT_CLIENT_ID OAUTH_MICROSOFT_CLIENT_SECRET; do
             if [[ -z "${!name}" ]]; then
@@ -115,10 +118,17 @@ jobs:
           CLOUDFLARE_KV_OAUTH_NAMESPACE_ID: ${{ secrets.CLOUDFLARE_KV_OAUTH_NAMESPACE_ID }}
         run: node scripts/fill-instance-ids.mts packages/admin/wrangler.toml
 
+      - name: 📡  Fill OpenTelemetry log destination
+        if: steps.gate.outputs.deploy == 'true'
+        env:
+          CLOUDFLARE_OBSERVABILITY_LOGS_DESTINATION: ${{ secrets.CLOUDFLARE_OBSERVABILITY_LOGS_DESTINATION }}
+        run: node scripts/fill-otel-destination.mts packages/admin/wrangler.toml
+
       - name: 🔐  Write Worker secrets file
         if: steps.gate.outputs.deploy == 'true'
         env:
           CLOUDFLARE_WORKER_ADMIN_ALLOWED_IDENTITIES: ${{ secrets.CLOUDFLARE_WORKER_ADMIN_ALLOWED_IDENTITIES }}
+          CLOUDFLARE_WORKER_ADMIN_ANALYTICS_TOKEN: ${{ secrets.CLOUDFLARE_WORKER_ADMIN_ANALYTICS_TOKEN }}
           OAUTH_GITHUB_CLIENT_SECRET: ${{ secrets.OAUTH_GITHUB_CLIENT_SECRET }}
           OAUTH_MICROSOFT_CLIENT_SECRET: ${{ secrets.OAUTH_MICROSOFT_CLIENT_SECRET }}
         run: |
@@ -130,6 +140,7 @@ jobs:
           umask 077
           jq -n '{
             CLOUDFLARE_WORKER_ADMIN_ALLOWED_IDENTITIES: env.CLOUDFLARE_WORKER_ADMIN_ALLOWED_IDENTITIES,
+            CLOUDFLARE_WORKER_ADMIN_ANALYTICS_TOKEN: env.CLOUDFLARE_WORKER_ADMIN_ANALYTICS_TOKEN,
             OAUTH_GITHUB_CLIENT_SECRET: env.OAUTH_GITHUB_CLIENT_SECRET,
             OAUTH_MICROSOFT_CLIENT_SECRET: env.OAUTH_MICROSOFT_CLIENT_SECRET
           }' > "$RUNNER_TEMP/admin-secret-values.json"
@@ -174,6 +185,7 @@ jobs:
           # no --domain: the operator attaches the hostname as a
           # Custom Domain
           npx wrangler deploy \
+            --var "CLOUDFLARE_ACCOUNT_ID:$CLOUDFLARE_ACCOUNT_ID" \
             --var "CLOUDFLARE_WORKER_ADMIN_HOSTNAME:$CLOUDFLARE_WORKER_ADMIN_HOSTNAME" \
             --var "OAUTH_GITHUB_CLIENT_ID:$OAUTH_GITHUB_CLIENT_ID" \
             --var "OAUTH_MICROSOFT_CLIENT_ID:$OAUTH_MICROSOFT_CLIENT_ID" \

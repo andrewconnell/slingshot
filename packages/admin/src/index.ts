@@ -1,5 +1,6 @@
 import type { OAuthProvider } from '@cloudflare/workers-oauth-provider';
 import { adminOrigin } from './config';
+import { runScheduled } from './jobs/scheduled';
 import { buildProvider } from './provider';
 
 // One provider per origin, built on first use in this isolate.
@@ -31,5 +32,9 @@ export default {
       providers.set(origin, provider);
     }
     return provider.fetch(request, env, ctx);
+  },
+  // A cron has no request, so there is no hostname to check.
+  async scheduled(controller, env): Promise<void> {
+    await runScheduled(controller.cron, env, new Date(controller.scheduledTime));
   },
 } satisfies ExportedHandler<Env>;
