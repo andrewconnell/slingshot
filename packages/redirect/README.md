@@ -13,6 +13,8 @@ Slugs are case-sensitive and never changed or folded. The hostname is normalized
 | `/{slug}+` | Preview page for a live link: destination, title, description, image, creation date and the QR code, with JSON-LD. JSON when `Accept` lists `application/json` and not `text/html` (parameters ignored). `X-Robots-Tag: noindex`, `Vary: Accept` |
 | `/{slug}+qr` | SVG QR code that encodes the short URL (`https://<hostname>/<slug>`), so a scan counts as a click. `Cache-Control: public, max-age=86400` |
 | `/.well-known/api-catalog` | RFC 9727 linkset that points at the admin Worker, built from `CLOUDFLARE_WORKER_ADMIN_HOSTNAME`. `404` while that var is empty or not a hostname |
+| `/.well-known/ai-catalog.json` | The AI catalog (AI Catalog v0.9, ARD-compatible) that points at the admin Worker's MCP server card and OpenAPI description, built from `CLOUDFLARE_WORKER_ADMIN_HOSTNAME` with core's `aiCatalog`: the same document the admin host serves. `application/json`, `access-control-allow-origin: *`. `404` while that var is empty or not a hostname. See ADR [0023](../../docs/adrs/0023-agent-discovery-documents-are-one-ai-catalog-built-in-core.md) |
+| `/.well-known/ard.json` | The same AI catalog at ARD's primary path. `404` while `CLOUDFLARE_WORKER_ADMIN_HOSTNAME` is empty or not a hostname |
 | other `/.well-known/*` | Plain `404`, no fallback, no event |
 | a path that is not a valid slug (`/a/b`, `/a%2Bb`) | Treated as an unknown slug: domain fallback |
 

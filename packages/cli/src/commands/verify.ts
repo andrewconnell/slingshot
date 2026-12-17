@@ -14,15 +14,15 @@ import { Pacer } from '../http.ts';
 import { isObj } from '../json.ts';
 import { noShortioDomain, shortioFromEnv } from '../shortio/client.ts';
 import { slingshotFromEnv } from '../slingshot/client.ts';
-import { VERSION } from '../version.ts';
+import { verifyDiscovery } from '../discovery/verify.ts';
+import { probeUrl, type Observed } from '../probe.ts';
 
-export const VERIFY_USER_AGENT = `SlingshotVerifyBot/${VERSION} (+https://github.com/andrewconnell/slingshot)`;
-export const VERIFY_TIMEOUT_MS = 15000;
-
-/** What one request answered: a status and Location, or why it failed. */
-export type Observed =
-  | { status: number; location: string | null }
-  | { error: string };
+export {
+  probeUrl,
+  VERIFY_TIMEOUT_MS,
+  VERIFY_USER_AGENT,
+  type Observed,
+} from '../probe.ts';
 
 export interface Mismatch {
   slug: string;
@@ -47,35 +47,6 @@ const NOT_RECORDED = 'not recorded';
 const NOT_RECORDED_NOTE =
   'not recorded before cutover; check it by hand against short.io';
 const NOT_IMPORTED = 'no imported Slingshot link';
-
-/**
- * One GET without following redirects. A failure is an answer too
- * (`{ error }`), so one dead slug never stops the run; the error's
- * cause is dropped because it can carry request details.
- */
-export async function probeUrl(
-  deps: Deps,
-  url: string,
-  headers: Record<string, string> = {},
-): Promise<Observed> {
-  try {
-    const res = await deps.fetch(url, {
-      method: 'GET',
-      redirect: 'manual',
-      headers: { 'user-agent': VERIFY_USER_AGENT, ...headers },
-      signal: AbortSignal.timeout(VERIFY_TIMEOUT_MS),
-    });
-    const observed = { status: res.status, location: res.headers.get('location') };
-    // the answer is in; a body that will not close does not undo it
-    await res.body?.cancel().catch(() => undefined);
-    return observed;
-  } catch (error) {
-    const timedOut =
-      error instanceof DOMException &&
-      (error.name === 'TimeoutError' || error.name === 'AbortError');
-    return { error: timedOut ? 'timed out' : 'request failed' };
-  }
-}
 
 function decoded(value: string): string | null {
   try {
@@ -177,6 +148,7 @@ export async function verify(args: string[], deps: Deps): Promise<number> {
     domain: { type: 'string' },
     via: { type: 'string' },
     live: { type: 'boolean' },
+    discovery: { type: 'boolean' },
     'archive-dir': { type: 'string' },
     'api-url': { type: 'string' },
     'interval-ms': { type: 'string' },
@@ -186,8 +158,15 @@ export async function verify(args: string[], deps: Deps): Promise<number> {
   }
   const host = parseHostnameArg(values.domain);
   const isLive = values.live === true;
-  if ((values.via === undefined) === !isLive) {
-    throw new UsageError('Pass exactly one of --via <hostname> or --live.');
+  const modes = [values.via !== undefined, isLive, values.discovery === true];
+  if (modes.filter(Boolean).length !== 1) {
+    throw new UsageError(
+      'Pass exactly one of --via <hostname>, --live or --discovery.',
+    );
+  }
+  // before the archive, short.io or the API token are touched
+  if (values.discovery === true) {
+    return verifyDiscovery(deps, host, values['api-url']);
   }
   const via = values.via === undefined ? null : parseHostnameArg(values.via);
   if (via === host) {

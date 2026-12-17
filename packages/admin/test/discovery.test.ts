@@ -1,5 +1,10 @@
 import { exports } from 'cloudflare:workers';
-import { apiCatalog, API_CATALOG_CONTENT_TYPE } from '@andrewconnell/slingshot-core';
+import {
+  AI_CATALOG_PATHS,
+  aiCatalog,
+  apiCatalog,
+  API_CATALOG_CONTENT_TYPE,
+} from '@andrewconnell/slingshot-core';
 import { describe, expect, it } from 'vitest';
 import { version } from '../../../package.json';
 import { openApiDocument, serverCard } from '../src/discovery';
@@ -14,10 +19,11 @@ function get(path: string, init: RequestInit = {}): Promise<Response> {
 }
 
 describe('discovery routes', () => {
-  it.each([
+  it.each<[string, string]>([
     [CARD, 'application/json'],
     [CATALOG, API_CATALOG_CONTENT_TYPE],
     [OPENAPI, 'application/json'],
+    ...AI_CATALOG_PATHS.map((path): [string, string] => [path, 'application/json']),
   ])('serves %s publicly with CORS and caching', async (path, contentType) => {
     const res = await get(path);
     expect(res.status).toBe(200);
@@ -26,13 +32,13 @@ describe('discovery routes', () => {
     expect(res.headers.get('Cache-Control')).toBe('public, max-age=300');
   });
 
-  it.each([CARD, CATALOG, OPENAPI])('answers HEAD %s without a body', async (path) => {
+  it.each([CARD, CATALOG, OPENAPI, ...AI_CATALOG_PATHS])('answers HEAD %s without a body', async (path) => {
     const res = await get(path, { method: 'HEAD' });
     expect(res.status).toBe(200);
     expect(await res.text()).toBe('');
   });
 
-  it.each([CARD, CATALOG, OPENAPI])('answers a CORS preflight for %s', async (path) => {
+  it.each([CARD, CATALOG, OPENAPI, ...AI_CATALOG_PATHS])('answers a CORS preflight for %s', async (path) => {
     const res = await get(path, {
       method: 'OPTIONS',
       headers: { Origin: 'https://agent.example', 'Access-Control-Request-Method': 'GET' },
@@ -52,6 +58,19 @@ describe('discovery routes', () => {
     expect(res.headers.get('Link')).toBe(`<${ORIGIN}/.well-known/api-catalog>; rel="api-catalog"`);
     const catalog = (await res.json()) as ReturnType<typeof apiCatalog>;
     expect(catalog).toEqual(apiCatalog('example.test'));
+  });
+
+  it.each(AI_CATALOG_PATHS)('serves the core AI catalog at %s', async (path) => {
+    const catalog = await (await get(path)).json();
+    expect(catalog).toEqual(aiCatalog('example.test'));
+  });
+
+  it('the AI catalog names only documents that exist', async () => {
+    const catalog = aiCatalog('example.test');
+    for (const entry of catalog.entries) {
+      expect((await get(new URL(entry.url).pathname)).status).toBe(200);
+    }
+    expect((await get('/.well-known/ai-catalog.json/x')).status).toBe(404);
   });
 
   it('advertises only documents and endpoints that exist', async () => {

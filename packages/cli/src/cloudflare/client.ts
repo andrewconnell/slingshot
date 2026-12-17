@@ -48,7 +48,9 @@ export interface WorkerDomain {
 export interface NewDnsRecord {
   type: string;
   name: string;
-  content: string;
+  /** Absent for a record given as `data`, such as SVCB. */
+  content?: string;
+  data?: { priority: number; target: string; value: string };
   ttl: number;
   proxied: boolean;
   comment?: string;
@@ -240,6 +242,18 @@ export class CloudflareClient {
       record,
       RESTORE,
     );
+  }
+
+  /** The zone's DNSSEC status: `active`, `pending`, `disabled`, … */
+  async getDnssecStatus(zoneId: string): Promise<string> {
+    const { result } = await this.call(
+      'GET',
+      `/zones/${encodeURIComponent(zoneId)}/dnssec`,
+    );
+    if (Array.isArray(result) || typeof result.status !== 'string') {
+      throw new CloudflareError(UNEXPECTED_ANSWER);
+    }
+    return result.status;
   }
 
   async attachWorkerDomain(input: {

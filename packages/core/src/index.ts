@@ -1,9 +1,16 @@
 export {
   ADMIN_PATHS,
+  AGENT_SVCB_VALUE,
+  AI_CATALOG_PATHS,
+  AI_CATALOG_SPEC_VERSION,
   API_CATALOG_CONTENT_TYPE,
+  agentRecordValue,
+  agentRecords,
+  aiCatalog,
   apiCatalog,
   isHostname,
 } from './discovery';
+export type { AgentRecord, AiCatalog } from './discovery';
 export { EVENT_BLOBS, toDataPoint } from './events';
 export type { BotClass, ClickEvent, ClickOutcome, DeviceClass } from './events';
 export {
