@@ -583,7 +583,7 @@ describe('verify usage', () => {
   ])('exits 2 with %s of --via and --live', async (_name, args) => {
     const { deps, calls } = setup();
     expect(await main(['verify', ...args], deps)).toBe(2);
-    expect(deps.stderr[0]).toBe('Pass exactly one of --via <hostname> or --live.');
+    expect(deps.stderr[0]).toBe('Pass exactly one of --via <hostname>, --live or --discovery.');
     expect(calls).toEqual([]);
   });
 

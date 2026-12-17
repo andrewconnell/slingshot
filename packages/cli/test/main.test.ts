@@ -40,6 +40,10 @@ describe('main', () => {
     expect(USAGE).toContain('whoami');
   });
 
+  it('lists verify --discovery in the usage text', () => {
+    expect(USAGE).toContain('--discovery for agent records');
+  });
+
   it('registers csv and lists it in the usage text', () => {
     expect(Object.keys(COMMANDS)).toContain('csv');
     expect(USAGE).toContain('  csv             Export links as CSV, dry-run an edited CSV, confirm the plan');

@@ -17,11 +17,33 @@ Every request must use the configured admin origin (`https://<CLOUDFLARE_WORKER_
 | `/.well-known/oauth-protected-resource` | Protected resource metadata | no |
 | `/.well-known/mcp/server-card.json` | MCP server card | no |
 | `/.well-known/api-catalog` | API catalog (RFC 9727) | no |
+| `/.well-known/ai-catalog.json` | AI catalog (ARD) | no |
+| `/.well-known/ard.json` | AI catalog (ARD), same document | no |
 | `/openapi.json` | OpenAPI document for `/api` | no |
 | `/api/*` | REST API | yes |
 | `/mcp` | MCP server (streamable HTTP) | yes |
 
 A protected path takes an OAuth access token or an API token as `Authorization: Bearer <token>`. Without one it answers `401` with a `WWW-Authenticate` header that points at the protected resource metadata. A request body that is not valid JSON gets `400 invalid_request`. `GET /api/me` shows which account a token belongs to and how it signed in (`oauth` or `api_token`). Its response, like every token response, is `Cache-Control: no-store`.
+
+### Agent discovery
+
+An agent that knows only the admin host finds the MCP server and the REST API in two ways. Over HTTP, `/.well-known/ai-catalog.json` and `/.well-known/ard.json` answer the same AI Catalog v0.9 document, built by core's `aiCatalog` from the configured hostname: one entry for the MCP server card and one for the OpenAPI description, with `Content-Type: application/json`, `Cache-Control: public, max-age=300` and CORS `*`. Every shortlink domain serves the same document (see [`packages/redirect/README.md`](../redirect/README.md)). The design is in ADR [0023](../../docs/adrs/0023-agent-discovery-documents-are-one-ai-catalog-built-in-core.md).
+
+Over DNS, the admin host carries three DNS-AID records. For an admin host `links.example.com`:
+
+| Name | Type | Value |
+| --- | --- | --- |
+| `_index._agents.links.example.com` | SVCB | `1 links.example.com. alpn="h2,h3" port=443` |
+| `_mcp._agents.links.example.com` | SVCB | `1 links.example.com. alpn="h2,h3" port=443` |
+| `_catalog._agents.links.example.com` | TXT | `url=https://links.example.com/.well-known/ai-catalog.json` |
+
+Slingshot does not write these records. They live in the zone of the admin hostname, so its owner adds them, by hand in the Cloudflare dashboard or through DNS-as-code, after the documents they name answer `200`. Each shortlink domain gets its own three records from `slingshot domain attach` (see [`packages/cli/README.md`](../cli/README.md#agent-discovery-records) and ADR [0024](../../docs/adrs/0024-dns-aid-records-are-written-by-domain-attach-after-their-documents-answer-200.md)).
+
+Turn on DNSSEC for the admin hostname's zone (Cloudflare dashboard, DNS > Settings), because agents treat DNS-AID records as unvalidated without it. Then check the records, DNSSEC and every URL they name:
+
+```shell
+slingshot verify --domain links.example.com --discovery --api-url https://links.example.com
+```
 
 ## Sign in
 

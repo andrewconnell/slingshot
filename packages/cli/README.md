@@ -1,8 +1,8 @@
 # @andrewconnell/slingshot-cli
 
-The `slingshot` command moves shortlink domains from short.io to Slingshot without breaking a link: a read-only inventory, an idempotent link import, a resumable click history import, a status-and-`Location` cutover check, and the step that attaches a domain to the redirect Worker. It also exports links as CSV and applies an edited CSV after a dry run. The design is in ADRs [0016](../../docs/adrs/0016-short-io-migration-runs-through-an-archived-idempotent-cli.md), [0017](../../docs/adrs/0017-cutover-verification-through-a-redirect-verify-hostname.md) and [0018](../../docs/adrs/0018-cli-ships-as-an-esbuild-bundle-published-by-oidc-on-release.md).
+The `slingshot` command moves shortlink domains from short.io to Slingshot without breaking a link: a read-only inventory, an idempotent link import, a resumable click history import, a status-and-`Location` cutover check, and the step that attaches a domain to the redirect Worker. It also exports links as CSV, applies an edited CSV after a dry run, and writes and checks the DNS-AID records that let an agent find Slingshot from a shortlink domain. The design is in ADRs [0016](../../docs/adrs/0016-short-io-migration-runs-through-an-archived-idempotent-cli.md), [0017](../../docs/adrs/0017-cutover-verification-through-a-redirect-verify-hostname.md), [0018](../../docs/adrs/0018-cli-ships-as-an-esbuild-bundle-published-by-oidc-on-release.md) and [0024](../../docs/adrs/0024-dns-aid-records-are-written-by-domain-attach-after-their-documents-answer-200.md).
 
-The CLI talks to the Slingshot REST API, short.io and the Cloudflare API. `verify` also sends plain `GET`s to each shortlink domain and to the verify hostname. It talks to nothing else. It has no runtime dependencies: `dist/slingshot.mjs` is one esbuild bundle.
+The CLI talks to the Slingshot REST API, short.io and the Cloudflare API. `verify` also sends plain `GET`s to each shortlink domain and to the verify hostname. `domain attach` and `verify --discovery` also send plain `GET`s for the AI catalogs and the documents they list, on the shortlink domain and the admin host, and `verify --discovery` resolves DNS records through Cloudflare's DNS-over-HTTPS resolver at `cloudflare-dns.com`. It talks to nothing else. It has no runtime dependencies: `dist/slingshot.mjs` is one esbuild bundle.
 
 ## Install and run
 
@@ -33,7 +33,8 @@ Every command exits with a code from the [exit codes](#exit-codes) table. Files 
 | `import-history --domain <host> [--breakdowns-only] [--refresh] [--interval-ms <n>]` | Imports click history for imported links. Needs a passing probe, unless `--breakdowns-only`. Resumable | Slingshot history, the archive |
 | `verify --domain <host> --via <verify host>` | Before cutover: lists the domain's short.io links, records short.io's answers for every short.io slug and every imported slug, and compares them with Slingshot's through the verify hostname | the archive only |
 | `verify --domain <host> --live` | After cutover: compares the live domain with the recorded answers | the archive only |
-| `domain attach <host> [--replace-records] [--dry-run] [--verification-host]` | Attaches a hostname to the `slingshot-redirect` Worker as a Custom Domain | Cloudflare, the archive |
+| `verify --domain <host> --discovery` | Checks the domain's DNS-AID records over DNS-over-HTTPS, their DNSSEC validation, and every document they name. See [agent discovery records](#agent-discovery-records) | nothing |
+| `domain attach <host> [--replace-records] [--dry-run] [--verification-host]` | Attaches a hostname to the `slingshot-redirect` Worker as a Custom Domain, then creates its missing DNS-AID records once the documents they name answer `200` (not for `--verification-host`). See [agent discovery records](#agent-discovery-records) | Cloudflare, the archive |
 | `csv export --out <file> [--domain <host>] [--tag <tag>] [--q <text>]` | Exports the matching links (at most 1000) as CSV. See [Edit links as CSV](#edit-links-as-csv) | `<file>` |
 | `csv dry-run <file>` | Plans an edited CSV and prints the diff and the confirm command. Exit `1` when any row has an error | nothing (the plan is stored by the API) |
 | `csv confirm <planId> <digest>` | Applies the plan a dry run printed. Exit `1` when any row is refused | Slingshot links |
@@ -54,10 +55,10 @@ Secrets come only from the environment. There is no `--token` or `--api-key` fla
 
 | Variable | Used by | Notes |
 | --- | --- | --- |
-| `SLINGSHOT_API_URL` | every command that calls Slingshot | The admin origin. `--api-url` wins |
+| `SLINGSHOT_API_URL` | every command that calls Slingshot, `verify --discovery` | The admin origin. `--api-url` wins. `verify --discovery` needs only this, no token. `domain attach` and `verify --discovery` take the admin hostname of the DNS-AID records from it, so there it must be exactly `https://<hostname>` |
 | `SLINGSHOT_API_TOKEN` | every command that calls Slingshot | An API token (`slt_...`) from the admin Worker, see [`packages/admin/README.md`](../admin/README.md) |
 | `SHORT_IO_API_KEY` | `inventory`, `import-links`, `probe-history`, `import-history`, `verify --via` | A short.io secret API key. `verify --live` does not need it |
-| `CLOUDFLARE_API_TOKEN` | `domain attach` | The operator's own token, never the CI deploy token. Permissions: Account > Workers Scripts > Edit, Zone > Zone > Read, Zone > DNS > Edit, Zone > Workers Routes > Edit |
+| `CLOUDFLARE_API_TOKEN` | `domain attach` | The operator's own token, never the CI deploy token. Permissions: Account > Workers Scripts > Edit, Zone > Zone > Read, Zone > DNS > Edit, Zone > Workers Routes > Edit. The same token writes the DNS-AID records and reads the zone's DNSSEC status |
 | `CLOUDFLARE_ACCOUNT_ID` | `domain attach` | The account that owns the zone. `--account-id` wins |
 
 Set a secret without it reaching shell history:
@@ -101,12 +102,54 @@ Applied 2, refused 0.
 
 A confirm can take about two minutes, and `csv confirm` sends it once and waits up to 180 s. If it stops waiting (`could not reach <host>`), or the API answers with a server error, some rows may have been applied. `csv confirm` then prints the error, says so, and exits `1`. Run `csv dry-run` on the same file to see what it did: a row whose change applied now shows as `stale`, and a new link with a slug now shows as `slug_taken`. A new link with an empty slug shows as new again and is not protected from a second create, so remove those rows from the CSV before you confirm a new plan.
 
+## Agent discovery records
+
+`domain attach` writes the DNS-AID records that let an agent find the MCP server and the REST API from a shortlink domain, with the same `CLOUDFLARE_API_TOKEN`. It does this after every successful attach, including on a host that is already attached, so running `slingshot domain attach <host>` again creates any record that is missing. It writes none for `--verification-host`. The design is in ADR [0024](../../docs/adrs/0024-dns-aid-records-are-written-by-domain-attach-after-their-documents-answer-200.md), and the catalog the records name in ADR [0023](../../docs/adrs/0023-agent-discovery-documents-are-one-ai-catalog-built-in-core.md).
+
+For `b.example.test` with the admin origin `https://links.example.com`:
+
+| Name | Type | Value |
+| --- | --- | --- |
+| `_index._agents.b.example.test` | SVCB | `1 links.example.com. alpn="h2,h3" port=443` |
+| `_mcp._agents.b.example.test` | SVCB | `1 links.example.com. alpn="h2,h3" port=443` |
+| `_catalog._agents.b.example.test` | TXT | `url=https://b.example.test/.well-known/ai-catalog.json` |
+
+Each record has TTL 3600, is not proxied, and carries the comment `Slingshot agent discovery`. The admin hostname comes from `--api-url` or `SLINGSHOT_API_URL`, which must be exactly `https://<hostname>`: no port, no path, not `localhost` and not an IP address. Otherwise no record is written and the command exits `1`. The admin host's own records are not written by the CLI; see [`packages/admin/README.md`](../admin/README.md#agent-discovery).
+
+- **Order.** Before it creates a record, the CLI sends a `GET` for each document the records name: the AI catalog on the domain and on the admin host, the admin host's MCP server card, and every URL the catalogs list. Each must answer `200` without a redirect, and every catalog entry must be on the admin host. It tries up to 12 times, 10 seconds apart, about two minutes while a new Custom Domain gets its certificate. When the first try fails, it prints `Waiting up to 2 minutes for the agent discovery documents of <host> to answer 200.` on stderr, once. If a document still fails, it writes nothing, prints each failing URL and why, and exits `1`. Run the same `domain attach` again once they answer. After the wait it lists the three names again, so a record added during the wait counts like one found before it: a conflict writes nothing, and a record that is now published is not created again.
+- **Existing records.** A record equal to the one the CLI would write is left alone. TTL and comment are ignored, and so are quotes, a trailing dot, case and the order of `alpn` values. Any other record at one of the three names (a different SVCB, a CNAME, another TXT) is a conflict: the CLI writes nothing, prints each conflicting record, and exits `1`. Fix or delete them in the Cloudflare dashboard, then run the command again. When all three records already exist, it prints `Agent discovery records for <host> are already published.`
+- **Dry run.** `--dry-run` reads the DNSSEC status and the existing records, and prints `Would create …` for each missing record. It checks no documents.
+- **DNSSEC.** Before it writes, the CLI reads the zone's DNSSEC status and warns when it is not `active`, or when Cloudflare refuses the read. It still writes the records. The CLI never turns DNSSEC on: activation needs a DS record at the domain's registrar, which the CLI cannot add for a zone registered elsewhere, so it is a one-time operator step per zone. Turn it on in the Cloudflare dashboard (the zone's DNS > Settings), then add the DS record Cloudflare shows at the registrar if the domain is not registered with Cloudflare. Reading the status needs no permission beyond the token's existing ones.
+- **Partial writes.** The records are created one at a time. A failure prints how many were created and why, and exits `1`, or `3` on a rate limit. Run the same command again to finish.
+- **Rollback.** When a domain goes back to short.io, delete its three `_agents` records. See [rollback](#rollback).
+
+### Check the records
+
+`slingshot verify --domain <host> --discovery` checks what an agent finds. It resolves the three records through Cloudflare's DNS-over-HTTPS resolver (`https://cloudflare-dns.com/dns-query`, with DNSSEC data requested) and requires each to exist, to equal the record `domain attach` writes, and to be DNSSEC-validated (`AD` set). Then it runs the document checks above once. It needs `SLINGSHOT_API_URL` or `--api-url` (the same `https://<hostname>` rule, otherwise exit `2`) and no token, reads nothing from short.io, and writes no file. It prints one `PASS` or `FAIL` line per check and a count, and exits `1` on any failure.
+
+```console
+$ slingshot verify --domain b.example.test --discovery
+PASS SVCB _index._agents.b.example.test: 1 links.example.com. alpn="h2,h3" port=443 (DNSSEC validated)
+PASS SVCB _mcp._agents.b.example.test: 1 links.example.com. alpn="h2,h3" port=443 (DNSSEC validated)
+PASS TXT _catalog._agents.b.example.test: url=https://b.example.test/.well-known/ai-catalog.json (DNSSEC validated)
+PASS GET https://b.example.test/.well-known/ai-catalog.json: 200
+PASS GET https://links.example.com/.well-known/ai-catalog.json: 200
+PASS GET https://links.example.com/.well-known/mcp/server-card.json: 200
+PASS GET https://links.example.com/openapi.json: 200
+b.example.test: 7 checks, 0 failures.
+```
+
+- A record that exists but is not validated fails with `DNSSEC not validated` until DNSSEC is active on the zone.
+- The resolver answers SVCB records either in presentation form or in RFC 3597 generic hex (`\# <len> <hex>`). Both are parsed and compared the same way.
+- An HTTP or parse failure at the resolver, a rate limit included, shows as `lookup failed`. A DNS status shows its own detail: `not found (NXDOMAIN)`, or `DNS status <n>` for any other.
+- Point it at the admin host (`--domain links.example.com`) to check that host's own records. It makes six checks there, because both catalogs are the same URL.
+
 ## Exit codes
 
 | Code | Meaning |
 | --- | --- |
 | `0` | The command finished and found nothing to report |
-| `1` | The command ran and found problems: findings, mismatches, skipped or failed links, CSV rows with errors or refused, or a failed request |
+| `1` | The command ran and found problems: findings, mismatches, skipped or failed links, CSV rows with errors or refused, DNS-AID records not published or failed discovery checks, or a failed request |
 | `2` | Usage or configuration error: a bad flag, a missing secret, a bad hostname |
 | `3` | Stopped by rate limiting. Run the same command again later to resume |
 
@@ -149,6 +192,7 @@ Run this once per domain, except the steps marked "once for all domains". Run `i
      -d '{"hostname":"b.example.test","rootDestination":"https://www.example.com","fallback":{"kind":"redirect","url":"https://www.example.com"}}'
    ```
 
+1. Once per zone, well before cutover: turn on DNSSEC for the domain's zone if it is not on (Cloudflare dashboard, the zone's DNS > Settings), and add the DS record Cloudflare shows at the registrar if the domain is registered elsewhere. DNSSEC goes `active` only after the registrar publishes the DS record, which can take hours. Agents treat the domain's DNS-AID records as unvalidated without it, and `verify --discovery` fails until it is active.
 1. `slingshot import-links --domain b.example.test`. Add `--dry-run` to preview. See [what the import skips](#what-the-import-skips).
 1. `slingshot probe-history --link <idString>` once, on a link with clicks. Take the `idString` from `<host>/import-report.json`, which lists one per link, or from `<host>/shortio-links.json`. It checks that short.io returns a daily series. If it finds none, use `import-history --breakdowns-only`, which imports breakdowns and leaves daily series out.
 1. `slingshot import-history --domain b.example.test`. Exit `3` means short.io rate limited the run: run the same command again later. See [history](#history).
@@ -158,10 +202,11 @@ Run this once per domain, except the steps marked "once for all domains". Run `i
    1. `slingshot domain attach verify.example.test --verification-host`. With `SLINGSHOT_API_TOKEN` set, it refuses a hostname that is a Slingshot domain.
 1. `slingshot verify --domain b.example.test --via verify.example.test` until it reports no mismatch. Run `--via` only before DNS moves. It sends one `GET` per slug to short.io, which short.io may count as a click, so these probes can appear in short.io's counts and in the history a later `--refresh` imports.
 1. Right before cutover, run `import-links` again, then `import-history --refresh` to top up counts, then `verify --via` once more. The top-up runs first so the final probes do not land in the imported counts. The last `--via` refreshes `verify-expected.json` with the newest links. Cut over only when `import-links` exits `0`, or after you have handled every skipped and failed link by hand: `verify --via` reports each of them as a mismatch.
-1. `slingshot domain attach b.example.test --replace-records`. This is the cutover. It saves the address records it deletes and restores them itself if the attach fails.
+1. `slingshot domain attach b.example.test --replace-records`. This is the cutover. It saves the address records it deletes and restores them itself if the attach fails. After `Attached`, it creates the domain's [agent discovery records](#agent-discovery-records) once the documents they name answer `200`. Right after a cutover the old CNAME's TTL and the new certificate often outlast its two-minute wait, so `Agent discovery records for b.example.test were not published` after `Attached` is expected: the attach succeeded. Run `slingshot domain attach b.example.test` again after a few minutes, until it prints `Created …` for the records or `already published`.
 1. Confirm DNS has moved before `--live`: the Custom Domain shows Active on the `slingshot-redirect` Worker's Domains & Routes in the Cloudflare dashboard, and both `dig +short b.example.test @1.1.1.1` and `dig +short b.example.test` (your own resolver, which `--live` uses) return Cloudflare addresses, not short.io's CNAME or the addresses in the `dns-records-before-attach-<timestamp>.json` snapshot. If your resolver still answers with short.io, wait out the old records' TTL.
 1. `slingshot verify --domain b.example.test --live`. Its probes reach the redirect Worker and are recorded as bot events. A `--live` run before DNS moves compares short.io with itself, passes, and writes the live report, which then blocks `--via` and `import-links`.
-1. After the first cutover only, check [ADR 0011](../../docs/adrs/0011-shortlink-hostnames-are-custom-domains-outside-wrangler-config.md)'s assumption: run a redirect deploy, then `slingshot domain attach b.example.test` must print `already attached` and `verify --live` must stay clean.
+1. `slingshot verify --domain b.example.test --discovery`. Every check must pass. A `DNSSEC not validated` failure clears once DNSSEC is active on the zone.
+1. After the first cutover only, check [ADR 0011](../../docs/adrs/0011-shortlink-hostnames-are-custom-domains-outside-wrangler-config.md)'s assumption: run a redirect deploy, then `slingshot domain attach b.example.test` must print `already attached` and `Agent discovery records for b.example.test are already published.`, and `verify --live` must stay clean. The second line, with a passing `verify --discovery`, also confirms what the CLI's tests could not check against the real Cloudflare API: that the DNS record list returns the SVCB records' `content` as a string the CLI can compare, and that Cloudflare stored the SVCB `data.value` `alpn="h2,h3" port=443` as sent. If it reports a conflict on the `_index` or `_mcp` record it wrote, or an answer in an unexpected shape, open an issue: the CLI's record compare needs a fix, and the records themselves are fine when `verify --discovery` passes.
 1. After the last domain, delete the secret (`gh secret delete CLOUDFLARE_WORKER_REDIRECT_VERIFY_HOSTNAME`), run a redirect deploy, and delete the verify hostname's Custom Domain in the dashboard.
 
 > [!WARNING]
@@ -192,6 +237,7 @@ A link with a `redirectType` Slingshot does not support (`redirect-type-unsuppor
 
 ### Rollback
 
+1. Delete the host's three agent discovery records (`_index._agents.<host>`, `_mcp._agents.<host>`, `_catalog._agents.<host>`) in the dashboard. Once the host points at short.io again, short.io answers `404` for `/.well-known/ai-catalog.json`, and the records would advertise that `404`. A later `domain attach` writes them again.
 1. Delete the Custom Domain in the Cloudflare dashboard. The CLI has no detach command.
 1. Restore every record across all of the host's `dns-records-before-attach-*.json` snapshots since the last clean attach, deduplicated.
 

@@ -38,6 +38,9 @@ const recordsRoute = `GET ${CLOUDFLARE_API}/zones/z1/dns_records?name=aconn.me&p
 const putRoute = `PUT ${CLOUDFLARE_API}/accounts/acc123/workers/domains`;
 const deleteRoute = `DELETE ${CLOUDFLARE_API}/zones/z1/dns_records/r1`;
 const postRoute = `POST ${CLOUDFLARE_API}/zones/z1/dns_records`;
+const agentsRoute = (label: string) =>
+  `GET ${CLOUDFLARE_API}/zones/z1/dns_records?name=${label}._agents.aconn.me&per_page=100`;
+const dnssecRoute = `GET ${CLOUDFLARE_API}/zones/z1/dnssec`;
 
 const cname = {
   id: 'r1',
@@ -49,8 +52,31 @@ const cname = {
   comment: 'raw field',
 };
 
+// the agent discovery records as already published, so a run through
+// main() reaches the real follow-up and writes nothing
+const svcb = (label: string) => ({
+  id: label,
+  type: 'SVCB',
+  name: `${label}._agents.aconn.me`,
+  content: '1 links.example.com. alpn="h2,h3" port=443',
+  ttl: 3600,
+  proxied: false,
+});
+const txt = {
+  id: '_catalog',
+  type: 'TXT',
+  name: '_catalog._agents.aconn.me',
+  content: '"url=https://aconn.me/.well-known/ai-catalog.json"',
+  ttl: 3600,
+  proxied: false,
+};
+
 function routes(over: Record<string, Reply | Reply[]> = {}) {
   return {
+    [agentsRoute('_index')]: ok([svcb('_index')]),
+    [agentsRoute('_mcp')]: ok([svcb('_mcp')]),
+    [agentsRoute('_catalog')]: ok([txt]),
+    [dnssecRoute]: ok({ status: 'active' }),
     [domainRoute]: jsonReply(200, { hostname: 'aconn.me' }),
     [zoneRoute]: ok([{ id: 'z1', name: 'aconn.me' }]),
     [workerRoute]: ok([]),
@@ -90,7 +116,7 @@ function filesUnder(dir: string): string[] {
 describe('domain attach', () => {
   it('attaches a domain with no records in one PUT', async () => {
     const { deps, calls } = setup();
-    expect(await domainAttach(['aconn.me'], deps)).toBe(0);
+    expect(await domainAttach(['aconn.me'], deps, [])).toBe(0);
     expect(count(calls, 'PUT')).toBe(1);
     expect(count(calls, 'DELETE')).toBe(0);
     expect(deps.stdout).toEqual([
@@ -102,7 +128,7 @@ describe('domain attach', () => {
   it('ignores records that are not A, AAAA or CNAME', async () => {
     const mx = { ...cname, id: 'r9', type: 'MX' };
     const { deps, calls } = setup({ [recordsRoute]: ok([mx]) });
-    expect(await domainAttach(['aconn.me'], deps)).toBe(0);
+    expect(await domainAttach(['aconn.me'], deps, [])).toBe(0);
     expect(count(calls, 'PUT')).toBe(1);
   });
 
@@ -137,7 +163,7 @@ describe('domain attach', () => {
       },
     });
     deps = made.deps;
-    expect(await domainAttach(['aconn.me', '--replace-records'], deps)).toBe(0);
+    expect(await domainAttach(['aconn.me', '--replace-records'], deps, [])).toBe(0);
     expect(savedBeforeDelete).toEqual({
       version: 1,
       hostname: 'aconn.me',
@@ -150,7 +176,7 @@ describe('domain attach', () => {
       'PUT',
     ]);
     expect(output(deps)).toContain(
-      `Attached aconn.me to slingshot-redirect (zone aconn.me). Rollback: delete the Custom Domain and restore the records in ${recordsFile(deps)}.`,
+      `Attached aconn.me to slingshot-redirect (zone aconn.me). Rollback: delete the three _agents records and the Custom Domain, then restore the records in ${recordsFile(deps)}.`,
     );
     expect(statSync(recordsFile(deps)).mode & 0o777).toBe(0o600);
   });
@@ -229,7 +255,7 @@ describe('domain attach', () => {
         { id: 'd', hostname: 'aconn.me', service: 'slingshot-redirect' },
       ]),
     });
-    const run = vi.fn(() => Promise.resolve());
+    const run = vi.fn(() => Promise.resolve(0));
     expect(await domainAttach(['aconn.me'], deps, [{ name: 'x', run }])).toBe(0);
     expect(deps.stdout).toEqual(['aconn.me is already attached to slingshot-redirect.']);
     expect(count(calls, 'PUT')).toBe(0);
@@ -262,7 +288,7 @@ describe('domain attach', () => {
       fetch,
       env: { CLOUDFLARE_API_TOKEN: CF_TOKEN, CLOUDFLARE_ACCOUNT_ID: 'acc123' },
     });
-    expect(await domainAttach(['aconn.me', '--verification-host'], deps)).toBe(0);
+    expect(await domainAttach(['aconn.me', '--verification-host'], deps, [])).toBe(0);
     expect(calls.some((c) => c.url.includes('/api/domains/'))).toBe(false);
     expect(count(calls, 'PUT')).toBe(1);
   });
@@ -280,9 +306,22 @@ describe('domain attach', () => {
     const { deps, calls } = setup({
       [domainRoute]: jsonReply(404, { error: { code: 'not_found', message: 'No such domain.' } }),
     });
-    expect(await domainAttach(['aconn.me', '--verification-host'], deps)).toBe(0);
+    expect(await domainAttach(['aconn.me', '--verification-host'], deps, [])).toBe(0);
     expect(calls[0]?.url).toBe(`${API}/api/domains/aconn.me`);
     expect(count(calls, 'PUT')).toBe(1);
+  });
+
+  it('names no _agents records in the rollback hint for the verify hostname', async () => {
+    const { deps } = setup({
+      [domainRoute]: jsonReply(404, { error: { code: 'not_found', message: 'No such domain.' } }),
+      [recordsRoute]: ok([cname]),
+    });
+    expect(
+      await domainAttach(['aconn.me', '--verification-host', '--replace-records'], deps),
+    ).toBe(0);
+    expect(deps.stdout.at(-1)).toBe(
+      `Attached aconn.me to slingshot-redirect (zone aconn.me). Rollback: delete the Custom Domain, then restore the records in ${recordsFile(deps)}.`,
+    );
   });
 
   it('exits 1 when no zone holds the hostname', async () => {
@@ -301,7 +340,7 @@ describe('domain attach', () => {
       name: 'x',
       run: (ctx) => {
         seen.push(ctx.dryRun);
-        return Promise.resolve();
+        return Promise.resolve(0);
       },
     };
     expect(
@@ -318,22 +357,45 @@ describe('domain attach', () => {
 
   it('runs a follow-up once after the attach with the zone', async () => {
     const { deps } = setup();
-    const contexts: { hostname: string; zone: unknown; dryRun: boolean }[] = [];
+    const contexts: unknown[] = [];
     const followUp: AttachFollowUp = {
       name: 'x',
       run: (ctx) => {
-        contexts.push({ hostname: ctx.hostname, zone: ctx.zone, dryRun: ctx.dryRun });
-        return Promise.resolve();
+        contexts.push({
+          hostname: ctx.hostname,
+          zone: ctx.zone,
+          dryRun: ctx.dryRun,
+          verificationHost: ctx.verificationHost,
+          adminOrigin: ctx.adminOrigin,
+        });
+        return Promise.resolve(0);
       },
     };
     expect(await domainAttach(['aconn.me'], deps, [followUp])).toBe(0);
     expect(contexts).toEqual([
-      { hostname: 'aconn.me', zone: { id: 'z1', name: 'aconn.me' }, dryRun: false },
+      {
+        hostname: 'aconn.me',
+        zone: { id: 'z1', name: 'aconn.me' },
+        dryRun: false,
+        verificationHost: false,
+        adminOrigin: 'https://links.example.com',
+      },
     ]);
   });
 
-  it('ships no follow-ups yet', () => {
-    expect(ATTACH_FOLLOW_UPS).toEqual([]);
+  it("returns the first failing follow-up's code", async () => {
+    const { deps } = setup();
+    const second = vi.fn(() => Promise.resolve(0));
+    const code = await domainAttach(['aconn.me'], deps, [
+      { name: 'a', run: () => Promise.resolve(1) },
+      { name: 'b', run: second },
+    ]);
+    expect(code).toBe(1);
+    expect(second).not.toHaveBeenCalled();
+  });
+
+  it('ships the agent discovery records follow-up', () => {
+    expect(ATTACH_FOLLOW_UPS.map((f) => f.name)).toEqual(['agent-discovery-records']);
   });
 });
 
@@ -343,7 +405,7 @@ describe('domain attach snapshots', () => {
     const earlier = join(hostDir(deps), 'dns-records-before-attach-2026-12-11T00-00-00-000Z.json');
     mkdirSync(hostDir(deps), { recursive: true });
     writeFileSync(earlier, 'earlier run');
-    expect(await domainAttach(['aconn.me', '--replace-records'], deps)).toBe(0);
+    expect(await domainAttach(['aconn.me', '--replace-records'], deps, [])).toBe(0);
     expect(readFileSync(earlier, 'utf8')).toBe('earlier run');
     expect(existsSync(recordsFile(deps))).toBe(true);
   });
@@ -359,7 +421,7 @@ describe('domain attach snapshots', () => {
       },
     });
     deps = made.deps;
-    expect(await domainAttach(['aconn.me', '--replace-records'], deps)).toBe(0);
+    expect(await domainAttach(['aconn.me', '--replace-records'], deps, [])).toBe(0);
     expect(printed).toEqual([`Saved 1 DNS record to ${recordsFile(deps)}.`]);
   });
 });
@@ -579,11 +641,16 @@ describe('domain attach usage', () => {
 
   it('takes the account id from a flag', async () => {
     const { CLOUDFLARE_ACCOUNT_ID: _omit, ...rest } = env;
-    const { fetch } = fakeFetch(routes());
+    const { fetch, calls } = fakeFetch(routes());
     const deps = testDeps({ fetch, env: rest });
     expect(
       await main(['domain', 'attach', 'aconn.me', '--account-id', 'acc123'], deps),
     ).toBe(0);
+    // the real follow-up ran and found the records already published
+    expect(deps.stdout.at(-1)).toBe(
+      'Agent discovery records for aconn.me are already published.',
+    );
+    expect(count(calls, 'POST')).toBe(0);
   });
 
   it('exits 2 without the Cloudflare token', async () => {
@@ -609,10 +676,13 @@ describe('domain attach and the Cloudflare token', () => {
   }
 
   it('is in no output or archive file on success', async () => {
-    const { code, text } = await leaks({ [recordsRoute]: ok([cname]) }, [
+    const { code, text, deps } = await leaks({ [recordsRoute]: ok([cname]) }, [
       '--replace-records',
     ]);
     expect(code).toBe(0);
+    expect(deps.stdout.at(-1)).toBe(
+      'Agent discovery records for aconn.me are already published.',
+    );
     expect(text).not.toContain(CF_TOKEN);
     expect(text).not.toContain(SLING_TOKEN);
   });

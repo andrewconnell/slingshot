@@ -35,7 +35,7 @@ Commands:
   import-history  Import short.io click history for imported links
                   (--refresh imports finished links again before cutover)
   verify          Compare short.io and Slingshot redirects before cutover
-                  (--via <verify hostname> before, --live after)
+                  (--via <verify hostname> before, --live after, --discovery for agent records)
   domain attach   Attach a hostname to the redirect Worker
                   (--replace-records at cutover, --dry-run to preview)
   csv             Export links as CSV, dry-run an edited CSV, confirm the plan

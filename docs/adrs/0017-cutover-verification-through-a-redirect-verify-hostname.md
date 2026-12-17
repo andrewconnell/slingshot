@@ -99,6 +99,10 @@ Follow-Up Actions:
 
 - Run the post-deploy check at the first cutover (ADR 0011's assumption).
 
+## Amendments
+
+- 2026-12-14, issue [#8](https://github.com/andrewconnell/slingshot/issues/8): an already-attached host runs the attach follow-ups, which create any missing DNS-AID records; the attach itself is still a no-op. A rollback also deletes the domain's three `_agents` records, so the `_catalog` record does not advertise a `404` from short.io. See ADR [0024](0024-dns-aid-records-are-written-by-domain-attach-after-their-documents-answer-200.md). The decision is unchanged.
+
 ## References
 
 - Issue: [#5](https://github.com/andrewconnell/slingshot/issues/5)
