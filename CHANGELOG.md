@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.0](https://github.com/andrewconnell/slingshot/compare/slingshot@1.3.0...slingshot@1.4.0) (2026-12-17)
+
+
+### Features
+
+* add agent discovery documents and records (PR [#28](https://github.com/andrewconnell/slingshot/issues/28)) ([5097736](https://github.com/andrewconnell/slingshot/commit/5097736dbfcc88277cad8dc827aa3c8d49b4af65)), closes [#8](https://github.com/andrewconnell/slingshot/issues/8)
+
 ## [1.3.0](https://github.com/andrewconnell/slingshot/compare/slingshot@1.2.0...slingshot@1.3.0) (2026-12-14)
 
 
