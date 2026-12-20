@@ -37,7 +37,7 @@ A PR without these headings still works — step 8 falls back to the plan/spec f
 
 1. **Compose the squash title** — exactly:
 
-   ```
+   ```text
    <PR title> (PR #<num>)
    ```
 
@@ -143,7 +143,7 @@ A PR without these headings still works — step 8 falls back to the plan/spec f
 
    Order the block most-urgent-first:
 
-   ```
+   ```text
    🚨 BLOCKERS (2)
      ✗ gh variable set EXAMPLE_ID --body 'value'
          verified: not present in `gh variable list --repo …`
@@ -263,7 +263,7 @@ A PR without these headings still works — step 8 falls back to the plan/spec f
 
 1. **Print the after-merge checklist.** Print the `⚙️ after-merge` bucket from step 8 **last**, so it is the final thing on screen and does not scroll away behind the merge output:
 
-    ```
+    ```text
     ⚙️ AFTER MERGE (1)
       – gh variable delete OLD_VARIABLE
     ```
