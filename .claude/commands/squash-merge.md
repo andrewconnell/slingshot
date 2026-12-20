@@ -37,7 +37,7 @@ A PR without these headings still works — step 8 falls back to the plan/spec f
 
 1. **Compose the squash title** — exactly:
 
-   ```
+   ```text
    <PR title> (PR #<num>)
    ```
 
@@ -93,7 +93,9 @@ A PR without these headings still works — step 8 falls back to the plan/spec f
    - When unsure which repo a ref belongs to, verify with `gh issue view <ref> --repo <candidate>` rather than guessing.
    - Example: squashing an `owner/other-repo` PR that traces back to a `<this-repo>` issue 169 → the footer needs `related <this-repo>#169`, not `related #169`.
 
-1. **Build the body**: a concise 1–3 line summary of what the PR does (drawn from its body/intent — do not paste the whole description), then a blank line, then one `related <ref>` trailer per line.
+1. **Build the body**: a concise 1–3 line summary of what the PR does (drawn from its body/intent — do not paste the whole description), then a blank line, then one `related <ref>` trailer per line, then a blank line, then every distinct `Co-Authored-By:` trailer from the squashed commits (`.commits[].messageBody`), one per line, in the order they first appear.
+
+   `--body` replaces the message GitHub would build, which lists each commit with its trailers, so a trailer left out here never reaches the squash commit. Match trailers without regard to case (`Co-authored-by:` counts) and drop exact duplicates. When no commit carries one, omit the block.
 
 1. **Harvest the manual actions.** Collect every step the operator must perform by hand, deduplicating across sources. Search these four sourced channels, in precedence order — an item found in an earlier channel wins:
 
@@ -141,7 +143,7 @@ A PR without these headings still works — step 8 falls back to the plan/spec f
 
    Order the block most-urgent-first:
 
-   ```
+   ```text
    🚨 BLOCKERS (2)
      ✗ gh variable set EXAMPLE_ID --body 'value'
          verified: not present in `gh variable list --repo …`
@@ -157,6 +159,7 @@ A PR without these headings still works — step 8 falls back to the plan/spec f
 
    SUBJECT  <subject>
    BODY     <body>
+   AUTHORS  Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 
    VERSION  contributes a `minor` bump to `slingshot` (currently 1.1.0)
    ISSUES   closes #320 · related #197 · related owner/other-repo#116
@@ -169,7 +172,7 @@ A PR without these headings still works — step 8 falls back to the plan/spec f
    Proceed with merge? [y/N]
    ```
 
-   Omit any bucket that is empty rather than printing a zero count, and omit the `PLANS` line when step 10 has no plan to remove.
+   Omit any bucket that is empty rather than printing a zero count, and omit the `PLANS` line when step 10 has no plan to remove. The `AUTHORS` line repeats the `Co-Authored-By:` trailers that end the body (step 7), so a missing one shows before the merge; print `AUTHORS  none` when the commits carry none.
 
    Render the version impact as a contribution, never as a final version — a standing release PR may already be higher, since release-please takes the max level across all unreleased commits.
 
@@ -260,7 +263,7 @@ A PR without these headings still works — step 8 falls back to the plan/spec f
 
 1. **Print the after-merge checklist.** Print the `⚙️ after-merge` bucket from step 8 **last**, so it is the final thing on screen and does not scroll away behind the merge output:
 
-    ```
+    ```text
     ⚙️ AFTER MERGE (1)
       – gh variable delete OLD_VARIABLE
     ```
