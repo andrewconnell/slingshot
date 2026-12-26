@@ -89,9 +89,9 @@ function loadWorkflow(): Loaded {
 const SHARED = ['lockfile', 'root', 'workflow'];
 
 // Root files every package builds or tests with: the workspace
-// manifest, the tsconfig every package extends, and the Node version
-// pin. package-lock.json has its own `lockfile` filter.
-const ROOT_FILES = ['.nvmrc', 'package.json', 'tsconfig.base.json'];
+// manifest and the tsconfig every package extends. package-lock.json
+// has its own `lockfile` filter.
+const ROOT_FILES = ['package.json', 'tsconfig.base.json'];
 // Under `every` a filter's patterns must all match one file, so the
 // root files share one brace pattern instead of a pattern each.
 const ROOT_PATTERN = `{${ROOT_FILES.join(',')}}`;

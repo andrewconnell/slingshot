@@ -8,7 +8,7 @@ Pre-release. The redirect Worker (`packages/redirect`) and the admin Worker (`pa
 
 ## Prerequisites
 
-- Node.js `>=22.18.0 <23` or `>=24.2.0` (`.nvmrc` pins `22`)
+- Node.js `>=22.18.0 <23` or `>=24.2.0`
 - npm (ships with Node.js)
 
 ## Repository structure
