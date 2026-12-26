@@ -17,8 +17,9 @@ import type { Session } from './credentials.ts';
 export const REGISTERED_REDIRECT = 'http://127.0.0.1/callback';
 
 const RETRY: RetryPolicy = { maxAttempts: 3, retryOn403: false };
-// An authorization code works once; a second use revokes its grant.
-const ONCE: RetryPolicy = { maxAttempts: 1, retryOn403: false };
+// One attempt and no wait. An authorization code must not be sent
+// twice: a second use revokes its grant.
+export const ONCE: RetryPolicy = { maxAttempts: 1, retryOn403: false };
 
 // The only codes repeated to the user. The answer is the server's text
 // and can echo what was sent, a token included.
@@ -42,7 +43,7 @@ const ERROR_CODES = new Set([
 export class OAuthRequestError extends Error {
   constructor(
     readonly code: string,
-    status: number,
+    readonly status: number,
   ) {
     super(`The sign-in request was refused: ${code} (${status}).`);
   }
@@ -228,6 +229,7 @@ export async function revokeSession(
   deps: Deps,
   origin: string,
   session: Session,
+  policy: RetryPolicy = RETRY,
 ): Promise<void> {
   let res: Response;
   try {
@@ -240,7 +242,7 @@ export async function revokeSession(
         token_type_hint: 'refresh_token',
         client_id: session.clientId,
       }),
-      RETRY,
+      policy,
     );
   } catch (error) {
     throw withoutDetail(error);

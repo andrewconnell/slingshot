@@ -10,10 +10,9 @@ export type TestDeps = Deps & {
 };
 
 /**
- * Deps with every outside effect captured: a fresh temp cwd
- * and config directory, output
- * collected into arrays, a sleep that records and resolves at once,
- * and a fixed clock.
+ * Deps with every outside effect captured: a fresh temp cwd and config
+ * directory, output collected into arrays, a sleep that records and
+ * resolves at once, and a fixed clock.
  */
 export function testDeps(over: Partial<Deps> = {}): TestDeps {
   const stdout: string[] = [];

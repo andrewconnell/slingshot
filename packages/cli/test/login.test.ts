@@ -61,10 +61,12 @@ function setup(
   opts: {
     env?: Record<string, string>;
     token?: Reply | Reply[];
+    register?: Reply;
   } = {},
 ) {
   const { fetch, calls } = fakeFetch({
-    [registerRoute]: jsonReply(201, { client_id: 'client-new' }),
+    [registerRoute]:
+      opts.register ?? jsonReply(201, { client_id: 'client-new' }),
     [tokenRoute]: opts.token ?? granted(),
     [meRoute]: jsonReply(200, { accountId: 'acc-1', via: 'oauth' }),
   });
@@ -130,7 +132,7 @@ describe('login', () => {
       expiresAt: '2026-12-12T01:00:00.000Z',
     });
     expect(deps.stdout).toEqual([
-      'Waiting for you to sign in in the browser. If none opened, run again with --no-browser.',
+      'Waiting up to 5 minutes for you to sign in in the browser. Press Ctrl-C to stop. If no browser opened, run again with --no-browser.',
       `Signed in to ${origin} as account acc-1 (via oauth).`,
     ]);
     expect(deps.stderr).toEqual([]);
@@ -175,9 +177,10 @@ describe('login', () => {
     const { deps } = setup();
     const printed = copyPrintedUrl(deps);
     expect(await login(api, deps)).toBe(0);
-    expect(deps.stdout.slice(0, 2)).toEqual([
+    expect(deps.stdout.slice(0, 3)).toEqual([
       'Open this URL to sign in:',
       printed[0],
+      'Waiting up to 5 minutes. Press Ctrl-C to stop.',
     ]);
   });
 
@@ -237,6 +240,42 @@ describe('login', () => {
     expect(await login(api, deps)).toBe(0);
     expect(deps.stderr).toEqual([]);
     expect(readSession(deps, origin)?.clientId).toBe('client-new');
+  });
+
+  it('does not wait or retry to end the earlier session', async () => {
+    const { deps, calls } = setup({
+      token: [granted(), jsonReply(429, {}, { 'retry-after': '60' })],
+    });
+    writeSession(deps, origin, earlier);
+    browser(deps);
+    expect(await login(api, deps)).toBe(0);
+    expect(deps.sleeps).toEqual([]);
+    const revokes = calls.filter((c) => form(c.body).token !== undefined);
+    expect(revokes).toHaveLength(1);
+    expect(deps.stderr).toEqual([]);
+  });
+
+  it.each([404, 405])(
+    'says when registration answers %i, as another server would',
+    async (status) => {
+      const { deps } = setup({
+        register: new Response('nope', { status }),
+      });
+      const open = vi.fn(() => Promise.resolve(true));
+      deps.openBrowser = open;
+      expect(await login(api, deps)).toBe(1);
+      expect(deps.stderr).toEqual([
+        `${origin} does not look like a Slingshot admin Worker. Check --api-url.`,
+      ]);
+      expect(open).not.toHaveBeenCalled();
+    },
+  );
+
+  it('reports any other registration refusal as it is', async () => {
+    const { deps } = setup({
+      register: jsonReply(400, { error: 'invalid_client_metadata' }),
+    });
+    await expect(login(api, deps)).rejects.toThrow(OAuthRequestError);
   });
 
   it('says when the environment token wins', async () => {
@@ -301,6 +340,29 @@ describe('logout', () => {
     expect(readSession(deps, origin)).toBeNull();
     expect(deps.stdout).toEqual([`Signed out of ${origin}.`]);
     expect(deps.stderr).toEqual([]);
+  });
+
+  it('removes the session before it asks the Worker to end it', async () => {
+    let atRevoke: Session | null = earlier;
+    const { deps } = setup({
+      token: () => {
+        atRevoke = readSession(deps, origin);
+        return revoked();
+      },
+    });
+    writeSession(deps, origin, earlier);
+    expect(await logout(api, deps)).toBe(0);
+    expect(atRevoke).toBeNull();
+  });
+
+  it('retries the revocation', async () => {
+    const { deps, calls } = setup({
+      token: [jsonReply(429, {}), revoked()],
+    });
+    writeSession(deps, origin, earlier);
+    expect(await logout(api, deps)).toBe(0);
+    expect(calls).toHaveLength(2);
+    expect(deps.sleeps).toHaveLength(1);
   });
 
   it('removes the session when the Worker cannot be reached', async () => {

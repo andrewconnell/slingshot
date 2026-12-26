@@ -41,7 +41,7 @@ Sessions are stored per admin origin in `credentials.json`. Commands still need 
 | --- | --- |
 | macOS, Linux | `~/.config/slingshot/credentials.json` |
 | Windows | `%APPDATA%\slingshot\credentials.json` |
-| Any, with `XDG_CONFIG_HOME` set | `$XDG_CONFIG_HOME/slingshot/credentials.json` |
+| Any, with `XDG_CONFIG_HOME` set to an absolute path | `$XDG_CONFIG_HOME/slingshot/credentials.json` |
 
 The file holds live tokens: never share or commit it. On macOS and Linux the CLI creates it as `0600` in a `0700` directory. On Windows it has the permissions of the directory it is in.
 
@@ -226,7 +226,7 @@ Run this once per domain, except the steps marked "once for all domains". Run `i
 1. Once for all domains: set the verify hostname.
    1. Set the GitHub secret `CLOUDFLARE_WORKER_REDIRECT_VERIFY_HOSTNAME` to a hostname you control that is not a shortlink domain, for example `verify.example.test`: `gh secret set CLOUDFLARE_WORKER_REDIRECT_VERIFY_HOSTNAME`.
    1. Run a redirect deploy on `main`: `gh workflow run deploy-slingshot-redirect.yml -f force=true`. The secret reaches the Worker only through a deploy. `force=true` bypasses the release gate (ADR [0003](../../docs/adrs/0003-release-gated-deploys.md)) and deploys whatever is on `main`, unreleased commits included: make sure `main` holds nothing you do not want live, or cut a release first.
-   1. `slingshot domain attach verify.example.test --verification-host`. With `SLINGSHOT_API_TOKEN` set or a stored sign-in, it refuses a hostname that is a Slingshot domain.
+   1. `slingshot domain attach verify.example.test --verification-host`. It refuses a hostname that is a Slingshot domain when it can call the API: with `--api-url` or `SLINGSHOT_API_URL` set, and either `SLINGSHOT_API_TOKEN` or a stored sign-in. A stored sign-in is not found without the URL, and with neither the URL nor a token the check is skipped.
 1. `slingshot verify --domain b.example.test --via verify.example.test` until it reports no mismatch. Run `--via` only before DNS moves. It sends one `GET` per slug to short.io, which short.io may count as a click, so these probes can appear in short.io's counts and in the history a later `--refresh` imports.
 1. Right before cutover, run `import-links` again, then `import-history --refresh` to top up counts, then `verify --via` once more. The top-up runs first so the final probes do not land in the imported counts. The last `--via` refreshes `verify-expected.json` with the newest links. Cut over only when `import-links` exits `0`, or after you have handled every skipped and failed link by hand: `verify --via` reports each of them as a mismatch.
 1. `slingshot domain attach b.example.test --replace-records`. This is the cutover. It saves the address records it deletes and restores them itself if the attach fails. After `Attached`, it creates the domain's [agent discovery records](#agent-discovery-records) once the documents they name answer `200`. Right after a cutover the old CNAME's TTL and the new certificate often outlast its two-minute wait, so `Agent discovery records for b.example.test were not published` after `Attached` is expected: the attach succeeded. Run `slingshot domain attach b.example.test` again after a few minutes, until it prints `Created …` for the records or `already published`.
@@ -247,6 +247,7 @@ A link with a `redirectType` Slingshot does not support (`redirect-type-unsuppor
 
 ### History
 
+- If your [sign-in](#sign-in) ends during a run, `import-history` stops, keeps the finished links in the checkpoint and exits `1`. Sign in again and run the same command.
 - `--breakdowns-only` sends no daily series, so the API keeps a link's imported daily clicks, with or without the checkpoint.
 - `<host>/history-checkpoint.json` is how a stopped run resumes and where the report's per-link lists come from. Without it, the next run starts again from the first link.
 - `--refresh` imports finished links again: the top-up before cutover. An interrupted `--refresh` starts again from the first link.

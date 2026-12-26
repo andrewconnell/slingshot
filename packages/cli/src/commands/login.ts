@@ -10,6 +10,8 @@ import {
 } from '../slingshot/credentials.ts';
 import {
   authorizeUrl,
+  ONCE,
+  OAuthRequestError,
   createPkce,
   exchangeCode,
   registerClient,
@@ -43,7 +45,22 @@ export async function login(
   const state = randomBytes(32).toString('base64url');
   const callback = await startCallback({ state, issuer: origin, timeoutMs });
   try {
-    const clientId = await registerClient(deps, origin);
+    let clientId: string;
+    try {
+      clientId = await registerClient(deps, origin);
+    } catch (error) {
+      // no registration endpoint: the URL is some other server
+      if (
+        !(error instanceof OAuthRequestError) ||
+        (error.status !== 404 && error.status !== 405)
+      ) {
+        throw error;
+      }
+      deps.err(
+        `${origin} does not look like a Slingshot admin Worker. Check --api-url.`,
+      );
+      return EXIT.problems;
+    }
     const { verifier, challenge } = createPkce();
     const { redirectUri } = callback;
     const url = authorizeUrl(origin, {
@@ -54,11 +71,12 @@ export async function login(
     });
     if (values['no-browser'] !== true && (await deps.openBrowser(url))) {
       deps.out(
-        'Waiting for you to sign in in the browser. If none opened, run again with --no-browser.',
+        'Waiting up to 5 minutes for you to sign in in the browser. Press Ctrl-C to stop. If no browser opened, run again with --no-browser.',
       );
     } else {
       deps.out('Open this URL to sign in:');
       deps.out(url);
+      deps.out('Waiting up to 5 minutes. Press Ctrl-C to stop.');
     }
     const code = await callback.code;
     const session = await exchangeCode(deps, origin, {
@@ -69,9 +87,12 @@ export async function login(
     });
     const earlier = readSession(deps, origin);
     writeSession(deps, origin, session);
-    // best effort: unrevoked, the earlier session still ends on its own
+    // Best effort: unrevoked, the earlier session still ends on its
+    // own. One attempt, so a rate limit cannot stall a finished login.
     if (earlier !== null) {
-      await revokeSession(deps, origin, earlier).catch(() => undefined);
+      await revokeSession(deps, origin, earlier, ONCE).catch(
+        () => undefined,
+      );
     }
   } catch (error) {
     if (!(error instanceof CallbackError)) throw error;
@@ -102,13 +123,14 @@ export async function logout(args: string[], deps: Deps): Promise<number> {
     deps.out(`Not signed in to ${origin}.`);
     return EXIT.ok;
   }
+  // removed first, so stopping a slow revocation leaves no token behind
+  deleteSession(deps, origin);
   let ended = true;
   try {
     await revokeSession(deps, origin, session);
   } catch {
     ended = false;
   }
-  deleteSession(deps, origin);
   if (!ended) {
     deps.err(
       `Removed the sign-in from this computer, but could not end the session at ${origin}. It ends within 30 days.`,

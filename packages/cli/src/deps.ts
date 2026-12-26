@@ -19,7 +19,9 @@ export interface Deps {
 
 /**
  * The user's Slingshot config directory: under `XDG_CONFIG_HOME` when
- * set, else `APPDATA` on Windows, else `~/.config`.
+ * set to an absolute path, else `APPDATA` on Windows, else `~/.config`.
+ * The XDG spec says to ignore a relative one, which here would put the
+ * tokens under the current directory.
  */
 export function configDir(
   env: Deps['env'],
@@ -28,8 +30,9 @@ export function configDir(
 ): string {
   const path = platform === 'win32' ? win32 : posix;
   const appData = platform === 'win32' ? env.APPDATA : undefined;
+  const xdg = env.XDG_CONFIG_HOME?.trim();
   const base =
-    env.XDG_CONFIG_HOME?.trim() ||
+    (xdg && path.isAbsolute(xdg) ? xdg : undefined) ||
     appData?.trim() ||
     path.join(home, '.config');
   return path.join(base, 'slingshot');

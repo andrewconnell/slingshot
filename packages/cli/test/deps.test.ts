@@ -71,6 +71,30 @@ describe('configDir', () => {
     }
   });
 
+  it.each([
+    ['linux', {}, '/home/u', '/home/u/.config/slingshot'],
+    [
+      'win32',
+      { APPDATA: 'C:\\Data' },
+      'C:\\Users\\u',
+      'C:\\Data\\slingshot',
+    ],
+  ] as const)(
+    'ignores a relative XDG_CONFIG_HOME on %s',
+    (platform, env, home, expected) => {
+      for (const XDG_CONFIG_HOME of ['.', 'config', '~/.config']) {
+        expect(
+          configDir({ ...env, XDG_CONFIG_HOME }, platform, home),
+        ).toBe(expected);
+      }
+    },
+  );
+
+  it('takes XDG_CONFIG_HOME over APPDATA on win32', () => {
+    const env = { XDG_CONFIG_HOME: 'D:\\xdg', APPDATA: 'C:\\Data' };
+    expect(configDir(env, 'win32', 'C:\\Users\\u')).toBe('D:\\xdg\\slingshot');
+  });
+
   it('ignores APPDATA off Windows', () => {
     expect(configDir({ APPDATA: '/a' }, 'linux', '/home/u')).toBe(
       '/home/u/.config/slingshot',
