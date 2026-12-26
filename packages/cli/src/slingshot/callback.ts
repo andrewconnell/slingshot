@@ -12,7 +12,10 @@ const CANCELLED = 'Sign-in was cancelled. You can close this tab.';
 
 export interface Callback {
   redirectUri: string;
-  /** The authorization code, or a CallbackError. */
+  /**
+   * The authorization code, or a CallbackError. Never await it after
+   * `close`: closed before an outcome, it stays pending forever.
+   */
   code: Promise<string>;
   close(): Promise<void>;
 }

@@ -28,6 +28,7 @@ export function testDeps(over: Partial<Deps> = {}): TestDeps {
     err: (line) => {
       stderr.push(line);
     },
+    openBrowser: () => Promise.resolve(false),
     sleep: (ms) => {
       sleeps.push(ms);
       return Promise.resolve();

@@ -1,7 +1,13 @@
 import { homedir } from 'node:os';
 import { posix, win32 } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { openBrowser } from '../src/browser.ts';
 import { configDir, defaultDeps } from '../src/deps.ts';
+
+// a real call would open a browser
+vi.mock('../src/browser.ts', () => ({
+  openBrowser: vi.fn(() => Promise.resolve(true)),
+}));
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -29,6 +35,13 @@ describe('defaultDeps', () => {
     expect(deps.configDir).toBe(
       configDir(process.env, process.platform, homedir()),
     );
+  });
+
+  it('opens a URL in the browser', async () => {
+    await expect(defaultDeps().openBrowser('https://x.test/')).resolves.toBe(
+      true,
+    );
+    expect(openBrowser).toHaveBeenCalledWith('https://x.test/');
   });
 
   it('uses the global fetch at call time', async () => {

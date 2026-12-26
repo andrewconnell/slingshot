@@ -82,7 +82,7 @@ Remove the entry from the secret and deploy. Then:
 
 ## API tokens
 
-API tokens are for the CLI and scripts. They are not gated by the allow-list: not when an identity is removed, and not when the allow-list is misconfigured (an invalid list refuses every sign-in and every OAuth session, but an API token still works). A token stays valid until it is revoked.
+To use the CLI from your own computer, run `slingshot login` first (see [Sign in](../cli/README.md#sign-in) in the CLI README). API tokens are for scripts, CI and a CLI with no local browser. They are not gated by the allow-list: not when an identity is removed, and not when the allow-list is misconfigured (an invalid list refuses every sign-in and every OAuth session, but an API token still works). A token stays valid until it is revoked.
 
 | Call | What it does |
 | --- | --- |

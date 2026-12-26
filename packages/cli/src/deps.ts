@@ -1,5 +1,6 @@
 import { homedir } from 'node:os';
 import { posix, win32 } from 'node:path';
+import { openBrowser } from './browser.ts';
 
 /** Every outside effect the CLI has, injected so tests can fake it. */
 export interface Deps {
@@ -8,6 +9,8 @@ export interface Deps {
   out(line: string): void;
   err(line: string): void;
   sleep(ms: number): Promise<void>;
+  /** Whether a browser was started on the URL. */
+  openBrowser(url: string): Promise<boolean>;
   now(): Date;
   cwd: string;
   /** Where the CLI keeps what it must remember between commands. */
@@ -47,6 +50,7 @@ export function defaultDeps(): Deps {
       new Promise((resolve) => {
         setTimeout(resolve, ms);
       }),
+    openBrowser: (url) => openBrowser(url),
     now: () => new Date(),
     cwd: process.cwd(),
     configDir: configDir(process.env, process.platform, homedir()),

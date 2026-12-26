@@ -283,7 +283,7 @@ export class SlingshotClient {
 }
 
 /** The automation token; when set, no stored session is read. */
-function envToken(deps: Deps): string {
+export function envToken(deps: Deps): string {
   return deps.env.SLINGSHOT_API_TOKEN?.trim() ?? '';
 }
 
