@@ -167,6 +167,8 @@ describe('verify --via', () => {
       checkedAt: '2026-12-12T00:00:00.000Z',
       checked: 3,
       mismatches: [],
+      reordered: [],
+      trackingPages: [],
     });
   });
 
@@ -216,17 +218,73 @@ describe('verify --via', () => {
     ]);
   });
 
-  it('fails on a different query order and says so', async () => {
+  it('accepts a different query order and counts it', async () => {
     const { deps } = setup({
       routes: {
         [shortio('a')]: () => redirect(301, 'https://www.example.com/?a=1&b=2'),
         [viaUrl('a')]: () => redirect(301, 'https://www.example.com/?b=2&a=1'),
       },
     });
+    expect(await verify(via, deps)).toBe(0);
+    expect(deps.stdout).toEqual([
+      '1 slug matches with its query parameters in a different order.',
+      'aconn.me: 3 slugs checked, 0 mismatches.',
+    ]);
+    const report = readArchive(deps, 'aconn.me', 'verify-report-via.json');
+    expect(report.reordered).toEqual(['a']);
+    expect(report.trackingPages).toEqual([]);
+  });
+
+  it('compares a tracking page by its refresh URL', async () => {
+    const { deps } = setup({ routes: { [shortio('a')]: () => html(refreshTo(DEST)) } });
+    expect(await verify(via, deps)).toBe(0);
+    expect(deps.stdout).toEqual([
+      '1 slug matches through a short.io tracking page; its redirect status could not be checked.',
+      'aconn.me: 3 slugs checked, 0 mismatches.',
+    ]);
+    expect(readArchive(deps, 'aconn.me', 'verify-report-via.json').trackingPages).toEqual(['a']);
+    expect(readArchive(deps, 'aconn.me', 'verify-expected.json').expected.a).toEqual({
+      status: 200,
+      location: DEST,
+      metaRefresh: true,
+    });
+  });
+
+  it('counts several accepted slugs in the plural', async () => {
+    const query = (q: string) => `https://www.example.com/?${q}`;
+    const routes: Record<string, Reply> = {};
+    for (const slug of ['a', 'b']) {
+      routes[shortio(slug)] = () => html(refreshTo(query('a=1&b=2')));
+      routes[viaUrl(slug)] = () => redirect(302, query('b=2&a=1'));
+    }
+    const { deps } = setup({ routes });
+    expect(await verify(via, deps)).toBe(0);
+    expect(deps.stdout.slice(0, 2)).toEqual([
+      '2 slugs match with their query parameters in a different order.',
+      '2 slugs match through a short.io tracking page; their redirect status could not be checked.',
+    ]);
+  });
+
+  it('shows a tracking page in a mismatch', async () => {
+    const { deps } = setup({
+      routes: {
+        [shortio('a')]: () => html(refreshTo(DEST)),
+        [viaUrl('a')]: () => redirect(404, null),
+      },
+    });
     expect(await verify(via, deps)).toBe(1);
     expect(deps.stdout[0]).toBe(
-      'MISMATCH a: short.io 301 https://www.example.com/?a=1&b=2 | slingshot 301 https://www.example.com/?b=2&a=1 (same parameters in a different order)',
+      `MISMATCH a: short.io 200 ${DEST} (meta refresh) | slingshot 404 - (Location missing on one side)`,
     );
+  });
+
+  it('counts no slug without an imported link as accepted', async () => {
+    const { deps } = setup({
+      shortio: onShortio('a', 'b', 'c', 'd'),
+      routes: { [shortio('d')]: () => html(refreshTo(DEST)) },
+    });
+    expect(await verify(via, deps)).toBe(1);
+    expect(readArchive(deps, 'aconn.me', 'verify-report-via.json').trackingPages).toEqual([]);
   });
 
   it('fails on different percent-encoding and says so', async () => {
@@ -528,6 +586,25 @@ describe('verify --live', () => {
     expect(readArchive(deps, 'aconn.me', 'verify-report-live.json').mode).toBe('live');
   });
 
+  const trackedExpected = {
+    ...recorded,
+    expected: { ...recorded.expected, a: { status: 200, location: DEST, metaRefresh: true } },
+  };
+
+  it('accepts a recorded tracking page', async () => {
+    const { deps } = liveSetup({ expected: trackedExpected });
+    expect(await verify(live, deps)).toBe(0);
+    expect(readArchive(deps, 'aconn.me', 'verify-report-live.json').trackingPages).toEqual(['a']);
+  });
+
+  it('does not read a page body from the live domain', async () => {
+    const { deps } = liveSetup({
+      expected: trackedExpected,
+      routes: { [shortio('a')]: () => html(refreshTo(DEST)) },
+    });
+    expect(await verify(live, deps)).toBe(1);
+  });
+
   it('fails when a live answer changed', async () => {
     const { deps } = liveSetup({ routes: { [shortio('c')]: () => redirect(302, DEST) } });
     expect(await verify(live, deps)).toBe(1);
@@ -721,12 +798,13 @@ describe('compareObserved', () => {
   const ok = (status: number, location: string | null): Observed => ({ status, location });
 
   it('matches only equal status and equal Location strings', () => {
-    expect(compareObserved(ok(301, DEST), ok(301, DEST))).toEqual({ match: true, hint: null });
-    expect(compareObserved(ok(404, null), ok(404, null))).toEqual({ match: true, hint: null });
-    expect(compareObserved(ok(301, DEST), ok(302, DEST))).toEqual({ match: false, hint: null });
+    expect(compareObserved(ok(301, DEST), ok(301, DEST))).toEqual({ match: true, hint: null, accepted: [] });
+    expect(compareObserved(ok(404, null), ok(404, null))).toEqual({ match: true, hint: null, accepted: [] });
+    expect(compareObserved(ok(301, DEST), ok(302, DEST))).toEqual({ match: false, hint: null, accepted: [] });
     expect(compareObserved(ok(301, DEST), ok(301, `${DEST}x`))).toEqual({
       match: false,
       hint: null,
+      accepted: [],
     });
     expect(compareObserved(ok(301, DEST), ok(301, null)).hint).toBe('Location missing on one side');
     expect(compareObserved(ok(301, null), ok(301, DEST)).hint).toBe('Location missing on one side');
@@ -734,18 +812,60 @@ describe('compareObserved', () => {
 
   it('never matches an error, not even two equal ones', () => {
     const err: Observed = { error: 'request failed' };
-    expect(compareObserved(err, err)).toEqual({ match: false, hint: null });
-    expect(compareObserved(err, ok(301, DEST))).toEqual({ match: false, hint: null });
-    expect(compareObserved(ok(301, DEST), err)).toEqual({ match: false, hint: null });
+    expect(compareObserved(err, err)).toEqual({ match: false, hint: null, accepted: [] });
+    expect(compareObserved(err, ok(301, DEST))).toEqual({ match: false, hint: null, accepted: [] });
+    expect(compareObserved(ok(301, DEST), err)).toEqual({ match: false, hint: null, accepted: [] });
   });
 
-  it('hints at reordered parameters only when nothing else differs', () => {
-    const order = 'same parameters in a different order';
-    expect(compareObserved(ok(301, '/p?a=1&b=2'), ok(301, '/p?b=2&a=1')).hint).toBe(order);
-    expect(compareObserved(ok(301, '/p?a=1&a=2'), ok(301, '/p?a=2&a=1')).hint).toBe(order);
-    expect(compareObserved(ok(301, '/p?a=1&b=2'), ok(301, '/q?b=2&a=1')).hint).toBeNull();
-    expect(compareObserved(ok(301, '/p?a=1'), ok(301, '/p?a=2')).hint).toBeNull();
-    expect(compareObserved(ok(301, '/p?a=1#x'), ok(301, '/p?a=1#y')).hint).toBeNull();
+  it('accepts reordered parameters', () => {
+    expect(compareObserved(ok(301, '/p?a=1&b=2#x'), ok(301, '/p?b=2&a=1#x'))).toEqual({
+      match: true,
+      hint: null,
+      accepted: ['reordered'],
+    });
+    expect(compareObserved(ok(301, '/p?a=1&b=2&a=3'), ok(301, '/p?b=2&a=1&a=3')).match).toBe(true);
+  });
+
+  it.each([
+    ['/p?a=1&a=2', '/p?a=2&a=1'],
+    ['/p?a=1&b=2', '/p?a=2&b=1'],
+    ['/p?a=1&b=2', '/q?b=2&a=1'],
+    ['/p?a=1&b=2#x', '/p?b=2&a=1#y'],
+    ['/p?a=x%20y&b=2', '/p?b=2&a=x+y'],
+    ['/p?a=1&b=2', '/p?b=2&a=1&a=1'],
+    ['/p#f?a=1&b=2', '/p#f?b=2&a=1'],
+  ])('does not accept %s against %s', (a, b) => {
+    expect(compareObserved(ok(301, a), ok(301, b))).toMatchObject({ match: false, accepted: [] });
+  });
+
+  it('does not accept reordered parameters with another status', () => {
+    expect(compareObserved(ok(301, '/p?a=1&b=2'), ok(302, '/p?b=2&a=1'))).toMatchObject({
+      match: false,
+      accepted: [],
+    });
+  });
+
+  const meta = (location: string): Observed => ({ status: 200, location, metaRefresh: true });
+
+  it.each([301, 302, 307, 308])('accepts a tracking page against a %i', (status) => {
+    expect(compareObserved(meta(DEST), ok(status, DEST))).toEqual({
+      match: true,
+      hint: null,
+      accepted: ['tracking-page'],
+    });
+  });
+
+  it('accepts a tracking page with reordered parameters', () => {
+    expect(compareObserved(meta('/p?a=1&b=2'), ok(302, '/p?b=2&a=1')).accepted).toEqual([
+      'tracking-page',
+      'reordered',
+    ]);
+  });
+
+  it('rejects a tracking page unless the other side redirects to its URL', () => {
+    for (const actual of [ok(404, null), ok(200, null), ok(303, DEST), ok(302, `${DEST}x`)]) {
+      expect(compareObserved(meta(DEST), actual)).toMatchObject({ match: false, accepted: [] });
+    }
   });
 
   it('hints at percent-encoding, and survives a malformed escape', () => {

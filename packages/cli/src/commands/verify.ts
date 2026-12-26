@@ -38,7 +38,14 @@ export interface VerifyReport {
   checkedAt: string;
   checked: number;
   mismatches: Mismatch[];
+  /** Slugs that match with their query parameters in another order. */
+  reordered: string[];
+  /** Slugs whose short.io answer was a tracking page. */
+  trackingPages: string[];
 }
+
+/** Why a match is not an exact one. */
+export type Accepted = 'reordered' | 'tracking-page';
 
 const EXPECTED_FILE = 'verify-expected.json';
 const PREVIOUS_FILE = 'verify-expected.previous.json';
@@ -59,16 +66,6 @@ function decoded(value: string): string | null {
 /** The hint for two Locations that differ, or null. */
 function locationHint(a: string | null, b: string | null): string | null {
   if (a === null || b === null) return 'Location missing on one side';
-  const [pathA = '', queryA] = a.split(/\?(.*)/s);
-  const [pathB = '', queryB] = b.split(/\?(.*)/s);
-  if (
-    pathA === pathB &&
-    queryA !== undefined &&
-    queryB !== undefined &&
-    queryA.split('&').sort().join('&') === queryB.split('&').sort().join('&')
-  ) {
-    return 'same parameters in a different order';
-  }
   const decodedA = decoded(a);
   if (decodedA !== null && decodedA === decoded(b)) {
     return 'same URL with different percent-encoding';
@@ -76,26 +73,71 @@ function locationHint(a: string | null, b: string | null): string | null {
   return null;
 }
 
+/** Everything but the query, and the raw pairs sorted by key. */
+function byKey(url: string): { rest: string; pairs: string } {
+  const [, path = '', query, hash = ''] =
+    /^([^?#]*)(?:\?([^#]*))?(#.*)?$/s.exec(url) ?? [];
+  const key = (pair: string) => pair.split('=', 1)[0] ?? '';
+  // the sort is stable, so repeated keys keep their order
+  const pairs = (query ?? '').split('&').sort((x, y) => {
+    const [a, b] = [key(x), key(y)];
+    return a < b ? -1 : a > b ? 1 : 0;
+  });
+  return {
+    rest: `${path}${query === undefined ? '' : '?'}${hash}`,
+    pairs: pairs.join('&'),
+  };
+}
+
 /**
- * Strict by design: a match needs the same status and the same raw
- * Location string. A hint explains a near miss but never excuses it.
+ * The redirect Worker appends a link's UTMs in a fixed order, so the
+ * order of parameters with different keys may differ. Their raw text
+ * may not, nor the order of repeated keys.
+ */
+function sameButReordered(a: string | null, b: string | null): boolean {
+  if (a === null || b === null) return false;
+  const [x, y] = [byKey(a), byKey(b)];
+  return x.rest === y.rest && x.pairs === y.pairs;
+}
+
+const REDIRECTS: readonly number[] = [301, 302, 307, 308];
+
+/**
+ * A match needs the same status and the same raw Location string, with
+ * two accepted differences that are reported: the order of the query
+ * parameters, and a tracking page, whose own status hides short.io's
+ * and which any redirect to the same URL matches. A hint explains a
+ * near miss but never excuses it.
  */
 export function compareObserved(
   expected: Observed,
   actual: Observed,
-): { match: boolean; hint: string | null } {
+): { match: boolean; hint: string | null; accepted: Accepted[] } {
   if ('error' in expected || 'error' in actual) {
-    return { match: false, hint: null };
+    return { match: false, hint: null, accepted: [] };
   }
-  const sameLocation = expected.location === actual.location;
-  return {
-    match: expected.status === actual.status && sameLocation,
-    hint: sameLocation ? null : locationHint(expected.location, actual.location),
-  };
+  const isPage = expected.metaRefresh === true;
+  const sameStatus = isPage
+    ? REDIRECTS.includes(actual.status)
+    : expected.status === actual.status;
+  const isExact = expected.location === actual.location;
+  const isReordered =
+    !isExact && sameButReordered(expected.location, actual.location);
+  if (!isExact && !isReordered) {
+    const hint = locationHint(expected.location, actual.location);
+    return { match: false, hint, accepted: [] };
+  }
+  if (!sameStatus) return { match: false, hint: null, accepted: [] };
+  const accepted: Accepted[] = [];
+  if (isPage) accepted.push('tracking-page');
+  if (isReordered) accepted.push('reordered');
+  return { match: true, hint: null, accepted };
 }
 
 function show(o: Observed): string {
-  return 'error' in o ? `error (${o.error})` : `${o.status} ${o.location ?? '-'}`;
+  if ('error' in o) return `error (${o.error})`;
+  const page = o.metaRefresh === true ? ' (meta refresh)' : '';
+  return `${o.status} ${o.location ?? '-'}${page}`;
 }
 
 function parseObserved(x: unknown): Observed | null {
@@ -105,7 +147,11 @@ function parseObserved(x: unknown): Observed | null {
     typeof x.status === 'number' &&
     (x.location === null || typeof x.location === 'string')
   ) {
-    return { status: x.status, location: x.location };
+    return {
+      status: x.status,
+      location: x.location,
+      ...(x.metaRefresh === true ? { metaRefresh: true as const } : {}),
+    };
   }
   return null;
 }
@@ -234,6 +280,8 @@ export async function verify(args: string[], deps: Deps): Promise<number> {
   const pacer = new Pacer(intervalMs, deps);
   const path = (slug: string) => `https://${host}/${encodeURIComponent(slug)}`;
   const mismatches: Mismatch[] = [];
+  const reordered: string[] = [];
+  const trackingPages: string[] = [];
   const expectedAnswers = new Map<string, Observed>();
 
   // --live checks what was recorded, then reports what was not
@@ -243,7 +291,7 @@ export async function verify(args: string[], deps: Deps): Promise<number> {
     let expected: Observed;
     let actual: Observed;
     if (recorded === null) {
-      expected = await probeUrl(deps, path(slug));
+      expected = await probeUrl(deps, path(slug), { readRefresh: true });
       expectedAnswers.set(slug, expected);
       actual = await probeUrl(
         deps,
@@ -254,11 +302,14 @@ export async function verify(args: string[], deps: Deps): Promise<number> {
       expected = recorded.get(slug) as Observed;
       actual = await probeUrl(deps, path(slug));
     }
-    const { match, hint } = compareObserved(expected, actual);
+    const { match, hint, accepted } = compareObserved(expected, actual);
     if (recorded === null && !imported.has(slug)) {
       mismatches.push({ slug, expected, actual, hint: NOT_IMPORTED });
     } else if (!match) {
       mismatches.push({ slug, expected, actual, hint });
+    } else {
+      if (accepted.includes('reordered')) reordered.push(slug);
+      if (accepted.includes('tracking-page')) trackingPages.push(slug);
     }
   }
   let total = checked.length;
@@ -288,6 +339,8 @@ export async function verify(args: string[], deps: Deps): Promise<number> {
     checkedAt: deps.now().toISOString(),
     checked: total,
     mismatches,
+    reordered,
+    trackingPages,
   };
   await archive.writeJson([host, reportFile(report.mode)], report);
 
@@ -310,6 +363,16 @@ export async function verify(args: string[], deps: Deps): Promise<number> {
   if (slugless > 0) {
     deps.out(
       `${slugless} short.io ${plural(slugless, 'link has', 'links have')} no slug and could not be checked.`,
+    );
+  }
+  if (reordered.length > 0) {
+    deps.out(
+      `${reordered.length} ${plural(reordered.length, 'slug matches with its', 'slugs match with their')} query parameters in a different order.`,
+    );
+  }
+  if (trackingPages.length > 0) {
+    deps.out(
+      `${trackingPages.length} ${plural(trackingPages.length, 'slug matches through a short.io tracking page; its', 'slugs match through a short.io tracking page; their')} redirect status could not be checked.`,
     );
   }
   deps.out(
