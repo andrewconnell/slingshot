@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.5.0](https://github.com/andrewconnell/slingshot/compare/slingshot@1.4.0...slingshot@1.5.0) (2026-12-26)
+
+
+### Features
+
+* **admin:** add nightly jobs and log export (PR [#29](https://github.com/andrewconnell/slingshot/issues/29)) ([b556ec9](https://github.com/andrewconnell/slingshot/commit/b556ec93d27932c16934ca4572c1d35fae56567f)), closes [#9](https://github.com/andrewconnell/slingshot/issues/9)
+
 ## [1.4.0](https://github.com/andrewconnell/slingshot/compare/slingshot@1.3.0...slingshot@1.4.0) (2026-12-17)
 
 
