@@ -103,20 +103,21 @@ A new `docs/setup.md` becomes the step-by-step guide. It takes over "Deploy your
 | --- | --- | --- |
 | Agree on the domains, the Cloudflare account and the cost | asks and records | decides |
 | Check Node.js, `gh` and `wrangler` | runs the checks | signs in to each when asked |
-| Fork the repo and enable Actions | does it | approves |
+| Fork the repo and start `main` at the latest release | does it | approves |
+| Enable Actions on the fork | does it if the API allows it (to be proven) | otherwise clicks the button GitHub shows |
 | Create the D1 database and two KV namespaces | does it with `wrangler` | |
 | Create the GitHub OAuth app | gives the exact values and link | creates it; GitHub has no API for this |
-| Create the Microsoft Entra app | does it with `az` when it is signed in | otherwise creates it from exact values |
-| Create the Cloudflare tokens | gives the exact permissions | creates them |
+| Create the Microsoft Entra app | does it with `az` when it is signed in, without a client secret | otherwise creates it from exact values; creates the client secret either way |
+| Create the three Cloudflare tokens: deploy, analytics, and the operator's own for `domain attach` | gives the exact permissions for each | creates them |
 | Set the ids, hostname and allow-list as GitHub secrets | does it | |
 | Set tokens and client secrets as GitHub secrets | gives the `gh secret set` commands, then checks names only | runs them in their own terminal |
 | Deploy the admin Worker, then the redirect Worker | runs the workflows and reads the results | |
 | Attach the admin hostname and add the rate limiting rule | gives exact values, then checks the hostname answers | does it in the dashboard |
 | Connect the MCP server | adds it to the client | signs in through the browser |
-| Add the shortlink domain and attach it | adds it through MCP | runs `slingshot domain attach` with their token |
+| Add the shortlink domain and attach it | adds it through MCP | runs `slingshot domain attach`, which needs a Slingshot API token and the operator's Cloudflare token |
 | Create a first link and check it redirects | does it | |
 
-The allow-list takes `github:<numeric user id>`, which the agent can read with `gh api user --jq .id`. Setting it before the first deploy removes the placeholder, the refused sign-in and the second deploy from the common path. The placeholder path stays in the docs for people who sign in only with Microsoft.
+The allow-list takes `github:<numeric user id>`, which the agent can read with `gh api user --jq .id`. Setting it before the first deploy removes the placeholder, the refused sign-in and the second deploy from the common path. The placeholder path stays in the docs for people who sign in with Microsoft.
 
 ### Runbook rules
 
@@ -127,15 +128,23 @@ The allow-list takes `github:<numeric user id>`, which the agent can read with `
 - Be safe to run again: check for each resource before creating it.
 - End with a working link, a summary of what was created, and how to update and how to remove it all.
 
+### Forks run releases
+
+A fork deploys a release, never unreleased work. The agent forks with all tags, points the fork's `main` at the latest `slingshot@x.y.z` tag, and dispatches the deploys. The release gate then passes on its own rules, with no `force`. To update, fetch the upstream tags, fast-forward `main` to the newer release, and push both; the version change triggers the deploys. An operator who commits their own changes to `main` leaves this path, and the docs say so. Pushing workflow files needs the `workflow` scope on the `gh` token.
+
+### Clicks appear the next day
+
+Stats come from the nightly roll-up, and only human visits count, so an agent using `curl` never sees a click. The runbook ends when the link redirects. It asks the person to open the link in a browser, and says the click shows up after the next 02:30 UTC run.
+
 ### Proving it
 
-An agent with no knowledge of this repo follows the runbook on a fresh fork, a test domain and a Cloudflare account that does not already run Slingshot. It passes when a link redirects and its click is recorded, with no help beyond the steps marked for the person. Every place it stalls becomes a fix to the docs, the runbook or the product. Repeat until one run is clean. The test resources are deleted afterwards.
+An agent with no knowledge of this repo follows the runbook on a fresh fork, a test domain and a Cloudflare account that does not already run Slingshot. It passes when a link redirects, and a browser visit shows in `get_stats` after the next nightly run, with no help beyond the steps marked for the person. Every place it stalls becomes a fix to the docs, the runbook or the product. Repeat until one run is clean. The test resources are deleted afterwards.
 
 Known risks to check first, because no fork has been deployed:
 
 - GitHub disables workflows on a new fork until someone enables them.
-- The release gate fails when the fork has no release tag, and syncing a fork may not bring new tags.
-- `release-please.yml` has no fork guard, so it would fail on every push to a fork's `main`. It needs the same kind of switch the deploys have.
+- The release gate fails when the fork has no release tag, so the fork and update steps must carry tags.
+- `release-please.yml` has no fork guard, so it would fail on every push to a fork's `main`. It needs the same kind of switch the deploys have, and that variable must be set on this repo before the change merges, or releases stop without an error.
 - The repo's own rule blocks local deploys, so the runbook must deploy through Actions.
 
 ## Agent-friendly output
