@@ -144,18 +144,19 @@ Logs show up in the `traces` table of the Application Insights resource, usually
 
 | Column | Value |
 | --- | --- |
-| `message` | The log line |
+| `message` | The whole `console.*` call as a JSON string: the first argument under `message`, and the fields of an object argument beside it, for example `{"message":"slingshot: health check done","checked":0,"problems":0}` |
 | `cloud_RoleName` | The OpenTelemetry `service.name`: the Worker name |
 | `severityLevel` | `1` information, `2` warning, `3` error |
-| `customDimensions` | The record's attributes and the resource attributes |
+| `customDimensions` | Cloudflare's resource attributes: `service.name`, `faas.name`, `cloudflare.script_version.id`, `cloudflare.colo` and others |
 
-The hourly link health check and the 02:30 UTC roll-up log a line each run, so lines arrive within the hour:
+The link health check (every hour at :15) and the 02:30 UTC roll-up log a line each run, so admin lines arrive within the hour. The redirect Worker logs nothing in normal operation, so its rows are rare. Parse `message` to read the line and its fields:
 
 ```kusto
 traces
 | where timestamp > ago(1d)
 | where cloud_RoleName in ("slingshot-admin", "slingshot-redirect")
-| project timestamp, cloud_RoleName, severityLevel, message
+| extend log = parse_json(message)
+| project timestamp, cloud_RoleName, severityLevel, text = tostring(log.message), log
 | order by timestamp desc
 ```
 
@@ -165,8 +166,9 @@ Failed scheduled jobs:
 traces
 | where timestamp > ago(7d)
 | where cloud_RoleName == "slingshot-admin"
-| where message has "slingshot: job failed"
-| project timestamp, message, customDimensions
+| extend log = parse_json(message)
+| where tostring(log.message) == "slingshot: job failed"
+| project timestamp, job = tostring(log.job)
 ```
 
 If you see fewer lines than the Workers logged, check whether the Application Insights resource has ingestion sampling turned on (**Usage and estimated costs** > **Data sampling**). The collector reports every record as accepted; sampling drops some of them after ingestion.
