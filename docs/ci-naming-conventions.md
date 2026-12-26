@@ -26,7 +26,7 @@ Every GitHub Actions repo variable and secret follows the rules below. `.github/
 |---|---|
 | `name` | the setting name |
 | `kind` | `var` or `secret` |
-| `optional` | `true` when referenced with a fallback and allowed to stay unset |
+| `optional` | `true` when the workflow allows the setting to stay unset |
 | `envKeys` | export keys allowed beyond the R5 mirror |
 | `source` | secrets: where to obtain the value again, since `gh` cannot read a secret back |
 | `legacy`, `legacyKind`, `legacyValue` | only during a rename: the target name, target kind, and the value to set instead of copying |

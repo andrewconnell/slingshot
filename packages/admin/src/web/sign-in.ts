@@ -5,27 +5,28 @@ import { ensureIdentity } from '../auth/identity';
 import { oauthApi } from '../auth/oauth-api';
 import { GRANTED_SCOPES } from '../auth/scopes';
 import { adminOrigin, isAllowed } from '../config';
+import { apiError } from '../http';
 import { UpstreamError, type UpstreamIdentity } from '../upstream/errors';
 import { githubAuthorizeUrl, githubIdentity } from '../upstream/github';
 import { microsoftAuthorizeUrl, microsoftIdentity } from '../upstream/microsoft';
 import { pkcePair, randomToken } from '../upstream/pkce';
 import { consentPage } from './consent';
 import { escapeHtml, htmlPage } from './html';
+import {
+  configuredProviders,
+  isProvider,
+  PROVIDER_NAME,
+  providerCredentials,
+  PROVIDERS,
+  type Provider,
+  type ProviderCredentials,
+} from './providers';
 
 export type WebEnv = { Bindings: Env };
-
-type Provider = 'github' | 'microsoft';
 
 // What beginUpstream() stores with the state and finishUpstream()
 // returns at the callback. Never sent to the provider.
 export type UpstreamData = { provider: Provider; verifier: string; nonce: string };
-
-const PROVIDERS: readonly Provider[] = ['github', 'microsoft'];
-const PROVIDER_NAME: Record<Provider, string> = { github: 'GitHub', microsoft: 'Microsoft' };
-
-function isProvider(value: unknown): value is Provider {
-  return value === 'github' || value === 'microsoft';
-}
 
 function nonEmpty(value: unknown): value is string {
   return typeof value === 'string' && value !== '';
@@ -62,6 +63,15 @@ function restartPage(message: string, headers: Headers): Response {
 
 // GET /authorize: validate the client's request and show consent.
 async function showConsent(c: Context<WebEnv>): Promise<Response> {
+  const providers = configuredProviders(c.env);
+  if (providers.length === 0) {
+    console.error('no sign-in provider configured');
+    return htmlPage(
+      'Sign-in unavailable',
+      '<p>No sign-in provider is configured. Set the client id and client secret of GitHub or Microsoft, and deploy again.</p>',
+      500,
+    );
+  }
   const api = oauthApi(c.env);
   const authRequest = await api.parseAuthRequest(c.req.raw);
   // before beginConsent: a failed client lookup leaves nothing in KV
@@ -69,7 +79,7 @@ async function showConsent(c: Context<WebEnv>): Promise<Response> {
   const consent = await api.beginConsent(authRequest);
   return htmlPage(
     'Sign in to Slingshot',
-    consentPage(description, consent.handle),
+    consentPage(description, consent.handle, providers),
     200,
     consent.headers,
   );
@@ -90,8 +100,12 @@ async function answerConsent(c: Context<WebEnv>): Promise<Response> {
     return redirect(denied.redirectTo, denied.headers);
   }
   const provider = field('provider');
-  if (!isProvider(provider)) {
-    return htmlPage('Sign-in failed', '<p>Choose GitHub or Microsoft.</p>', 400);
+  const credentials = isProvider(provider) ? providerCredentials(c.env, provider) : null;
+  if (!isProvider(provider) || credentials === null) {
+    const names = configuredProviders(c.env)
+      .map((configured) => PROVIDER_NAME[configured])
+      .join(' or ');
+    return htmlPage('Sign-in failed', `<p>Choose ${names}.</p>`, 400);
   }
   const approved = await api.approveConsent(c.req.raw, handle, { scope: [...GRANTED_SCOPES] });
   const { verifier, challenge } = await pkcePair();
@@ -102,22 +116,18 @@ async function answerConsent(c: Context<WebEnv>): Promise<Response> {
     headers: approved.headers,
   });
   const redirectUri = callbackUri(c.env, provider);
+  const { clientId } = credentials;
   const location =
     provider === 'github'
-      ? githubAuthorizeUrl({ clientId: c.env.OAUTH_GITHUB_CLIENT_ID, redirectUri, state, challenge })
-      : microsoftAuthorizeUrl({
-          clientId: c.env.OAUTH_MICROSOFT_CLIENT_ID,
-          redirectUri,
-          state,
-          challenge,
-          nonce,
-        });
+      ? githubAuthorizeUrl({ clientId, redirectUri, state, challenge })
+      : microsoftAuthorizeUrl({ clientId, redirectUri, state, challenge, nonce });
   return redirect(location, headers);
 }
 
 function upstreamIdentity(
   env: Env,
   data: UpstreamData,
+  credentials: ProviderCredentials,
   code: string,
 ): Promise<UpstreamIdentity> {
   const redirectUri = callbackUri(env, data.provider);
@@ -126,23 +136,26 @@ function upstreamIdentity(
         code,
         verifier: data.verifier,
         redirectUri,
-        clientId: env.OAUTH_GITHUB_CLIENT_ID,
-        clientSecret: env.OAUTH_GITHUB_CLIENT_SECRET,
+        ...credentials,
       })
     : microsoftIdentity({
         code,
         verifier: data.verifier,
         nonce: data.nonce,
         redirectUri,
-        clientId: env.OAUTH_MICROSOFT_CLIENT_ID,
-        clientSecret: env.OAUTH_MICROSOFT_CLIENT_SECRET,
+        ...credentials,
       });
 }
 
 // GET /oauth/callback/<provider>: the provider sends the browser back.
 // The state works once, only in the browser that started it, and only
-// at the callback of the provider it was created for.
+// at the callback of the provider it was created for. A provider that
+// is not configured has no callback.
 async function finishSignIn(c: Context<WebEnv>, provider: Provider): Promise<Response> {
+  const credentials = providerCredentials(c.env, provider);
+  if (credentials === null) {
+    return apiError('not_found', 'Not found.', 404);
+  }
   const api = oauthApi(c.env);
   const { request: original, data: stored, headers } = await api.finishUpstream(c.req.raw);
   const data = parseUpstreamData(stored);
@@ -170,7 +183,7 @@ async function finishSignIn(c: Context<WebEnv>, provider: Provider): Promise<Res
 
   let identity: UpstreamIdentity;
   try {
-    identity = await upstreamIdentity(c.env, data, code);
+    identity = await upstreamIdentity(c.env, data, credentials, code);
   } catch (error) {
     if (!(error instanceof UpstreamError)) {
       throw error;

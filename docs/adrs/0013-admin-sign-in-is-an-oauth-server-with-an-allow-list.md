@@ -74,7 +74,7 @@ Trade-Offs:
 
 - API tokens outlive an allow-list removal, including tokens the removed identity created; the operator revokes them with `DELETE /api/tokens/{id}`.
 - API tokens carry no scopes in v1.
-- The operator registers a GitHub OAuth app and a Microsoft Entra app.
+- The operator registers a GitHub OAuth app, a Microsoft Entra app, or both. A provider is offered only when its client id and client secret are both set.
 
 Risks & Mitigations:
 

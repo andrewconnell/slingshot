@@ -58,7 +58,7 @@ describe('consent page', () => {
   });
 
   it('marks a self-registered client as unverified', () => {
-    const page = consentPage(DESCRIPTION, 'h1');
+    const page = consentPage(DESCRIPTION, 'h1', ['github', 'microsoft']);
     expect(page).toContain('This app registered itself; its name is not verified.');
     expect(page).toContain('client.example');
     expect(page).toContain('<li>admin</li>');
@@ -71,18 +71,30 @@ describe('consent page', () => {
   });
 
   it('lists the scopes that will be granted, not the ones requested', () => {
-    const page = consentPage({ ...DESCRIPTION, scope: ['<b>other</b>', 'admin'] }, 'h');
+    const page = consentPage(
+      { ...DESCRIPTION, scope: ['<b>other</b>', 'admin'] },
+      'h',
+      ['github', 'microsoft'],
+    );
     expect(page).toContain('<ul><li>admin</li></ul>');
     expect(page).not.toContain('other');
   });
 
   it('warns about a loopback redirect', () => {
-    const page = consentPage({ ...DESCRIPTION, redirectHost: '127.0.0.1', redirectIsLoopback: true }, 'h');
+    const page = consentPage(
+      { ...DESCRIPTION, redirectHost: '127.0.0.1', redirectIsLoopback: true },
+      'h',
+      ['github', 'microsoft'],
+    );
     expect(page).toContain('on your computer');
   });
 
   it('shows the publisher of a CIMD client', () => {
-    const page = consentPage({ ...DESCRIPTION, clientDomain: 'app.example' }, 'h');
+    const page = consentPage(
+      { ...DESCRIPTION, clientDomain: 'app.example' },
+      'h',
+      ['github', 'microsoft'],
+    );
     expect(page).toContain('Published by <strong>app.example</strong>');
     expect(page).not.toContain('registered itself');
   });
@@ -96,8 +108,18 @@ describe('consent page', () => {
         redirectHost: '<b>r</b>',
       },
       '"><b>h</b>',
+      ['github', 'microsoft'],
     );
     expect(page).not.toContain('<b>');
+  });
+
+  it.each([
+    ['github', 'Continue with GitHub', 'Continue with Microsoft'],
+    ['microsoft', 'Continue with Microsoft', 'Continue with GitHub'],
+  ] as const)('offers only %s when it is the only one', (provider, shown, hidden) => {
+    const page = consentPage(DESCRIPTION, 'h', [provider]);
+    expect(page).toContain(shown);
+    expect(page).not.toContain(hidden);
   });
 });
 
