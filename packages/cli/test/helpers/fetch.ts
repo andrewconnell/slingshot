@@ -60,7 +60,11 @@ export function fakeFetch(routes: Record<string, Reply | Reply[]>): {
  * A reply whose headers arrive but whose body then fails with `error`,
  * as a dropped connection or a timeout does while the body streams.
  */
-export function brokenBodyReply(status: number, error: unknown): Reply {
+export function brokenBodyReply(
+  status: number,
+  error: unknown,
+  headers: Record<string, string> = {},
+): Reply {
   return () =>
     new Response(
       new ReadableStream({
@@ -68,6 +72,6 @@ export function brokenBodyReply(status: number, error: unknown): Reply {
           controller.error(error);
         },
       }),
-      { status },
+      { status, headers },
     );
 }

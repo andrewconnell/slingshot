@@ -248,7 +248,7 @@ export async function verify(args: string[], deps: Deps): Promise<number> {
       actual = await probeUrl(
         deps,
         `https://${via}/${encodeURIComponent(slug)}`,
-        { [VERIFY_HOST_HEADER]: host },
+        { headers: { [VERIFY_HOST_HEADER]: host } },
       );
     } else {
       expected = recorded.get(slug) as Observed;

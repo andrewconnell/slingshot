@@ -13,8 +13,9 @@ import { COMMANDS, main, USAGE } from '../src/main.ts';
 import { SHORTIO_API_ORIGIN } from '../src/shortio/client.ts';
 import { VERSION } from '../src/version.ts';
 import { shortioDomain, shortioLink } from './fixtures/shortio.ts';
+import { PAGE_LIMIT_BYTES, RATE_LIMITED, UNRECOGNIZED_PAGE } from '../src/probe.ts';
 import { testDeps, type TestDeps } from './helpers/deps.ts';
-import { fakeFetch, jsonReply, type RecordedCall, type Reply } from './helpers/fetch.ts';
+import { brokenBodyReply, fakeFetch, jsonReply, type RecordedCall, type Reply } from './helpers/fetch.ts';
 
 const API = 'https://links.example.com';
 const VIA = 'verify.example.net';
@@ -67,6 +68,12 @@ function redirect(status: number, location: string | null, body = false): Respon
     headers: location === null ? {} : { location },
   });
 }
+
+const HTML = { 'content-type': 'text/html; charset=utf-8' };
+const html = (tag: string) =>
+  new Response(`<html><head>${tag}</head></html>`, { status: 200, headers: HTML });
+const refreshTo = (url: string) =>
+  `<meta http-equiv="refresh" content="0; url=${url.replaceAll('&', '&amp;')}">`;
 
 const shortio = (slug: string) => `GET https://aconn.me/${slug}`;
 const viaUrl = (slug: string) => `GET https://${VIA}/${slug}`;
@@ -650,6 +657,63 @@ describe('probeUrl', () => {
     expect(await fail(new DOMException('x', 'AbortError'))).toEqual({ error: 'timed out' });
     expect(await fail(new TypeError('x'))).toEqual({ error: 'request failed' });
     expect(await fail('boom')).toEqual({ error: 'request failed' });
+  });
+
+  const URL_A = 'https://aconn.me/a';
+  const probe = (reply: Reply | Reply[], readRefresh = true) => {
+    const fake = fakeFetch({ [`GET ${URL_A}`]: reply });
+    const deps = testDeps({ fetch: fake.fetch });
+    return { deps, calls: fake.calls, run: () => probeUrl(deps, URL_A, { readRefresh }) };
+  };
+
+  it('reads the refresh URL of a 200 page when asked', async () => {
+    const page = () => html(refreshTo(`${DEST}?a=1&b=2`));
+    expect(await probe(page).run()).toEqual({
+      status: 200,
+      location: `${DEST}?a=1&b=2`,
+      metaRefresh: true,
+    });
+    expect(await probe(page, false).run()).toEqual({ status: 200, location: null });
+  });
+
+  it.each([
+    ['a page without the tag', () => html('<title>x</title>')],
+    [
+      'an answer that is not HTML',
+      () =>
+        new Response(refreshTo(DEST), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+    ],
+    [
+      'a tag past the size limit',
+      () => html(`<style>${' '.repeat(PAGE_LIMIT_BYTES)}</style>${refreshTo(DEST)}`),
+    ],
+  ])('reports %s as an unrecognized 200', async (_name, reply) => {
+    expect(await probe(reply).run()).toEqual({ error: UNRECOGNIZED_PAGE });
+  });
+
+  it('reports a page body that breaks', async () => {
+    const broken = (error: unknown) => probe(brokenBodyReply(200, error, HTML)).run();
+    expect(await broken(new TypeError('x'))).toEqual({ error: 'request failed' });
+    expect(await broken(new DOMException('x', 'TimeoutError'))).toEqual({ error: 'timed out' });
+  });
+
+  it('honors Retry-After on a 429', async () => {
+    const { deps, run } = probe([
+      new Response('slow down', { status: 429, headers: { 'retry-after': '7' } }),
+      redirect(301, DEST),
+    ]);
+    expect(await run()).toEqual({ status: 301, location: DEST });
+    expect(deps.sleeps).toEqual([7000]);
+  });
+
+  it('backs off and gives up after 4 attempts', async () => {
+    const { deps, calls, run } = probe(() => new Response('slow down', { status: 429 }));
+    expect(await run()).toEqual({ error: RATE_LIMITED });
+    expect(calls).toHaveLength(4);
+    expect(deps.sleeps).toEqual([30000, 60000, 120000]);
   });
 });
 
