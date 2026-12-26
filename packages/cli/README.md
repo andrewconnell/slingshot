@@ -2,7 +2,7 @@
 
 The `slingshot` command moves shortlink domains from short.io to Slingshot without breaking a link: a read-only inventory, an idempotent link import, a resumable click history import, a status-and-`Location` cutover check, and the step that attaches a domain to the redirect Worker. It also exports links as CSV, applies an edited CSV after a dry run, and writes and checks the DNS-AID records that let an agent find Slingshot from a shortlink domain. The design is in ADRs [0016](../../docs/adrs/0016-short-io-migration-runs-through-an-archived-idempotent-cli.md), [0017](../../docs/adrs/0017-cutover-verification-through-a-redirect-verify-hostname.md), [0018](../../docs/adrs/0018-cli-ships-as-an-esbuild-bundle-published-by-oidc-on-release.md) and [0024](../../docs/adrs/0024-dns-aid-records-are-written-by-domain-attach-after-their-documents-answer-200.md).
 
-The CLI talks to the Slingshot REST API, short.io and the Cloudflare API. `verify` also sends plain `GET`s to each shortlink domain and to the verify hostname. `domain attach` and `verify --discovery` also send plain `GET`s for the AI catalogs and the documents they list, on the shortlink domain and the admin host, and `verify --discovery` resolves DNS records through Cloudflare's DNS-over-HTTPS resolver at `cloudflare-dns.com`. It talks to nothing else. It has no runtime dependencies: `dist/slingshot.mjs` is one esbuild bundle.
+The CLI talks to the Slingshot REST API, short.io and the Cloudflare API. `verify` also sends plain `GET`s to each shortlink domain and to the verify hostname. `domain attach` and `verify --discovery` also send plain `GET`s for the AI catalogs and the documents they list, on the shortlink domain and the admin host, and `verify --discovery` resolves DNS records through Cloudflare's DNS-over-HTTPS resolver at `cloudflare-dns.com`. `login` and `logout` also call the admin Worker's OAuth endpoints, and `login` listens on `127.0.0.1` for the browser's redirect. It talks to nothing else. It has no runtime dependencies: `dist/slingshot.mjs` is one esbuild bundle.
 
 ## Install and run
 
@@ -20,13 +20,40 @@ npm run build -w packages/cli
 node packages/cli/dist/slingshot.mjs --version
 ```
 
+## Sign in
+
+A command that calls Slingshot authenticates in one of two ways:
+
+| Way | For | How |
+| --- | --- | --- |
+| Sign-in | A person at their own computer | `slingshot login --api-url https://links.example.com` |
+| API token | Scripts, CI and SSH sessions | Set `SLINGSHOT_API_TOKEN` to a token from the admin Worker, see [`packages/admin/README.md`](../admin/README.md#api-tokens) |
+
+`SLINGSHOT_API_TOKEN` wins when it is set: commands use it, and read no stored sign-in.
+
+`slingshot login` opens your browser on the admin Worker's sign-in, with the same identities and allow-list as any other sign-in, and waits five minutes. `--no-browser` prints the URL instead of opening it. The browser must run on the same computer as the CLI, because the sign-in comes back to `127.0.0.1`, so use an API token over SSH. No other command opens a browser.
+
+Any command renews the session when it needs to, and rewrites the credentials file. A session lasts at most 30 days, then you sign in again. `slingshot logout` ends it and removes it from the computer.
+
+Sessions are stored per admin origin in `credentials.json`. Commands still need the origin, from `--api-url` or `SLINGSHOT_API_URL`.
+
+| System | File |
+| --- | --- |
+| macOS, Linux | `~/.config/slingshot/credentials.json` |
+| Windows | `%APPDATA%\slingshot\credentials.json` |
+| Any, with `XDG_CONFIG_HOME` set to an absolute path | `$XDG_CONFIG_HOME/slingshot/credentials.json` |
+
+The file holds live tokens: never share or commit it. On macOS and Linux the CLI creates it as `0600` in a `0700` directory. On Windows it has the permissions of the directory it is in.
+
 ## Commands
 
-Every command exits with a code from the [exit codes](#exit-codes) table. Files are written to the [archive](#archive).
+Every command exits with a code from the [exit codes](#exit-codes) table. Migration files are written to the [archive](#archive). `login` and `logout` write only the [credentials file](#sign-in).
 
 | Command | What it does | Writes to |
 | --- | --- | --- |
-| `whoami [--api-url <url>]` | Checks the API token and prints the account | nothing |
+| `login [--api-url <url>] [--no-browser]` | Signs in through the browser. See [Sign in](#sign-in) | the credentials file |
+| `logout [--api-url <url>]` | Ends the sign-in and removes it from this computer. Exit `1` when the Worker could not be told; the stored sign-in is removed all the same | the credentials file |
+| `whoami [--api-url <url>]` | Checks the sign-in or API token and prints the account | nothing |
 | `inventory [--domain <host>]...` | Read-only. Lists slugs the routing rules would misread and short.io features Slingshot lacks. Exit `1` on any finding | the archive only |
 | `import-links --domain <host> [--og fetch\|skip] [--dry-run]` | Creates or updates Slingshot links, keyed by short.io id. A second run writes only what changed | Slingshot links, the archive |
 | `probe-history --link <idString>` | Fetches one link's short.io statistics and checks they hold a daily series | the archive only |
@@ -51,12 +78,12 @@ Options shared by most commands:
 
 ## Environment
 
-Secrets come only from the environment. There is no `--token` or `--api-key` flag, because a flag value lands in shell history and shows in `ps`. A missing secret exits `2`.
+The keys and tokens you supply come only from the environment. There is no `--token` or `--api-key` flag, because a flag value lands in shell history and shows in `ps`. A missing one exits `2`, and so does a command that calls Slingshot with neither `SLINGSHOT_API_TOKEN` nor a [sign-in](#sign-in).
 
 | Variable | Used by | Notes |
 | --- | --- | --- |
-| `SLINGSHOT_API_URL` | every command that calls Slingshot, `verify --discovery` | The admin origin. `--api-url` wins. `verify --discovery` needs only this, no token. `domain attach` and `verify --discovery` take the admin hostname of the DNS-AID records from it, so there it must be exactly `https://<hostname>` |
-| `SLINGSHOT_API_TOKEN` | every command that calls Slingshot | An API token (`slt_...`) from the admin Worker, see [`packages/admin/README.md`](../admin/README.md) |
+| `SLINGSHOT_API_URL` | every command that calls Slingshot, `verify --discovery` | The admin origin. `--api-url` wins. `verify --discovery` needs only this, no token or sign-in. `domain attach` and `verify --discovery` take the admin hostname of the DNS-AID records from it, so there it must be exactly `https://<hostname>` |
+| `SLINGSHOT_API_TOKEN` | every command that calls Slingshot | An API token (`slt_...`) from the admin Worker, see [`packages/admin/README.md`](../admin/README.md). For scripts and CI. It wins over a [sign-in](#sign-in), which a person can use instead |
 | `SHORT_IO_API_KEY` | `inventory`, `import-links`, `probe-history`, `import-history`, `verify --via` | A short.io secret API key. `verify --live` does not need it |
 | `CLOUDFLARE_API_TOKEN` | `domain attach` | The operator's own token, never the CI deploy token. Permissions: Account > Workers Scripts > Edit, Zone > Zone > Read, Zone > DNS > Edit, Zone > Workers Routes > Edit. The same token writes the DNS-AID records and reads the zone's DNSSEC status |
 | `CLOUDFLARE_ACCOUNT_ID` | `domain attach` | The account that owns the zone. `--account-id` wins |
@@ -125,7 +152,7 @@ Each record has TTL 3600, is not proxied, and carries the comment `Slingshot age
 
 ### Check the records
 
-`slingshot verify --domain <host> --discovery` checks what an agent finds. It resolves the three records through Cloudflare's DNS-over-HTTPS resolver (`https://cloudflare-dns.com/dns-query`, with DNSSEC data requested) and requires each to exist, to equal the record `domain attach` writes, and to be DNSSEC-validated (`AD` set). Then it runs the document checks above once. It needs `SLINGSHOT_API_URL` or `--api-url` (the same `https://<hostname>` rule, otherwise exit `2`) and no token, reads nothing from short.io, and writes no file. It prints one `PASS` or `FAIL` line per check and a count, and exits `1` on any failure.
+`slingshot verify --domain <host> --discovery` checks what an agent finds. It resolves the three records through Cloudflare's DNS-over-HTTPS resolver (`https://cloudflare-dns.com/dns-query`, with DNSSEC data requested) and requires each to exist, to equal the record `domain attach` writes, and to be DNSSEC-validated (`AD` set). Then it runs the document checks above once. It needs `SLINGSHOT_API_URL` or `--api-url` (the same `https://<hostname>` rule, otherwise exit `2`) and no token or sign-in, reads nothing from short.io, and writes no file. It prints one `PASS` or `FAIL` line per check and a count, and exits `1` on any failure.
 
 ```console
 $ slingshot verify --domain b.example.test --discovery
@@ -150,12 +177,12 @@ b.example.test: 7 checks, 0 failures.
 | --- | --- |
 | `0` | The command finished and found nothing to report |
 | `1` | The command ran and found problems: findings, mismatches, skipped or failed links, CSV rows with errors or refused, DNS-AID records not published or failed discovery checks, or a failed request |
-| `2` | Usage or configuration error: a bad flag, a missing secret, a bad hostname |
+| `2` | Usage or configuration error: a bad flag, a missing secret or sign-in, a bad hostname |
 | `3` | Stopped by rate limiting. Run the same command again later to resume |
 
 ## Archive
 
-Everything the CLI keeps goes in one directory, `./slingshot-archive` by default. This repo's `.gitignore` covers `slingshot-archive/`; anywhere else, keep it out of version control yourself. Never commit or share it. It holds short.io link objects as short.io sent them, which can include a protected link's `password` field and the owner's email. The CLI creates directories as `0700` and writes files as `0600`, atomically (a file appears whole or not at all). A directory that already exists keeps its mode, so if you create the archive directory yourself, use `mkdir -m 700`. Keep the archive private.
+Everything the CLI keeps from a migration goes in one directory, `./slingshot-archive` by default. This repo's `.gitignore` covers `slingshot-archive/`; anywhere else, keep it out of version control yourself. Never commit or share it. It holds short.io link objects as short.io sent them, which can include a protected link's `password` field and the owner's email. The CLI creates directories as `0700` and writes files as `0600`, atomically (a file appears whole or not at all). A directory that already exists keeps its mode, so if you create the archive directory yourself, use `mkdir -m 700`. Keep the archive private.
 
 | File | Written by | Holds |
 | --- | --- | --- |
@@ -176,14 +203,14 @@ Everything the CLI keeps goes in one directory, `./slingshot-archive` by default
 
 Run this once per domain, except the steps marked "once for all domains". Run `inventory` for every domain first.
 
-1. `slingshot whoami` confirms the API URL and token.
+1. `slingshot whoami` confirms the API URL and the sign-in or token.
 1. `slingshot inventory` (all domains). It exits `1` when anything is reported. Work through every finding before you import:
    - A slug finding (a slug the routing rules would misread): fix the routing first, or accept that the slug stops working at cutover.
    - A feature finding (a short.io feature Slingshot lacks): change the link on short.io, or accept that it imports as a plain redirect with a warning. An accepted feature keeps `inventory` at exit `1`.
    - A link the import will skip (see [what the import skips](#what-the-import-skips)): plan to handle it by hand before cutover.
 
    Check the first real inventory for `unparsable-date`: an empty-string date from short.io counts as unparsable.
-1. Create the Slingshot domain:
+1. Create the Slingshot domain. `curl` cannot use a stored sign-in, so this needs `SLINGSHOT_API_TOKEN`:
 
    ```shell
    curl -X POST https://links.example.com/api/domains \
@@ -199,7 +226,7 @@ Run this once per domain, except the steps marked "once for all domains". Run `i
 1. Once for all domains: set the verify hostname.
    1. Set the GitHub secret `CLOUDFLARE_WORKER_REDIRECT_VERIFY_HOSTNAME` to a hostname you control that is not a shortlink domain, for example `verify.example.test`: `gh secret set CLOUDFLARE_WORKER_REDIRECT_VERIFY_HOSTNAME`.
    1. Run a redirect deploy on `main`: `gh workflow run deploy-slingshot-redirect.yml -f force=true`. The secret reaches the Worker only through a deploy. `force=true` bypasses the release gate (ADR [0003](../../docs/adrs/0003-release-gated-deploys.md)) and deploys whatever is on `main`, unreleased commits included: make sure `main` holds nothing you do not want live, or cut a release first.
-   1. `slingshot domain attach verify.example.test --verification-host`. With `SLINGSHOT_API_TOKEN` set, it refuses a hostname that is a Slingshot domain.
+   1. `slingshot domain attach verify.example.test --verification-host`. It refuses a hostname that is a Slingshot domain when it can call the API: with `--api-url` or `SLINGSHOT_API_URL` set, and either `SLINGSHOT_API_TOKEN` or a stored sign-in. A stored sign-in is not found without the URL, and with neither the URL nor a token the check is skipped.
 1. `slingshot verify --domain b.example.test --via verify.example.test` until it reports no mismatch. Run `--via` only before DNS moves. It sends one `GET` per slug to short.io, which short.io may count as a click, so these probes can appear in short.io's counts and in the history a later `--refresh` imports.
 1. Right before cutover, run `import-links` again, then `import-history --refresh` to top up counts, then `verify --via` once more. The top-up runs first so the final probes do not land in the imported counts. The last `--via` refreshes `verify-expected.json` with the newest links. Cut over only when `import-links` exits `0`, or after you have handled every skipped and failed link by hand: `verify --via` reports each of them as a mismatch.
 1. `slingshot domain attach b.example.test --replace-records`. This is the cutover. It saves the address records it deletes and restores them itself if the attach fails. After `Attached`, it creates the domain's [agent discovery records](#agent-discovery-records) once the documents they name answer `200`. Right after a cutover the old CNAME's TTL and the new certificate often outlast its two-minute wait, so `Agent discovery records for b.example.test were not published` after `Attached` is expected: the attach succeeded. Run `slingshot domain attach b.example.test` again after a few minutes, until it prints `Created …` for the records or `already published`.
@@ -220,6 +247,7 @@ A link with a `redirectType` Slingshot does not support (`redirect-type-unsuppor
 
 ### History
 
+- If your [sign-in](#sign-in) ends during a run, `import-history` stops, keeps the finished links in the checkpoint and exits `1`. Sign in again and run the same command.
 - `--breakdowns-only` sends no daily series, so the API keeps a link's imported daily clicks, with or without the checkpoint.
 - `<host>/history-checkpoint.json` is how a stopped run resumes and where the report's per-link lists come from. Without it, the next run starts again from the first link.
 - `--refresh` imports finished links again: the top-up before cutover. An interrupted `--refresh` starts again from the first link.

@@ -63,12 +63,15 @@ function send(jar: CookieJar, url: string, init: RequestInit = {}): Promise<Resp
   return exports.default.fetch(new Request(url, { ...init, headers, redirect: 'manual' }));
 }
 
-export async function registerClient(name = 'Test App'): Promise<Client> {
+export async function registerClient(
+  name = 'Test App',
+  redirectUri = CLIENT_REDIRECT_URI,
+): Promise<Client> {
   const res = await exports.default.fetch(`${ORIGIN}/oauth/register`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      redirect_uris: [CLIENT_REDIRECT_URI],
+      redirect_uris: [redirectUri],
       client_name: name,
       token_endpoint_auth_method: 'none',
     }),
@@ -77,7 +80,7 @@ export async function registerClient(name = 'Test App'): Promise<Client> {
     throw new Error(`register: status ${res.status}`);
   }
   const body = (await res.json()) as { client_id: string };
-  return { clientId: body.client_id, redirectUri: CLIENT_REDIRECT_URI };
+  return { clientId: body.client_id, redirectUri };
 }
 
 export function clientPkce(): Promise<{ verifier: string; challenge: string }> {

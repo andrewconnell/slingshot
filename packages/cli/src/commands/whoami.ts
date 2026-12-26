@@ -15,7 +15,11 @@ export async function whoami(args: string[], deps: Deps): Promise<number> {
     return EXIT.ok;
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) {
-      deps.err('The API refused the token (401). Check SLINGSHOT_API_TOKEN.');
+      deps.err(
+        client.auth === 'token'
+          ? 'The API refused the token (401). Check SLINGSHOT_API_TOKEN.'
+          : 'The API refused the sign-in (401). Run "slingshot login" again.',
+      );
       return EXIT.problems;
     }
     throw error;

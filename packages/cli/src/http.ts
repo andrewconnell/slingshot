@@ -2,6 +2,9 @@ import type { Deps } from './deps.ts';
 
 export const REQUEST_TIMEOUT_MS = 30000;
 
+export const UNEXPECTED_ANSWER =
+  'The API sent an answer in an unexpected shape.';
+
 const MIN_RETRY_AFTER_MS = 1000;
 const MAX_RETRY_AFTER_MS = 600000;
 

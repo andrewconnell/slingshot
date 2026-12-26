@@ -2,6 +2,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   plural,
+  findSetting,
   readInterval,
   UsageError,
   archiveDir,
@@ -28,6 +29,23 @@ describe('readSecret', () => {
       );
     },
   );
+});
+
+describe('findSetting', () => {
+  it('gives the flag, then the environment, then nothing', () => {
+    const deps = testDeps({ env: { SLINGSHOT_API_URL: ' https://e.test ' } });
+    expect(findSetting(deps, ' https://f.test ', 'SLINGSHOT_API_URL')).toBe(
+      'https://f.test',
+    );
+    expect(findSetting(deps, '  ', 'SLINGSHOT_API_URL')).toBe(
+      'https://e.test',
+    );
+    expect(findSetting(testDeps(), undefined, 'SLINGSHOT_API_URL')).toBe(
+      undefined,
+    );
+    const blank = testDeps({ env: { SLINGSHOT_API_URL: ' ' } });
+    expect(findSetting(blank, '', 'SLINGSHOT_API_URL')).toBe(undefined);
+  });
 });
 
 describe('readSetting', () => {

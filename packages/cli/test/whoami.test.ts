@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { whoami } from '../src/commands/whoami.ts';
 import { UsageError } from '../src/config.ts';
+import { writeSession } from '../src/slingshot/credentials.ts';
 import { testDeps } from './helpers/deps.ts';
 import { fakeFetch, jsonReply } from './helpers/fetch.ts';
 
@@ -33,10 +34,12 @@ describe('whoami', () => {
     expect(await whoami(['--api-url', 'https://links.example.com'], deps)).toBe(0);
   });
 
-  it('needs the token in the environment', async () => {
+  it('needs a sign-in', async () => {
     const deps = testDeps({ env: { SLINGSHOT_API_URL: env.SLINGSHOT_API_URL } });
     await expect(whoami([], deps)).rejects.toThrow(
-      new UsageError('Set SLINGSHOT_API_TOKEN in the environment.'),
+      new UsageError(
+        'Not signed in to https://links.example.com. Run "slingshot login --api-url https://links.example.com", or set SLINGSHOT_API_TOKEN.',
+      ),
     );
   });
 
@@ -59,6 +62,36 @@ describe('whoami', () => {
     ]);
     const all = [...deps.stdout, ...deps.stderr].join('\n');
     expect(all).not.toContain('slt_secret_value');
+  });
+
+  it('reports a refused session', async () => {
+    const refused = jsonReply(401, {
+      error: { code: 'unauthorized', message: 'no' },
+    });
+    const { fetch, calls } = fakeFetch({
+      [me]: refused,
+      'POST https://links.example.com/oauth/token': jsonReply(200, {
+        access_token: 'access-2',
+        refresh_token: 'refresh-2',
+        expires_in: 3600,
+      }),
+    });
+    const deps = testDeps({
+      env: { SLINGSHOT_API_URL: env.SLINGSHOT_API_URL },
+      fetch,
+    });
+    writeSession(deps, env.SLINGSHOT_API_URL, {
+      clientId: 'client-1',
+      accessToken: 'access-1',
+      refreshToken: 'refresh-1',
+      expiresAt: '2026-12-12T01:00:00.000Z',
+    });
+    expect(await whoami([], deps)).toBe(1);
+    expect(calls).toHaveLength(3);
+    expect(deps.stderr).toEqual([
+      'The API refused the sign-in (401). Run "slingshot login" again.',
+    ]);
+    expect(deps.stdout).toEqual([]);
   });
 
   it('lets other API errors reach the dispatcher', async () => {

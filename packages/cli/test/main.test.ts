@@ -40,6 +40,11 @@ describe('main', () => {
     expect(USAGE).toContain('whoami');
   });
 
+  it.each(['login', 'logout'])('registers %s and lists it', (name) => {
+    expect(Object.keys(COMMANDS)).toContain(name);
+    expect(USAGE).toMatch(new RegExp(`^  ${name} +\\S`, 'm'));
+  });
+
   it('lists verify --discovery in the usage text', () => {
     expect(USAGE).toContain('--discovery for agent records');
   });
