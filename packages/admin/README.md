@@ -11,8 +11,8 @@ Every request must use the configured admin origin (`https://<CLOUDFLARE_WORKER_
 | `/authorize` | Consent page, then redirect to GitHub or Microsoft | no |
 | `/oauth/token` | Token endpoint (authorization code and refresh) | no |
 | `/oauth/register` | Dynamic client registration (DCR); CIMD client ids also work | no |
-| `/oauth/callback/github` | GitHub sign-in callback | no |
-| `/oauth/callback/microsoft` | Microsoft sign-in callback | no |
+| `/oauth/callback/github` | GitHub sign-in callback; `404` when GitHub is not set up | no |
+| `/oauth/callback/microsoft` | Microsoft sign-in callback; `404` when Microsoft is not set up | no |
 | `/.well-known/oauth-authorization-server` | Authorization server metadata | no |
 | `/.well-known/oauth-protected-resource` | Protected resource metadata | no |
 | `/.well-known/mcp/server-card.json` | MCP server card | no |
@@ -52,6 +52,8 @@ MCP clients register with DCR or a CIMD client id, send the user to `/authorize`
 1. GitHub
 1. Microsoft: a personal account or a work or school account from any tenant
 
+The consent page offers only the providers that have both a client id and a client secret set.
+
 The consent page lists the client and the one scope it is granted, `admin`. There is a single permission level in v1: full access to the account.
 
 An invalid authorization request (an unknown client, an unregistered redirect URI, an unsupported response type, a missing PKCE challenge, an unknown resource) gets a local `400` page. The Worker never redirects an error to the client's `redirect_uri`, even a registered one: registration is open, so anyone can register any redirect URI, and an automatic redirect would make the admin host an open redirector (RFC 9700 section 4.11.2). The Worker redirects to the client only after the user acts: when they choose Deny on the consent page, or when the provider reports the sign-in was cancelled or failed (`access_denied`).
@@ -79,6 +81,10 @@ Remove the entry from the secret and deploy. Then:
 
 1. The identity's OAuth sessions end at their next API call or token refresh, and its grants are revoked.
 1. API tokens do not end. They belong to the account, not to an identity, so they stay valid until revoked, including tokens the removed identity created. Revoke those with `DELETE /api/tokens/{id}`.
+
+### Turning a provider off
+
+With the other provider set up, delete both of this provider's repository secrets, `OAUTH_<PROVIDER>_CLIENT_ID` and `OAUTH_<PROVIDER>_CLIENT_SECRET`, with `gh secret delete <NAME>`, then deploy. Its old client secret stays on the Worker, unused, until you delete it in the Cloudflare dashboard (`slingshot-admin` > **Settings** > **Variables and Secrets**). Sessions already signed in through it continue until you [remove their allow-list entry](#removing-an-identity).
 
 ## API tokens
 
@@ -715,8 +721,9 @@ The test helpers are in `test/helpers/`:
 The Worker holds no Cloudflare API token that can change anything. Its only token is `CLOUDFLARE_WORKER_ADMIN_ANALYTICS_TOKEN`, limited to Account Analytics Read, which the nightly [roll-up](#roll-up) uses to read Analytics Engine (ADR [0025](../../docs/adrs/0025-the-admin-worker-holds-an-analytics-read-token.md)). The deploy token, `CLOUDFLARE_API_TOKEN`, exists only as a GitHub secret that the deploy workflows use.
 
 1. Create the Cloudflare resources, in the dashboard or with `wrangler d1 create` and `wrangler kv namespace create` run by you: one D1 database, one KV namespace for links (`LINKS`), and one for OAuth state (`OAUTH_KV`).
-1. Create a GitHub OAuth app with the callback URL `https://<admin host>/oauth/callback/github`.
-1. Create a Microsoft Entra app registration. Supported account types: any organizational directory and personal Microsoft accounts. Web redirect URI: `https://<admin host>/oauth/callback/microsoft`. Add a client secret.
+1. Register a sign-in app with GitHub, Microsoft or both. One provider is enough.
+    1. GitHub: create a GitHub OAuth app with the callback URL `https://<admin host>/oauth/callback/github`, and generate a client secret.
+    1. Microsoft: create a Microsoft Entra app registration. Supported account types: any organizational directory and personal Microsoft accounts. Web redirect URI: `https://<admin host>/oauth/callback/microsoft`. Add a client secret.
 1. Create the analytics token. In the Cloudflare dashboard, go to **My Profile** > **API Tokens** > **Create Token** > **Create Custom Token**. Add one permission, **Account** > **Account Analytics** > **Read**, and under **Account Resources** include only the instance account. Add no other permission: the token is stored in an internet-facing Worker. To rotate it, create a new token, update the secret and deploy again.
 1. Optional: create an OpenTelemetry logs destination, to export both Workers' logs to your own collector. In the Cloudflare dashboard, go to **Observability** > **Destinations** and add a destination of type **Logs** with your collector's OTLP logs endpoint and its auth header. Azure Monitor cannot be the destination directly, because its OTLP ingestion accepts only expiring Microsoft Entra tokens and a destination's headers are fixed; relay through an OpenTelemetry Collector as described in [Export logs to Azure Monitor / Application Insights](../../docs/log-export-azure-monitor.md). Its name goes in `CLOUDFLARE_OBSERVABILITY_LOGS_DESTINATION` in the next step; leave that secret unset to export nothing.
 
@@ -735,10 +742,12 @@ The Worker holds no Cloudflare API token that can change anything. Its only toke
     | `CLOUDFLARE_WORKER_ADMIN_ALLOWED_IDENTITIES` | The allow-list. For the first deploy use the placeholder below |
     | `CLOUDFLARE_WORKER_ADMIN_ANALYTICS_TOKEN` | The analytics token (Account Analytics Read only) |
     | `CLOUDFLARE_OBSERVABILITY_LOGS_DESTINATION` | Optional. The name of the logs destination. Unset turns log export off |
-    | `OAUTH_GITHUB_CLIENT_ID` | The GitHub OAuth app's client id |
-    | `OAUTH_GITHUB_CLIENT_SECRET` | The GitHub OAuth app's client secret |
-    | `OAUTH_MICROSOFT_CLIENT_ID` | The Entra app's application (client) id |
-    | `OAUTH_MICROSOFT_CLIENT_SECRET` | The Entra app's client secret value |
+    | `OAUTH_GITHUB_CLIENT_ID` | GitHub sign-in only: the OAuth app's client id |
+    | `OAUTH_GITHUB_CLIENT_SECRET` | GitHub sign-in only: the OAuth app's client secret |
+    | `OAUTH_MICROSOFT_CLIENT_ID` | Microsoft sign-in only: the Entra app's application (client) id |
+    | `OAUTH_MICROSOFT_CLIENT_SECRET` | Microsoft sign-in only: the Entra app's client secret value |
+
+    Set both `OAUTH_*` secrets of each provider you registered, and leave the other provider's unset. The deploy fails when neither provider has both, or when a provider has only one of the two.
 
     Enter each value at the prompt of `gh secret set <NAME>`, or pipe it from stdin. Never pass it with `--body`, which puts it in your shell history and process list.
 
@@ -766,6 +775,8 @@ The Worker holds no Cloudflare API token that can change anything. Its only toke
     http.host eq "<admin host>" and http.request.uri.path in {"/oauth/register" "/authorize" "/oauth/token" "/oauth/callback/github" "/oauth/callback/microsoft"}
     ```
 
+    With one provider, keep both callback paths: the unused one is harmless.
+
     Count by IP and choose **Block**. Suggested thresholds:
 
     | Plan | Requests | Period | Block for |
@@ -779,7 +790,7 @@ The Worker holds no Cloudflare API token that can change anything. Its only toke
 
 1. Sign in once from an MCP client. The Worker answers with the 403 "Sign-in refused" page, which shows your own identity key. Put that key in `CLOUDFLARE_WORKER_ADMIN_ALLOWED_IDENTITIES` and deploy again.
 
-The allow-list secret is set with the other secrets, before you know your key, and it must not be empty, because the deploy's settings check fails on an empty value. Use this placeholder for the first deploy. It parses, but Entra never issues a nil tenant or object id, so the Worker denies everyone:
+The allow-list secret is set with the other secrets, before you know your key, and it must not be empty, because the deploy's settings check fails on an empty value. Use this placeholder for the first deploy, whichever provider you use. It parses, but Entra never issues a nil tenant or object id, so the Worker denies everyone:
 
 ```text
 microsoft:00000000-0000-0000-0000-000000000000/00000000-0000-0000-0000-000000000000
@@ -787,4 +798,4 @@ microsoft:00000000-0000-0000-0000-000000000000/00000000-0000-0000-0000-000000000
 
 Do not use a real-looking entry such as `github:1`: that is a real GitHub account, and it could sign in. A malformed entry makes sign-in answer `500` without showing your key, so copy the placeholder exactly.
 
-The deploy workflow fills the D1 and KV ids, and the logs destination when it is set, into `wrangler.toml` at deploy time, uploads the allow-list, the analytics token and both client secrets as Worker secrets, and passes the account id, the hostname and both client ids as plain Worker vars. See [`docs/build-code-release.md`](../../docs/build-code-release.md) for the release gate and the runbook.
+The deploy workflow fills the D1 and KV ids, and the logs destination when it is set, into `wrangler.toml` at deploy time, uploads the allow-list, the analytics token and the client secrets that are set as Worker secrets, and passes the account id, the hostname and the client ids as plain Worker vars. See [`docs/build-code-release.md`](../../docs/build-code-release.md) for the release gate and the runbook.
