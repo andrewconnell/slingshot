@@ -798,4 +798,4 @@ microsoft:00000000-0000-0000-0000-000000000000/00000000-0000-0000-0000-000000000
 
 Do not use a real-looking entry such as `github:1`: that is a real GitHub account, and it could sign in. A malformed entry makes sign-in answer `500` without showing your key, so copy the placeholder exactly.
 
-The deploy workflow fills the D1 and KV ids, and the logs destination when it is set, into `wrangler.toml` at deploy time, uploads the allow-list, the analytics token and the client secrets that are set as Worker secrets, and passes the account id, the hostname and the client ids as plain Worker vars. See [`docs/build-code-release.md`](../../docs/build-code-release.md) for the release gate and the runbook.
+The deploy workflow fills the D1 and KV ids, and the logs destination when it is set, into `wrangler.toml` at deploy time, uploads the allow-list, the analytics token and each configured provider's client secret as Worker secrets, and passes the account id, the hostname and the client ids as plain Worker vars. See [`docs/build-code-release.md`](../../docs/build-code-release.md) for the release gate and the runbook.
