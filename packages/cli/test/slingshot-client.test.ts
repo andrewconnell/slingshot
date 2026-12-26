@@ -1,12 +1,19 @@
-import { describe, expect, it } from 'vitest';
+import { mkdirSync } from 'node:fs';
+import { describe, expect, it, vi } from 'vitest';
 import { UsageError } from '../src/config.ts';
 import type { Deps } from '../src/deps.ts';
 import { HttpError, RateLimitedError } from '../src/http.ts';
 import {
   ApiError,
   SlingshotClient,
+  hasSlingshotAuth,
   slingshotFromEnv,
 } from '../src/slingshot/client.ts';
+import {
+  credentialsPath,
+  writeSession,
+} from '../src/slingshot/credentials.ts';
+import { staticToken } from '../src/slingshot/session.ts';
 import { parseApiLink } from '../src/slingshot/types.ts';
 import { testDeps } from './helpers/deps.ts';
 import { brokenBodyReply, fakeFetch, jsonReply } from './helpers/fetch.ts';
@@ -44,7 +51,7 @@ function client(fetch: ReturnType<typeof fakeFetch>['fetch']) {
   const deps = testDeps({ fetch });
   return {
     deps,
-    api: new SlingshotClient({ apiUrl: base, token: 'slt_test', deps }),
+    api: new SlingshotClient({ apiUrl: base, token: staticToken('slt_test'), deps }),
   };
 }
 
@@ -330,7 +337,7 @@ describe('SlingshotClient', () => {
 
   it('keeps a network failure as an HttpError with status 0', async () => {
     const deps = testDeps({ fetch: () => Promise.reject(new Error('down')) });
-    const api = new SlingshotClient({ apiUrl: base, token: 't', deps });
+    const api = new SlingshotClient({ apiUrl: base, token: staticToken('t'), deps });
     const error = await api.me().catch((e: unknown) => e);
     expect(error).toBeInstanceOf(HttpError);
     expect(error).not.toBeInstanceOf(ApiError);
@@ -366,13 +373,188 @@ describe('slingshotFromEnv', () => {
     expect(slingshotFromEnv(deps, base).apiUrl).toBe(base);
   });
 
-  it('needs a token and a url', () => {
+  it('needs a sign-in', () => {
     expect(() => slingshotFromEnv(testDeps(), base)).toThrow(
-      new UsageError('Set SLINGSHOT_API_TOKEN in the environment.'),
+      new UsageError(
+        `Not signed in to ${base}. Run "slingshot login --api-url ${base}", or set SLINGSHOT_API_TOKEN.`,
+      ),
     );
-    expect(() =>
-      slingshotFromEnv(testDeps({ env: { SLINGSHOT_API_TOKEN: 't' } }), undefined),
-    ).toThrow(new UsageError('Pass --api-url or set SLINGSHOT_API_URL.'));
+  });
+
+  it.each([
+    ['no token', {}],
+    ['a token', { SLINGSHOT_API_TOKEN: 't' }],
+  ])('needs a url with %s', (_name, env) => {
+    expect(() => slingshotFromEnv(testDeps({ env }), undefined)).toThrow(
+      new UsageError('Pass --api-url or set SLINGSHOT_API_URL.'),
+    );
+  });
+});
+
+const tokenRoute = `POST ${base}/oauth/token`;
+const meRoute = `GET ${base}/api/me`;
+const refused = () =>
+  jsonReply(401, { error: { code: 'unauthorized', message: 'no' } });
+const granted = () =>
+  jsonReply(200, {
+    access_token: 'access-2',
+    refresh_token: 'refresh-2',
+    expires_in: 3600,
+  });
+
+function signIn(deps: Deps): void {
+  writeSession(deps, base, {
+    clientId: 'client-1',
+    accessToken: 'access-1',
+    refreshToken: 'refresh-1',
+    expiresAt: '2026-12-12T01:00:00.000Z',
+  });
+}
+
+/** A client on the stored session, built as a command builds it. */
+function signedIn(fetch: Deps['fetch']): SlingshotClient {
+  const deps = testDeps({ fetch });
+  signIn(deps);
+  return slingshotFromEnv(deps, base);
+}
+
+const bearers = (calls: ReturnType<typeof fakeFetch>['calls']) =>
+  calls.map((call) => call.headers.get('authorization'));
+
+describe('SlingshotClient sign-in', () => {
+  const account = { accountId: 'a', via: 'oauth' };
+
+  it('uses the stored session', async () => {
+    const { fetch, calls } = fakeFetch({ [meRoute]: jsonReply(200, account) });
+    const api = signedIn(fetch);
+    expect(api.auth).toBe('session');
+    expect(await api.me()).toEqual(account);
+    expect(bearers(calls)).toEqual(['Bearer access-1']);
+  });
+
+  it('lets the environment token win and does not retry it', async () => {
+    const { fetch, calls } = fakeFetch({ [meRoute]: refused() });
+    const deps = testDeps({ fetch, env: { SLINGSHOT_API_TOKEN: 'slt_env' } });
+    signIn(deps);
+    const api = slingshotFromEnv(deps, base);
+    expect(api.auth).toBe('token');
+    await expect(api.me()).rejects.toMatchObject({
+      status: 401,
+      message: 'no',
+    });
+    expect(bearers(calls)).toEqual(['Bearer slt_env']);
+  });
+
+  it('never reads the credentials file with the environment token', async () => {
+    const { fetch } = fakeFetch({ [meRoute]: jsonReply(200, account) });
+    const deps = testDeps({ fetch, env: { SLINGSHOT_API_TOKEN: 'slt_env' } });
+    // reading a directory fails
+    mkdirSync(credentialsPath(deps), { recursive: true });
+    expect(hasSlingshotAuth(deps, undefined)).toBe(true);
+    expect(await slingshotFromEnv(deps, base).me()).toEqual(account);
+  });
+
+  it.each([
+    [
+      'me()',
+      meRoute,
+      () => jsonReply(200, account),
+      (api: SlingshotClient) => api.me(),
+    ],
+    [
+      'createLink()',
+      `POST ${base}/api/links`,
+      () => jsonReply(201, apiLink()),
+      (api: SlingshotClient) => api.createLink({ destination: 'x' }),
+    ],
+    [
+      'exportCsv()',
+      `GET ${base}/api/bulk/export`,
+      () => new Response('a,b'),
+      (api: SlingshotClient) => api.exportCsv({}),
+    ],
+  ])(
+    'sends a refused request again once for %s',
+    async (_name, route, ok, call) => {
+      const { fetch, calls } = fakeFetch({
+        [route]: [refused(), ok()],
+        [tokenRoute]: granted(),
+      });
+      await expect(call(signedIn(fetch))).resolves.toBeDefined();
+      expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
+        route,
+        tokenRoute,
+        route,
+      ]);
+      expect(calls[0]?.headers.get('authorization')).toBe('Bearer access-1');
+      expect(calls[2]?.headers.get('authorization')).toBe('Bearer access-2');
+      expect(calls[2]?.body).toBe(calls[0]?.body);
+    },
+  );
+
+  it('gives up after a second 401', async () => {
+    const { fetch, calls } = fakeFetch({
+      [meRoute]: refused(),
+      [tokenRoute]: granted(),
+    });
+    await expect(signedIn(fetch).me()).rejects.toMatchObject({
+      status: 401,
+      message: 'no',
+    });
+    expect(calls.map((c) => c.url)).toEqual([
+      `${base}/api/me`,
+      `${base}/oauth/token`,
+      `${base}/api/me`,
+    ]);
+  });
+
+  it('releases the unread body of a refused export', async () => {
+    const cancel = vi.fn();
+    const { fetch } = fakeFetch({
+      [`GET ${base}/api/bulk/export`]: [
+        () => new Response(new ReadableStream({ cancel }), { status: 401 }),
+        new Response('a'),
+      ],
+      [tokenRoute]: granted(),
+    });
+    expect(await signedIn(fetch).exportCsv({})).toBe('a');
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+
+  it('gives the second attempt a new timeout', async () => {
+    const route = `${base}/api/bulk/p/apply`;
+    const { fetch } = fakeFetch({
+      [`POST ${route}`]: [
+        refused(),
+        jsonReply(200, { planId: 'p', applied: [], refused: [] }),
+      ],
+      [tokenRoute]: granted(),
+    });
+    const signals: unknown[] = [];
+    const api = signedIn((input, init) => {
+      if (input === route) signals.push(init?.signal);
+      return fetch(input, init);
+    });
+    await api.confirmPlan('p', 'd');
+    expect(signals).toHaveLength(2);
+    expect(signals[1]).toBeInstanceOf(AbortSignal);
+    expect(signals[1]).not.toBe(signals[0]);
+  });
+});
+
+describe('hasSlingshotAuth', () => {
+  it('is true with a stored session for the url', () => {
+    const deps = testDeps({ env: { SLINGSHOT_API_URL: `${base}/` } });
+    signIn(deps);
+    expect(hasSlingshotAuth(deps, undefined)).toBe(true);
+    expect(hasSlingshotAuth(deps, base)).toBe(true);
+    expect(hasSlingshotAuth(deps, 'https://other.example.com')).toBe(false);
+  });
+
+  it('is false without a url or a token', () => {
+    const deps = testDeps({ env: { SLINGSHOT_API_TOKEN: ' ' } });
+    signIn(deps);
+    expect(hasSlingshotAuth(deps, ' ')).toBe(false);
   });
 });
 
@@ -389,7 +571,7 @@ describe('SlingshotClient CSV calls', () => {
     errors: [],
   };
   const make = (fetch: Deps['fetch']) =>
-    new SlingshotClient({ apiUrl: base, token: 't', deps: testDeps({ fetch }) });
+    new SlingshotClient({ apiUrl: base, token: staticToken('t'), deps: testDeps({ fetch }) });
 
   it('exports with no query when no filter is given', async () => {
     const { fetch } = fakeFetch({ [`GET ${base}/api/bulk/export`]: new Response('\uFEFFa') });

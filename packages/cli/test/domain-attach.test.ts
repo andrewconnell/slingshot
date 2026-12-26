@@ -15,6 +15,7 @@ import {
   type AttachFollowUp,
 } from '../src/commands/domain-attach.ts';
 import { COMMANDS, main } from '../src/main.ts';
+import { writeSession } from '../src/slingshot/credentials.ts';
 import { testDeps, type TestDeps } from './helpers/deps.ts';
 import { fakeFetch, jsonReply, type RecordedCall, type Reply } from './helpers/fetch.ts';
 
@@ -300,6 +301,45 @@ describe('domain attach', () => {
       'aconn.me is a Slingshot domain, so it cannot be the verify hostname: its visitors would get 404 for every slug.',
     ]);
     expect(calls.map((c) => c.url)).toEqual([`${API}/api/domains/aconn.me`]);
+  });
+
+  it('checks the verify hostname with a stored session too', async () => {
+    const { fetch, calls } = fakeFetch(routes());
+    const deps = testDeps({
+      fetch,
+      env: {
+        CLOUDFLARE_API_TOKEN: CF_TOKEN,
+        CLOUDFLARE_ACCOUNT_ID: 'acc123',
+        SLINGSHOT_API_URL: API,
+      },
+    });
+    writeSession(deps, API, {
+      clientId: 'client-1',
+      accessToken: 'access-1',
+      refreshToken: 'refresh-1',
+      expiresAt: '2026-12-12T01:00:00.000Z',
+    });
+    expect(await domainAttach(['aconn.me', '--verification-host'], deps)).toBe(1);
+    expect(deps.stderr).toEqual([
+      'aconn.me is a Slingshot domain, so it cannot be the verify hostname: its visitors would get 404 for every slug.',
+    ]);
+    expect(calls.map((c) => c.url)).toEqual([`${API}/api/domains/aconn.me`]);
+    expect(calls[0]?.headers.get('authorization')).toBe('Bearer access-1');
+  });
+
+  it('makes no Slingshot call for a verify hostname without a sign-in', async () => {
+    const { fetch, calls } = fakeFetch(routes());
+    const deps = testDeps({
+      fetch,
+      env: {
+        CLOUDFLARE_API_TOKEN: CF_TOKEN,
+        CLOUDFLARE_ACCOUNT_ID: 'acc123',
+        SLINGSHOT_API_URL: API,
+      },
+    });
+    expect(await domainAttach(['aconn.me', '--verification-host'], deps, [])).toBe(0);
+    expect(calls.some((c) => c.url.startsWith(API))).toBe(false);
+    expect(count(calls, 'PUT')).toBe(1);
   });
 
   it('attaches a verify hostname that Slingshot does not have', async () => {

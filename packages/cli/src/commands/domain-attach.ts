@@ -24,7 +24,10 @@ import {
 import { AGENT_RECORDS_FOLLOW_UP } from '../discovery/attach.ts';
 import { RateLimitedError } from '../http.ts';
 import { isObj } from '../json.ts';
-import { slingshotFromEnv } from '../slingshot/client.ts';
+import {
+  hasSlingshotAuth,
+  slingshotFromEnv,
+} from '../slingshot/client.ts';
 
 export interface AttachContext {
   hostname: string;
@@ -114,7 +117,7 @@ export function domain(args: string[], deps: Deps): Promise<number> {
  * records block the attach unless `--replace-records`, which saves
  * them first and puts them back if the attach fails. With
  * `--verification-host` the hostname must not be a Slingshot domain,
- * checked when `SLINGSHOT_API_TOKEN` is set.
+ * checked when there is a token or a stored session for the API.
  */
 export async function domainAttach(
   args: string[],
@@ -140,10 +143,10 @@ export async function domainAttach(
   const archive = new Archive(archiveDir(deps, values['archive-dir']));
   const cloudflare = cloudflareFromEnv(deps, values['account-id']);
   const verificationHost = values['verification-host'] === true;
-  // the verify hostname needs no Slingshot domain, but when the API is
-  // configured it is checked not to be one
+  // the verify hostname needs no Slingshot domain, but when the API can
+  // be called it is checked not to be one
   const checkSlingshot =
-    !verificationHost || (deps.env.SLINGSHOT_API_TOKEN?.trim() ?? '') !== '';
+    !verificationHost || hasSlingshotAuth(deps, values['api-url']);
   const slingshot = checkSlingshot
     ? slingshotFromEnv(deps, values['api-url'])
     : null;

@@ -1,4 +1,4 @@
-import { parseApiOrigin, readSecret, readSetting } from '../config.ts';
+import { parseApiOrigin, readSetting, UsageError } from '../config.ts';
 import type { Deps } from '../deps.ts';
 import {
   HttpError,
@@ -8,6 +8,8 @@ import {
   type RetryPolicy,
 } from '../http.ts';
 import { isObj } from '../json.ts';
+import { readSession } from './credentials.ts';
+import { sessionToken, staticToken, type TokenSource } from './session.ts';
 import {
   parseApiLink,
   parseBulkResult,
@@ -42,13 +44,34 @@ function apiErrorFrom(status: number, body: unknown): ApiError {
 
 export class SlingshotClient {
   readonly apiUrl: string;
-  private readonly token: string;
+  readonly auth: TokenSource['kind'];
+  private readonly token: TokenSource;
   private readonly deps: Deps;
 
-  constructor(opts: { apiUrl: string; token: string; deps: Deps }) {
+  constructor(opts: { apiUrl: string; token: TokenSource; deps: Deps }) {
     this.apiUrl = opts.apiUrl;
+    this.auth = opts.token.kind;
     this.token = opts.token;
     this.deps = opts.deps;
+  }
+
+  /**
+   * Makes a request with the bearer token, and once more with a renewed
+   * one after a 401. The Worker did not process a request it answered
+   * 401, so repeating even a POST is safe. `request` builds everything
+   * anew each time, so the second attempt has its own timeout.
+   */
+  private async authorized<T extends { res: Response }>(
+    request: (authorization: string) => Promise<T>,
+  ): Promise<T> {
+    const token = await this.token.get();
+    const first = await request(`Bearer ${token}`);
+    if (first.res.status !== 401) return first;
+    const renewed = await this.token.renew(token);
+    if (renewed === null) return first;
+    // free the connection; not awaited, a cancel can wait on a tee
+    void first.res.body?.cancel().catch(() => undefined);
+    return request(`Bearer ${renewed}`);
   }
 
   private async send(
@@ -58,25 +81,34 @@ export class SlingshotClient {
     policy: RetryPolicy,
     timeoutMs?: number,
   ): Promise<{ res: Response; body: unknown }> {
-    const headers: Record<string, string> = {
-      authorization: `Bearer ${this.token}`,
-      accept: 'application/json',
-    };
-    const init: RequestInit = { method, headers };
-    if (timeoutMs !== undefined) init.signal = AbortSignal.timeout(timeoutMs);
-    if (body !== undefined) {
-      headers['content-type'] = 'application/json';
-      init.body = JSON.stringify(body);
-    }
-    try {
-      return await fetchJson(this.deps, `${this.apiUrl}${path}`, init, policy);
-    } catch (error) {
-      // a 5xx that outlasted its retries is still an API answer
-      if (error instanceof HttpError && error.status >= 500) {
-        throw apiErrorFrom(error.status, error.body);
+    return this.authorized(async (authorization) => {
+      const headers: Record<string, string> = {
+        authorization,
+        accept: 'application/json',
+      };
+      const init: RequestInit = { method, headers };
+      if (timeoutMs !== undefined) {
+        init.signal = AbortSignal.timeout(timeoutMs);
       }
-      throw error;
-    }
+      if (body !== undefined) {
+        headers['content-type'] = 'application/json';
+        init.body = JSON.stringify(body);
+      }
+      try {
+        return await fetchJson(
+          this.deps,
+          `${this.apiUrl}${path}`,
+          init,
+          policy,
+        );
+      } catch (error) {
+        // a 5xx that outlasted its retries is still an API answer
+        if (error instanceof HttpError && error.status >= 500) {
+          throw apiErrorFrom(error.status, error.body);
+        }
+        throw error;
+      }
+    });
   }
 
   private async json(
@@ -196,26 +228,25 @@ export class SlingshotClient {
       if (value !== undefined) query.set(key, value);
     }
     const qs = query.size === 0 ? '' : `?${query.toString()}`;
-    let res: Response;
-    try {
-      res = await sendWithRetry(
-        this.deps,
-        `${this.apiUrl}/api/bulk/export${qs}`,
-        {
-          method: 'GET',
-          headers: {
-            authorization: `Bearer ${this.token}`,
-            accept: 'text/csv',
+    const { res } = await this.authorized(async (authorization) => {
+      try {
+        const answer = await sendWithRetry(
+          this.deps,
+          `${this.apiUrl}/api/bulk/export${qs}`,
+          {
+            method: 'GET',
+            headers: { authorization, accept: 'text/csv' },
           },
-        },
-        RETRY,
-      );
-    } catch (error) {
-      if (error instanceof HttpError && error.status >= 500) {
-        throw apiErrorFrom(error.status, undefined);
+          RETRY,
+        );
+        return { res: answer };
+      } catch (error) {
+        if (error instanceof HttpError && error.status >= 500) {
+          throw apiErrorFrom(error.status, undefined);
+        }
+        throw error;
       }
-      throw error;
-    }
+    });
     if (!res.ok) {
       throw apiErrorFrom(
         res.status,
@@ -246,13 +277,41 @@ export class SlingshotClient {
   }
 }
 
+/** The automation token; when set, no stored session is read. */
+function envToken(deps: Deps): string {
+  return deps.env.SLINGSHOT_API_TOKEN?.trim() ?? '';
+}
+
+/** Whether a command can call the API without a new sign-in. */
+export function hasSlingshotAuth(
+  deps: Deps,
+  apiUrlFlag: string | undefined,
+): boolean {
+  if (envToken(deps) !== '') return true;
+  const url = apiUrlFlag?.trim() || deps.env.SLINGSHOT_API_URL?.trim();
+  if (!url) return false;
+  return readSession(deps, parseApiOrigin(url)) !== null;
+}
+
 export function slingshotFromEnv(
   deps: Deps,
   apiUrlFlag: string | undefined,
 ): SlingshotClient {
-  const token = readSecret(deps, 'SLINGSHOT_API_TOKEN');
   const apiUrl = parseApiOrigin(
     readSetting(deps, apiUrlFlag, 'SLINGSHOT_API_URL', 'api-url'),
   );
-  return new SlingshotClient({ apiUrl, token, deps });
+  const env = envToken(deps);
+  if (env !== '') {
+    return new SlingshotClient({ apiUrl, token: staticToken(env), deps });
+  }
+  if (readSession(deps, apiUrl) === null) {
+    throw new UsageError(
+      `Not signed in to ${apiUrl}. Run "slingshot login --api-url ${apiUrl}", or set SLINGSHOT_API_TOKEN.`,
+    );
+  }
+  return new SlingshotClient({
+    apiUrl,
+    token: sessionToken(deps, apiUrl),
+    deps,
+  });
 }
