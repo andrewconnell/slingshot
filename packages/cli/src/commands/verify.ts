@@ -10,12 +10,17 @@ import {
   UsageError,
 } from '../config.ts';
 import type { Deps } from '../deps.ts';
-import { Pacer } from '../http.ts';
+import { Pacer, RateLimitedError } from '../http.ts';
 import { isObj } from '../json.ts';
 import { noShortioDomain, shortioFromEnv } from '../shortio/client.ts';
 import { slingshotFromEnv } from '../slingshot/client.ts';
 import { verifyDiscovery } from '../discovery/verify.ts';
-import { probeUrl, type Observed } from '../probe.ts';
+import {
+  PROBE_ATTEMPTS,
+  probeUrl,
+  RATE_LIMITED,
+  type Observed,
+} from '../probe.ts';
 
 export {
   probeUrl,
@@ -54,6 +59,8 @@ const NOT_RECORDED = 'not recorded';
 const NOT_RECORDED_NOTE =
   'not recorded before cutover; check it by hand against short.io';
 const NOT_IMPORTED = 'no imported Slingshot link';
+/** A host that limits this many slugs in a row is not worth asking on. */
+const MAX_LIMITED_IN_A_ROW = 3;
 
 function decoded(value: string): string | null {
   try {
@@ -134,6 +141,10 @@ export function compareObserved(
   return { match: true, hint: null, accepted };
 }
 
+function isLimited(o: Observed): boolean {
+  return 'error' in o && o.error === RATE_LIMITED;
+}
+
 function show(o: Observed): string {
   if ('error' in o) return `error (${o.error})`;
   const page = o.metaRefresh === true ? ' (meta refresh)' : '';
@@ -185,9 +196,11 @@ function readExpected(
  * every slug imported from short.io, asking short.io on the domain and
  * Slingshot through the redirect Worker's verify hostname (before DNS
  * moves), and records short.io's answers; a short.io slug without an
- * imported Slingshot link is always a mismatch. `--live` re-checks the
- * live domain against that record after cutover. Any mismatch, failed
- * request or short.io link that cannot be checked exits 1.
+ * imported Slingshot link is always a mismatch. Answers that are mostly
+ * errors are not recorded. `--live` re-checks the live domain against
+ * that record after cutover. Any mismatch, failed request or short.io
+ * link that cannot be checked exits 1; a host that keeps answering 429
+ * stops the run with a RateLimitedError and nothing is written.
  */
 export async function verify(args: string[], deps: Deps): Promise<number> {
   const { values } = parseOptions(args, {
@@ -284,6 +297,8 @@ export async function verify(args: string[], deps: Deps): Promise<number> {
   const trackingPages: string[] = [];
   const expectedAnswers = new Map<string, Observed>();
 
+  let limitedInARow = 0;
+
   // --live checks what was recorded, then reports what was not
   const checked = recorded === null ? slugs : [...recorded.keys()];
   for (const slug of checked) {
@@ -301,6 +316,17 @@ export async function verify(args: string[], deps: Deps): Promise<number> {
     } else {
       expected = recorded.get(slug) as Observed;
       actual = await probeUrl(deps, path(slug));
+    }
+    // a recorded answer says nothing about the host's limit now
+    const shortioLimited = recorded === null && isLimited(expected);
+    if (shortioLimited || isLimited(actual)) {
+      limitedInARow += 1;
+      if (limitedInARow === MAX_LIMITED_IN_A_ROW) {
+        const limitedHost = shortioLimited || via === null ? host : via;
+        throw new RateLimitedError(limitedHost, 429, PROBE_ATTEMPTS);
+      }
+    } else {
+      limitedInARow = 0;
     }
     const { match, hint, accepted } = compareObserved(expected, actual);
     if (recorded === null && !imported.has(slug)) {
@@ -321,7 +347,14 @@ export async function verify(args: string[], deps: Deps): Promise<number> {
     }
   }
 
-  if (recorded === null) {
+  const unusable = [...expectedAnswers.values()].filter(
+    (answer) => 'error' in answer,
+  ).length;
+  if (unusable * 2 > expectedAnswers.size) {
+    deps.err(
+      `${unusable} of ${expectedAnswers.size} short.io answers are unusable, so they were not recorded. Raise --interval-ms and run verify --via again.`,
+    );
+  } else if (recorded === null) {
     const earlier = await archive.readJson([host, EXPECTED_FILE]);
     if (earlier !== null) await archive.writeJson([host, PREVIOUS_FILE], earlier);
     await archive.writeJson([host, EXPECTED_FILE], {

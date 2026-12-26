@@ -9,6 +9,7 @@ import {
   verify,
   type Observed,
 } from '../src/commands/verify.ts';
+import { RateLimitedError } from '../src/http.ts';
 import { COMMANDS, main, USAGE } from '../src/main.ts';
 import { SHORTIO_API_ORIGIN } from '../src/shortio/client.ts';
 import { VERSION } from '../src/version.ts';
@@ -369,6 +370,65 @@ describe('verify --via', () => {
     const { deps } = setup();
     await verify(via, deps);
     expect(existsSync(archivePath(deps, 'aconn.me', 'verify-expected.previous.json'))).toBe(false);
+  });
+
+  const limited = () => new Response('slow down', { status: 429 });
+  const broken = () => Promise.reject(new TypeError('x'));
+  const exists = (deps: TestDeps, file: string) => existsSync(archivePath(deps, 'aconn.me', file));
+
+  it.each([
+    ['short.io', shortio, 'aconn.me'],
+    ['Slingshot', viaUrl, VIA],
+  ])('stops after 3 slugs in a row that %s rate-limits, and writes nothing', async (_n, url, host) => {
+    const routes = Object.fromEntries(['a', 'b', 'c'].map((slug) => [url(slug), limited]));
+    const { deps } = setup({ routes });
+    const error = await verify(via, deps).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(RateLimitedError);
+    expect(error).toMatchObject({ host, status: 429, attempts: 4 });
+    expect(exists(deps, 'verify-expected.json')).toBe(false);
+    expect(exists(deps, 'verify-report-via.json')).toBe(false);
+
+    const again = setup({ routes });
+    expect(await main(['verify', ...via], again.deps)).toBe(3);
+  });
+
+  it('counts only consecutive limited slugs', async () => {
+    const slugs = ['a', 'b', 'c', 'd', 'e'];
+    const { deps } = setup({
+      links: slugs.map((slug) => apiLink(slug)),
+      shortio: onShortio(...slugs),
+      routes: {
+        ...Object.fromEntries(['a', 'b', 'd', 'e'].map((slug) => [shortio(slug), limited])),
+        [viaUrl('e')]: () => redirect(301, DEST),
+      },
+    });
+    expect(await verify(via, deps)).toBe(1);
+    expect(deps.stdout.at(-1)).toBe('aconn.me: 5 slugs checked, 4 mismatches.');
+  });
+
+  it('keeps the earlier recording when most answers are unusable', async () => {
+    const { deps } = setup({ routes: { [shortio('a')]: broken, [shortio('b')]: broken } });
+    const earlier = { version: 1, domain: 'aconn.me', expected: {} };
+    writeArchive(deps, ['aconn.me', 'verify-expected.json'], earlier);
+    expect(await verify(via, deps)).toBe(1);
+    expect(readArchive(deps, 'aconn.me', 'verify-expected.json')).toEqual(earlier);
+    expect(exists(deps, 'verify-expected.previous.json')).toBe(false);
+    expect(exists(deps, 'verify-report-via.json')).toBe(true);
+    expect(deps.stderr).toEqual([
+      '2 of 3 short.io answers are unusable, so they were not recorded. Raise --interval-ms and run verify --via again.',
+    ]);
+  });
+
+  it('records when exactly half of the answers are unusable', async () => {
+    const slugs = ['a', 'b', 'c', 'd'];
+    const { deps } = setup({
+      links: slugs.map((slug) => apiLink(slug)),
+      shortio: onShortio(...slugs),
+      routes: { [shortio('a')]: broken, [shortio('b')]: broken },
+    });
+    expect(await verify(via, deps)).toBe(1);
+    expect(Object.keys(readArchive(deps, 'aconn.me', 'verify-expected.json').expected)).toEqual(slugs);
+    expect(deps.stderr).toEqual([]);
   });
 
   it('refuses after a live run, and records nothing', async () => {
