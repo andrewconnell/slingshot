@@ -22,6 +22,7 @@ import { HttpError, RateLimitedError } from '../http.ts';
 import { isObj } from '../json.ts';
 import { shortioFromEnv } from '../shortio/client.ts';
 import { slingshotFromEnv } from '../slingshot/client.ts';
+import { SessionEndedError } from '../slingshot/session.ts';
 import type { ApiLink } from '../slingshot/types.ts';
 
 export interface ProbeResult {
@@ -231,8 +232,8 @@ function describeFailure(error: unknown): string {
  * Imports the short.io click history of every imported link on a
  * domain, one link at a time, paced under short.io's statistics limit.
  * Each finished link goes into a checkpoint, so a run stopped by rate
- * limiting (exit 3) resumes where it stopped; `--refresh` imports
- * finished links again.
+ * limiting (exit 3) or an ended sign-in (exit 1) resumes where it
+ * stopped; `--refresh` imports finished links again.
  */
 export async function importHistory(
   args: string[],
@@ -369,12 +370,14 @@ export async function importHistory(
         `${step}: ${result.days} ${plural(result.days, 'day', 'days')}, ${result.clicks} ${plural(result.clicks, 'click', 'clicks')}`,
       );
     } catch (error) {
-      if (error instanceof RateLimitedError) {
+      const limited = error instanceof RateLimitedError;
+      // neither would spare the links after this one
+      if (limited || error instanceof SessionEndedError) {
         // the checkpoint already holds every finished link
         await archive.writeJson(checkpointParts, checkpoint);
         await writeReport();
         deps.err(error.message);
-        return EXIT.rateLimited;
+        return limited ? EXIT.rateLimited : EXIT.problems;
       }
       const reason = describeFailure(error);
       report.failed.push({ shortioId, slug, reason });

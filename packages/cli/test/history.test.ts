@@ -5,6 +5,7 @@ import { importHistory, probeHistory } from '../src/commands/history.ts';
 import { readBreakdowns } from '../src/history/transform.ts';
 import { COMMANDS, main, USAGE } from '../src/main.ts';
 import { SHORTIO_STATS_ORIGIN } from '../src/shortio/client.ts';
+import { writeSession } from '../src/slingshot/credentials.ts';
 import { testDeps, type TestDeps } from './helpers/deps.ts';
 import { fakeFetch, jsonReply, type RecordedCall, type Reply } from './helpers/fetch.ts';
 import { statsResponse } from './fixtures/stats.ts';
@@ -68,6 +69,7 @@ interface Setup {
   puts?: Record<string, Reply>;
   probe?: unknown;
   deps?: TestDeps;
+  extra?: Record<string, Reply>;
 }
 
 function setup(over: Setup = {}) {
@@ -75,6 +77,7 @@ function setup(over: Setup = {}) {
   const links = over.links ?? three;
   const routes: Record<string, Reply | Reply[]> = {
     [slingLinks]: jsonReply(200, { links, nextCursor: null }),
+    ...over.extra,
   };
   for (const link of links as Json[]) {
     if (link.shortioId !== null) {
@@ -413,6 +416,44 @@ describe('import-history', () => {
     expect(
       Object.keys(readArchive(deps, 'aconn.me', 'history-checkpoint.json').done),
     ).toEqual(['lnk_1']);
+  });
+
+  it('stops when the sign-in has ended, keeping the finished links', async () => {
+    const deps = testDeps({
+      env: { SLINGSHOT_API_URL: API, SHORT_IO_API_KEY: 'k_secret' },
+    });
+    writeSession(deps, API, {
+      clientId: 'client-1',
+      accessToken: 'access-1',
+      refreshToken: 'refresh-1',
+      expiresAt: '2026-12-12T01:00:00.000Z',
+    });
+    const { calls } = setup({
+      deps,
+      probe: PROBE_OK,
+      puts: { 'id-2': jsonReply(401, {}) },
+      extra: {
+        [`POST ${API}/oauth/token`]: jsonReply(400, { error: 'invalid_grant' }),
+      },
+    });
+
+    expect(await importHistory(['--domain', 'aconn.me'], deps)).toBe(1);
+
+    expect(deps.stderr).toEqual([
+      `Your sign-in to ${API} has ended. Run "slingshot login --api-url ${API}" again.`,
+    ]);
+    // nothing is asked of short.io for the third link
+    expect(statsCalls(calls)).toHaveLength(2);
+    expect(deps.stdout).toHaveLength(1);
+    expect(
+      Object.keys(
+        readArchive(deps, 'aconn.me', 'history-checkpoint.json').done,
+      ),
+    ).toEqual(['lnk_1']);
+    expect(readArchive(deps, 'aconn.me', 'history-report.json')).toMatchObject({
+      done: 1,
+      failed: [],
+    });
   });
 
   it('writes breakdowns only with --breakdowns-only, without a probe', async () => {

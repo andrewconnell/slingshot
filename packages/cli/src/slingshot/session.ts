@@ -23,6 +23,9 @@ export function staticToken(token: string): TokenSource {
   };
 }
 
+/** The stored sign-in is gone; every later request would fail too. */
+export class SessionEndedError extends Error {}
+
 // The refusals that only a new sign-in cures. The Worker drops a client
 // registration after 90 days, and then answers invalid_client.
 const ENDING_CODES = new Set(['invalid_grant', 'invalid_client']);
@@ -43,7 +46,7 @@ export function sessionToken(deps: Deps, origin: string): TokenSource {
   let pending: Promise<string> | null = null;
 
   const ended = () =>
-    new Error(
+    new SessionEndedError(
       `Your sign-in to ${origin} has ended. Run "slingshot login --api-url ${origin}" again.`,
     );
 
