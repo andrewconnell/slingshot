@@ -779,7 +779,7 @@ The Worker holds no Cloudflare API token that can change anything. Its only toke
 
 1. Sign in once from an MCP client. The Worker answers with the 403 "Sign-in refused" page, which shows your own identity key. Put that key in `CLOUDFLARE_WORKER_ADMIN_ALLOWED_IDENTITIES` and deploy again.
 
-The allow-list secret is set in step 4, before you know your key, and it must not be empty, because the deploy's settings check fails on an empty value. Use this placeholder for the first deploy. It parses, but Entra never issues a nil tenant or object id, so the Worker denies everyone:
+The allow-list secret is set with the other secrets, before you know your key, and it must not be empty, because the deploy's settings check fails on an empty value. Use this placeholder for the first deploy. It parses, but Entra never issues a nil tenant or object id, so the Worker denies everyone:
 
 ```text
 microsoft:00000000-0000-0000-0000-000000000000/00000000-0000-0000-0000-000000000000
