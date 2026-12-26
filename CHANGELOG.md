@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.6.0](https://github.com/andrewconnell/slingshot/compare/slingshot@1.5.1...slingshot@1.6.0) (2026-12-26)
+
+
+### Features
+
+* **admin:** require only one sign-in provider (PR [#41](https://github.com/andrewconnell/slingshot/issues/41)) ([2e80053](https://github.com/andrewconnell/slingshot/commit/2e80053fa40f042820d9eca7fc9c6aa171325291)), closes [#40](https://github.com/andrewconnell/slingshot/issues/40)
+* **cli:** sign in with slingshot login (PR [#43](https://github.com/andrewconnell/slingshot/issues/43)) ([2f36ba6](https://github.com/andrewconnell/slingshot/commit/2f36ba61d149fb64e04206b18748bf7a66566954)), closes [#39](https://github.com/andrewconnell/slingshot/issues/39) [#38](https://github.com/andrewconnell/slingshot/issues/38)
+
 ## [1.5.1](https://github.com/andrewconnell/slingshot/compare/slingshot@1.5.0...slingshot@1.5.1) (2026-12-26)
 
 
