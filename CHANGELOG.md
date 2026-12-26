@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.5.1](https://github.com/andrewconnell/slingshot/compare/slingshot@1.5.0...slingshot@1.5.1) (2026-12-26)
+
+
+### Documentation
+
+* **admin:** fix the allow-list step reference (PR [#34](https://github.com/andrewconnell/slingshot/issues/34)) ([7ffdbda](https://github.com/andrewconnell/slingshot/commit/7ffdbdaf6c5c7b242632eefeb89809a46e8ea0f0)), closes [#33](https://github.com/andrewconnell/slingshot/issues/33)
+
 ## [1.5.0](https://github.com/andrewconnell/slingshot/compare/slingshot@1.4.0...slingshot@1.5.0) (2026-12-26)
 
 
