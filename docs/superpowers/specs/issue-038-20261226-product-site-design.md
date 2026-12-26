@@ -6,7 +6,7 @@
 
 ## Intent
 
-Slingshot is meant for anyone to run on their own Cloudflare account. Nothing outside the repo explains what it is, and its setup is hard: two OAuth apps, a dozen secrets and several dashboard steps. The site explains Slingshot to people and agents, and makes setup something you hand to an agent.
+Slingshot is meant for anyone to run on their own Cloudflare account. Nothing outside the repo explains what it is, and its setup is hard: OAuth apps, a dozen secrets and several dashboard steps. The site explains Slingshot to people and agents, and makes setup something you hand to an agent.
 
 The pitch, from Andrew: check the docs for the step-by-step, but if you do it agentically, it does everything.
 
@@ -42,6 +42,13 @@ The site fails, even if it is live, if:
 - **DNS lives elsewhere.** The records for `slingshot.andrewconnell.com` are managed in the maintainer's own DNS repo.
 - **No release impact.** `site` is in the root package's `exclude-paths`, and site-only PRs use a type that does not bump, such as `docs:`.
 - **Repo rules hold.** TypeScript only, SHA-pinned actions, the actions lockfile, zizmor, least-privilege jobs, and registered setting names.
+
+## Product work this needs
+
+Andrew approved both on 2026-12-26. Each has its own issue and PR, and must be released before the runbook can be tried.
+
+- **[#39](https://github.com/andrewconnell/slingshot/issues/39): `slingshot login`.** A browser sign-in for the CLI, so the first API token never passes through the chat.
+- **[#40](https://github.com/andrewconnell/slingshot/issues/40): one sign-in provider is enough.** GitHub or Microsoft, not both. The runbook's default path uses GitHub only.
 
 ## Approaches
 
@@ -106,15 +113,15 @@ A new `docs/setup.md` becomes the step-by-step guide. It takes over "Deploy your
 | Fork the repo and start `main` at the latest release | does it | approves |
 | Enable Actions on the fork | does it if the API allows it (to be proven) | otherwise clicks the button GitHub shows |
 | Create the D1 database and two KV namespaces | does it with `wrangler` | |
-| Create the GitHub OAuth app | gives the exact values and link | creates it; GitHub has no API for this |
-| Create the Microsoft Entra app | does it with `az` when it is signed in, without a client secret | otherwise creates it from exact values; creates the client secret either way |
+| Create the GitHub OAuth app (default provider) | gives the exact values and link | creates it; GitHub has no API for this |
+| Or create a Microsoft Entra app instead | does it with `az` when it is signed in, without a client secret | otherwise creates it from exact values; creates the client secret either way |
 | Create the three Cloudflare tokens: deploy, analytics, and the operator's own for `domain attach` | gives the exact permissions for each | creates them |
 | Set the ids, hostname and allow-list as GitHub secrets | does it | |
 | Set tokens and client secrets as GitHub secrets | gives the `gh secret set` commands, then checks names only | runs them in their own terminal |
 | Deploy the admin Worker, then the redirect Worker | runs the workflows and reads the results | |
 | Attach the admin hostname and add the rate limiting rule | gives exact values, then checks the hostname answers | does it in the dashboard |
 | Connect the MCP server | adds it to the client | signs in through the browser |
-| Add the shortlink domain and attach it | adds it through MCP | runs `slingshot domain attach`, which needs a Slingshot API token and the operator's Cloudflare token |
+| Add the shortlink domain and attach it | adds it through MCP | runs `slingshot login`, then `slingshot domain attach` with the operator's Cloudflare token |
 | Create a first link and check it redirects | does it | |
 
 The allow-list takes `github:<numeric user id>`, which the agent can read with `gh api user --jq .id`. Setting it before the first deploy removes the placeholder, the refused sign-in and the second deploy from the common path. The placeholder path stays in the docs for people who sign in with Microsoft.
@@ -136,9 +143,13 @@ A fork deploys a release, never unreleased work. The agent forks with all tags, 
 
 Stats come from the nightly roll-up, and only human visits count, so an agent using `curl` never sees a click. The runbook ends when the link redirects. It asks the person to open the link in a browser, and says the click shows up after the next 02:30 UTC run.
 
-### Proving it
+### Trying it once
 
-An agent with no knowledge of this repo follows the runbook on a fresh fork, a test domain and a Cloudflare account that does not already run Slingshot. It passes when a link redirects, and a browser visit shows in `get_stats` after the next nightly run, with no help beyond the steps marked for the person. Every place it stalls becomes a fix to the docs, the runbook or the product. Repeat until one run is clean. The test resources are deleted afterwards.
+This is a one-time trial before launch, not an automated test. The maintainer's own install does not cover it: it runs from the main repo rather than a fork, and it predates `slingshot login`, the single-provider setup and the runbook itself.
+
+An agent with no knowledge of this repo follows the runbook on a fresh fork. It passes when a link redirects, and a browser visit shows in `get_stats` after the next nightly run, with no help beyond the steps marked for the person. Every place it stalls becomes a fix to the docs, the runbook or the product. After a fix, repeat only from the step that failed, unless the fix changes earlier steps. Delete the test resources afterwards.
+
+The trial must use a Cloudflare account that does not run Slingshot, because the Worker names are fixed and a second install in the same account would replace the first. The fork can live in a free GitHub organization.
 
 Known risks to check first, because no fork has been deployed:
 
@@ -162,13 +173,14 @@ Same as the siblings: `index.md` with `<link rel="alternate" type="text/markdown
 
 ## Order of work
 
+1. The product work: #39 and #40.
 1. `docs/setup.md`, the runbook, and the fork fixes already known.
 1. The site, tests and workflows, merged with publishing off.
-1. The proof runs, and the fixes they turn up.
+1. The trial, and the fixes it turns up.
 1. The cutovers: #10, #11, #12. They do not depend on this work and can happen at any time.
 1. Launch: remove pre-release from the README, turn on Pages and `CI_SITE_DEPLOY_ENABLED`, add DNS and the custom domain, enforce HTTPS, run the agent scans, and set the repo's website and the CLI package's `homepage`.
 
-Each of the first two is its own PR.
+The setup docs and the site are separate PRs.
 
 ## Left to the builder
 
