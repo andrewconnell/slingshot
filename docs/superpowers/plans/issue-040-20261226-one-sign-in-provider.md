@@ -61,11 +61,10 @@ Create `packages/admin/src/env.d.ts`:
 ```ts
 // Secrets that may be absent, so wrangler.toml does not list them as
 // required and `wrangler types` does not generate them.
-declare namespace Cloudflare {
-  interface Env {
-    OAUTH_GITHUB_CLIENT_SECRET?: string;
-    OAUTH_MICROSOFT_CLIENT_SECRET?: string;
-  }
+// Both the global Env and Cloudflare.Env extend this generated base.
+interface __BaseEnv_Env {
+  OAUTH_GITHUB_CLIENT_SECRET?: string;
+  OAUTH_MICROSOFT_CLIENT_SECRET?: string;
 }
 ```
 
@@ -158,8 +157,9 @@ Expected: all tests pass, coverage 100%.
 | `GitHub only` | both Microsoft settings `''` | exit 0 |
 | `Microsoft only` | both GitHub settings `''` | exit 0 |
 | `no provider` | all four `''` | exit 1, stdout has `::error::No sign-in provider is configured. Set OAUTH_GITHUB_CLIENT_ID and OAUTH_GITHUB_CLIENT_SECRET, or OAUTH_MICROSOFT_CLIENT_ID and OAUTH_MICROSOFT_CLIENT_SECRET` |
-| `half a provider`, once for each of the four settings | that one `''` | exit 1, stdout has `::error::<NAME> is not set, but the other half of that provider is` |
+| `half a provider`, once for each of the four settings | that one `''` | exit 1, stdout has `::error::<NAME> is not set, but the other half of that provider is` and no `No sign-in provider is configured` |
 | `another setting missing` | `CLOUDFLARE_ACCOUNT_ID: ''` | exit 1, stdout has `::error::CLOUDFLARE_ACCOUNT_ID is not set` |
+| `no provider and another setting missing` | all four `''` and `CLOUDFLARE_ACCOUNT_ID: ''` | exit 1, stdout has both the `CLOUDFLARE_ACCOUNT_ID is not set` error and the `No sign-in provider is configured.` error |
 | `secrets file, both` | the four `SECRET_KEYS` set to `x`, `RUNNER_TEMP` a temp directory | `admin-secret-values.json` has exactly the four keys |
 | `secrets file, GitHub only` | `OAUTH_MICROSOFT_CLIENT_SECRET: ''` | the file has no `OAUTH_MICROSOFT_CLIENT_SECRET` key |
 
@@ -172,6 +172,7 @@ Expected: FAIL for the one-provider, no-provider, half-provider and GitHub-only 
 
 ```bash
           providers=0
+          half=0
           for provider in GITHUB MICROSOFT; do
             id="OAUTH_${provider}_CLIENT_ID"
             secret="OAUTH_${provider}_CLIENT_SECRET"
@@ -180,10 +181,11 @@ Expected: FAIL for the one-provider, no-provider, half-provider and GitHub-only 
             elif [[ -n "${!id}${!secret}" ]]; then
               [[ -z "${!id}" ]] && unset_name="$id" || unset_name="$secret"
               echo "::error::$unset_name is not set, but the other half of that provider is"
+              half=1
               missing=1
             fi
           done
-          if [[ "$providers" -eq 0 && "$missing" -eq 0 ]]; then
+          if [[ "$providers" -eq 0 && "$half" -eq 0 ]]; then
             echo "::error::No sign-in provider is configured. Set OAUTH_GITHUB_CLIENT_ID and OAUTH_GITHUB_CLIENT_SECRET, or OAUTH_MICROSOFT_CLIENT_ID and OAUTH_MICROSOFT_CLIENT_SECRET"
             missing=1
           fi
