@@ -120,7 +120,12 @@ export async function probeUrl(
     void discardBody(res);
     if (attempt < PROBE_ATTEMPTS) {
       const retryAfter = res.headers.get('retry-after');
-      await deps.sleep(retryDelayMs(429, attempt, retryAfter, deps.now()));
+      const delay = retryDelayMs(429, attempt, retryAfter, deps.now());
+      // minutes can pass, and a silent run looks like a hung one
+      deps.err(
+        `${new URL(url).host} answered 429; waiting ${Math.ceil(delay / 1000)} s.`,
+      );
+      await deps.sleep(delay);
     }
   }
   return { error: RATE_LIMITED };

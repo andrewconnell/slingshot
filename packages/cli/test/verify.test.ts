@@ -431,8 +431,16 @@ describe('verify --via', () => {
     expect(exists(deps, 'verify-expected.previous.json')).toBe(false);
     expect(exists(deps, 'verify-report-via.json')).toBe(true);
     expect(deps.stderr).toEqual([
-      '2 of 3 short.io answers are unusable, so they were not recorded. Raise --interval-ms and run verify --via again.',
+      '2 of 3 short.io answers are unusable, so they were not recorded. Each mismatch names its reason.',
     ]);
+  });
+
+  it('suggests a larger interval only when short.io rate-limited a slug', async () => {
+    const { deps } = setup({ routes: { [shortio('a')]: limited, [shortio('b')]: broken } });
+    expect(await verify(via, deps)).toBe(1);
+    expect(deps.stderr.at(-1)).toBe(
+      '2 of 3 short.io answers are unusable, so they were not recorded. Each mismatch names its reason. Raise --interval-ms and run verify --via again.',
+    );
   });
 
   it('records when exactly half of the answers are unusable', async () => {
@@ -860,6 +868,7 @@ describe('probeUrl', () => {
     ]);
     expect(await run()).toEqual({ status: 301, location: DEST });
     expect(deps.sleeps).toEqual([7000]);
+    expect(deps.stderr).toEqual(['aconn.me answered 429; waiting 7 s.']);
   });
 
   it('backs off and gives up after 4 attempts', async () => {

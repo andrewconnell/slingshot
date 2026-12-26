@@ -355,8 +355,11 @@ export async function verify(args: string[], deps: Deps): Promise<number> {
     (answer) => 'error' in answer,
   ).length;
   if (unusable * 2 > expectedAnswers.size) {
+    const advice = [...expectedAnswers.values()].some(isLimited)
+      ? ' Raise --interval-ms and run verify --via again.'
+      : '';
     deps.err(
-      `${unusable} of ${expectedAnswers.size} short.io answers are unusable, so they were not recorded. Raise --interval-ms and run verify --via again.`,
+      `${unusable} of ${expectedAnswers.size} short.io answers are unusable, so they were not recorded. Each mismatch names its reason.${advice}`,
     );
   } else if (recorded === null) {
     const earlier = await archive.readJson([host, EXPECTED_FILE]);
