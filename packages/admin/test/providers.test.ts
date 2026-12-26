@@ -12,6 +12,7 @@ describe('configuredProviders', () => {
     ['the GitHub secret is empty', { OAUTH_GITHUB_CLIENT_SECRET: '' }, ['microsoft']],
     ['the GitHub secret is absent', { OAUTH_GITHUB_CLIENT_SECRET: undefined }, ['microsoft']],
     ['the Microsoft id is empty', { OAUTH_MICROSOFT_CLIENT_ID: '' }, ['github']],
+    ['the Microsoft secret is empty', { OAUTH_MICROSOFT_CLIENT_SECRET: '' }, ['github']],
     ['the Microsoft secret is absent', { OAUTH_MICROSOFT_CLIENT_SECRET: undefined }, ['github']],
     ['neither has an id', { OAUTH_GITHUB_CLIENT_ID: '', OAUTH_MICROSOFT_CLIENT_ID: '' }, []],
   ])('when %s', (_label, overrides, expected) => {

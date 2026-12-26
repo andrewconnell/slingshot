@@ -150,15 +150,20 @@ function runStep(name: string, env: Record<string, string>) {
 
 // every setting the check step reads, all set
 const SETTINGS: Record<string, string> = Object.fromEntries(
-  Object.keys(parse(text).jobs.deploy.steps[indexOfStep(parse(text), 'Check instance settings')]?.env ?? {}).map((k) => [k, 'x']),
+  Object.keys(parse(text).jobs.deploy.steps[indexOfStep(parse(text), 'Check instance settings')]?.env ?? {}).map((k) => [k, `value-of-${k}`]),
 );
 const GITHUB_PAIR = ['OAUTH_GITHUB_CLIENT_ID', 'OAUTH_GITHUB_CLIENT_SECRET'];
 const MICROSOFT_PAIR = ['OAUTH_MICROSOFT_CLIENT_ID', 'OAUTH_MICROSOFT_CLIENT_SECRET'];
 const NO_PROVIDER =
   '::error::No sign-in provider is configured. Set OAUTH_GITHUB_CLIENT_ID and OAUTH_GITHUB_CLIENT_SECRET, or OAUTH_MICROSOFT_CLIENT_ID and OAUTH_MICROSOFT_CLIENT_SECRET';
 
-const check = (unset: string[]) =>
-  runStep('Check instance settings', { ...SETTINGS, ...Object.fromEntries(unset.map((k) => [k, ''])) });
+/** Runs the settings check, which may print setting names but never values. */
+function runSettingsCheck(unset: string[]) {
+  const result = runStep('Check instance settings', { ...SETTINGS, ...Object.fromEntries(unset.map((k) => [k, ''])) });
+  const output = result.stdout + result.stderr;
+  for (const value of Object.values(SETTINGS)) assert.ok(!output.includes(value), `the settings check printed ${value}`);
+  return result;
+}
 
 for (const [label, unset] of [
   ['both providers', []],
@@ -166,20 +171,20 @@ for (const [label, unset] of [
   ['Microsoft only', GITHUB_PAIR],
 ] as Array<[string, string[]]>) {
   test(`check settings: ${label}`, () => {
-    const result = check(unset);
+    const result = runSettingsCheck(unset);
     assert.equal(result.status, 0, result.stdout + result.stderr);
   });
 }
 
 test('check settings: no provider', () => {
-  const result = check([...GITHUB_PAIR, ...MICROSOFT_PAIR]);
+  const result = runSettingsCheck([...GITHUB_PAIR, ...MICROSOFT_PAIR]);
   assert.equal(result.status, 1, result.stderr);
   assert.ok(result.stdout.includes(NO_PROVIDER), result.stdout);
 });
 
 for (const name of [...GITHUB_PAIR, ...MICROSOFT_PAIR]) {
   test(`check settings: half a provider, ${name} unset`, () => {
-    const result = check([name]);
+    const result = runSettingsCheck([name]);
     assert.equal(result.status, 1, result.stderr);
     assert.ok(result.stdout.includes(`::error::${name} is not set, but the other half of that provider is`), result.stdout);
     assert.ok(!result.stdout.includes('No sign-in provider is configured'), result.stdout);
@@ -187,13 +192,13 @@ for (const name of [...GITHUB_PAIR, ...MICROSOFT_PAIR]) {
 }
 
 test('check settings: another setting missing', () => {
-  const result = check(['CLOUDFLARE_ACCOUNT_ID']);
+  const result = runSettingsCheck(['CLOUDFLARE_ACCOUNT_ID']);
   assert.equal(result.status, 1, result.stderr);
   assert.ok(result.stdout.includes('::error::CLOUDFLARE_ACCOUNT_ID is not set'), result.stdout);
 });
 
 test('check settings: no provider and another setting missing', () => {
-  const result = check([...GITHUB_PAIR, ...MICROSOFT_PAIR, 'CLOUDFLARE_ACCOUNT_ID']);
+  const result = runSettingsCheck([...GITHUB_PAIR, ...MICROSOFT_PAIR, 'CLOUDFLARE_ACCOUNT_ID']);
   assert.equal(result.status, 1, result.stderr);
   assert.ok(result.stdout.includes('::error::CLOUDFLARE_ACCOUNT_ID is not set'), result.stdout);
   assert.ok(result.stdout.includes(NO_PROVIDER), result.stdout);
