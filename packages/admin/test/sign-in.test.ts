@@ -518,3 +518,40 @@ describe('callback failures', () => {
     expect(logs.text()).toBe('web error Error');
   });
 });
+
+// The CLI registers one loopback redirect and then listens on whatever
+// port is free (RFC 8252 7.3); logout revokes its refresh token.
+describe('command-line client', () => {
+  it('signs in through a loopback port it did not register', async () => {
+    mockGitHub(1001);
+    const jar = new CookieJar();
+    const registered = await registerClient('Slingshot CLI', 'http://127.0.0.1/callback');
+    const client = { ...registered, redirectUri: 'http://127.0.0.1:53123/callback' };
+    const pkce = await clientPkce();
+    const { handle } = await startSignIn(jar, client, pkce.challenge);
+    const { state } = await chooseProvider(jar, handle, 'github');
+    const back = await callback(jar, 'github', { code: UPSTREAM_CODE.github, state });
+    expect(back.status).toBe(302);
+    const redirect = location(back);
+    expect(`${redirect.origin}${redirect.pathname}`).toBe(client.redirectUri);
+    expect(redirect.searchParams.get('iss')).toBe(ORIGIN);
+
+    const session = await exchangeCode(client, clientCode(back), pkce.verifier);
+    expect((await getMe(session.accessToken)).status).toBe(200);
+  });
+
+  it('ends the session when its refresh token is revoked', async () => {
+    const session = await signInWithGitHub(1001);
+    const revoked = await exports.default.fetch(`${ORIGIN}/oauth/token`, {
+      method: 'POST',
+      body: new URLSearchParams({
+        token: session.refreshToken,
+        token_type_hint: 'refresh_token',
+        client_id: session.clientId,
+      }),
+    });
+    expect(revoked.status).toBe(200);
+    expect((await getMe(session.accessToken)).status).toBe(401);
+    expect((await refresh(session.clientId, session.refreshToken)).status).toBe(400);
+  });
+});

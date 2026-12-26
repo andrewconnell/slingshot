@@ -2,6 +2,7 @@ import { parseApiOrigin, readSecret, readSetting } from '../config.ts';
 import type { Deps } from '../deps.ts';
 import {
   HttpError,
+  UNEXPECTED_ANSWER,
   fetchJson,
   sendWithRetry,
   type RetryPolicy,
@@ -26,8 +27,6 @@ const ONCE: RetryPolicy = { maxAttempts: 1, retryOn403: false };
 
 // A confirm can take about two minutes (it fetches OpenGraph data).
 const CONFIRM_TIMEOUT_MS = 180000;
-
-const UNEXPECTED_ANSWER = 'The API sent an answer in an unexpected shape.';
 
 /** An ApiError from a status and the parsed body, when there is one. */
 function apiErrorFrom(status: number, body: unknown): ApiError {
