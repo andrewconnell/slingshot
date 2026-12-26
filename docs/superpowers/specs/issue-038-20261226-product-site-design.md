@@ -1,7 +1,7 @@
 # Product site at slingshot.andrewconnell.com
 
 - Issue: [#38](https://github.com/andrewconnell/slingshot/issues/38)
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-26
 
 ## Intent
