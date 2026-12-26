@@ -13,6 +13,7 @@ import type { Deps } from '../deps.ts';
 import { Pacer, RateLimitedError } from '../http.ts';
 import { isObj } from '../json.ts';
 import { noShortioDomain, shortioFromEnv } from '../shortio/client.ts';
+import { TRACKING_WARNING } from '../shortio/types.ts';
 import { slingshotFromEnv } from '../slingshot/client.ts';
 import { verifyDiscovery } from '../discovery/verify.ts';
 import {
@@ -278,6 +279,9 @@ export async function verify(args: string[], deps: Deps): Promise<number> {
     const listed = await shortio.listDomains();
     const domain = listed.domains.find((d) => d.hostname === host);
     if (domain === undefined) throw noShortioDomain(host, listed.unparsed);
+    if (domain.features.includes('domain-tracking-integration')) {
+      deps.err(`${host}: ${TRACKING_WARNING}`);
+    }
     const found = await shortio.listLinks(domain.id);
     unparsed = found.unparsed;
     const union = new Set(slugs);

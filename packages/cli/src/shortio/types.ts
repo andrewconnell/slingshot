@@ -26,6 +26,10 @@ export type DomainFeature =
   | 'domain-tracking-integration'
   | 'prevent-scraping';
 
+/** Shown for a domain with `domain-tracking-integration`. */
+export const TRACKING_WARNING =
+  "short.io serves this domain's links as tracking pages, which hide their redirect status. Clear the domain's tracking fields in short.io before verify --via to check it.";
+
 export interface ShortioDomain {
   id: number;
   hostname: string;

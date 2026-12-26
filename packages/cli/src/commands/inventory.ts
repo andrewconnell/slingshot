@@ -10,7 +10,7 @@ import type { Deps } from '../deps.ts';
 import { isObj } from '../json.ts';
 import { buildInventory, type InventoryInput } from '../inventory/analyze.ts';
 import { noShortioDomain, shortioFromEnv } from '../shortio/client.ts';
-import { parseShortioDomain } from '../shortio/types.ts';
+import { parseShortioDomain, TRACKING_WARNING } from '../shortio/types.ts';
 
 /**
  * Read-only: archives short.io's own answers, then reports every slug
@@ -75,6 +75,9 @@ export async function inventory(args: string[], deps: Deps): Promise<number> {
     );
     if (domain.domainFeatures.length > 0) {
       deps.out(`  domain features: ${domain.domainFeatures.join(', ')}`);
+    }
+    if (domain.domainFeatures.includes('domain-tracking-integration')) {
+      deps.out(`  ${TRACKING_WARNING}`);
     }
     for (const [a, b] of domain.trailingSlashTwins) {
       deps.out(`  twins: ${a} and ${b}`);

@@ -12,6 +12,7 @@ import {
 import { RateLimitedError } from '../src/http.ts';
 import { COMMANDS, main, USAGE } from '../src/main.ts';
 import { SHORTIO_API_ORIGIN } from '../src/shortio/client.ts';
+import { TRACKING_WARNING } from '../src/shortio/types.ts';
 import { VERSION } from '../src/version.ts';
 import { shortioDomain, shortioLink } from './fixtures/shortio.ts';
 import { PAGE_LIMIT_BYTES, RATE_LIMITED, UNRECOGNIZED_PAGE } from '../src/probe.ts';
@@ -249,6 +250,21 @@ describe('verify --via', () => {
       location: DEST,
       metaRefresh: true,
     });
+  });
+
+  it('warns about a tracking integration before the first probe', async () => {
+    const { deps, calls } = setup({
+      routes: { [shortioDomains]: jsonReply(200, [shortioDomain({ integrationGA: 'G-1' })]) },
+    });
+    let probesBefore = -1;
+    const err = deps.err;
+    deps.err = (line) => {
+      probesBefore = probes(calls).length;
+      err(line);
+    };
+    expect(await verify(via, deps)).toBe(0);
+    expect(deps.stderr).toEqual([`aconn.me: ${TRACKING_WARNING}`]);
+    expect(probesBefore).toBe(0);
   });
 
   it('counts several accepted slugs in the plural', async () => {
