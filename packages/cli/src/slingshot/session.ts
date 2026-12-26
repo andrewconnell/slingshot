@@ -23,6 +23,10 @@ export function staticToken(token: string): TokenSource {
   };
 }
 
+// The refusals that only a new sign-in cures. The Worker drops a client
+// registration after 90 days, and then answers invalid_client.
+const ENDING_CODES = new Set(['invalid_grant', 'invalid_client']);
+
 // An access token this close to its end is refreshed before use, so it
 // does not expire on the way.
 const MARGIN_MS = 60000;
@@ -30,6 +34,10 @@ const MARGIN_MS = 60000;
 /**
  * The stored session of one origin, refreshed as needed. The file is
  * read on every call, because other commands write it too.
+ *
+ * Two processes can store their refreshes in the other order than the
+ * Worker made them, which leaves a superseded token and costs one new
+ * sign-in. That is accepted: there is no lock.
  */
 export function sessionToken(deps: Deps, origin: string): TokenSource {
   let pending: Promise<string> | null = null;
@@ -56,7 +64,7 @@ export function sessionToken(deps: Deps, origin: string): TokenSource {
     } catch (error) {
       if (
         !(error instanceof OAuthRequestError) ||
-        error.code !== 'invalid_grant'
+        !ENDING_CODES.has(error.code)
       ) {
         throw error;
       }
@@ -67,7 +75,9 @@ export function sessionToken(deps: Deps, origin: string): TokenSource {
       throw ended();
     }
     // a logout during the request must not be undone
-    stored();
+    const now = stored();
+    // a login during it registered a new client, whose session stays
+    if (now.clientId !== used.clientId) return now.accessToken;
     writeSession(deps, origin, next);
     return next.accessToken;
   }

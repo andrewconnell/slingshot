@@ -40,21 +40,26 @@ export function readSecret(deps: Deps, name: string): string {
 }
 
 /**
- * A setting: the flag wins, then the environment. Values are trimmed
- * and a blank flag counts as absent.
+ * A setting that may be absent: the flag wins, then the environment.
+ * Values are trimmed and a blank one counts as absent.
  */
+export function findSetting(
+  deps: Deps,
+  flag: string | undefined,
+  envName: string,
+): string | undefined {
+  return flag?.trim() || deps.env[envName]?.trim() || undefined;
+}
+
+/** A setting the command cannot do without. */
 export function readSetting(
   deps: Deps,
   flag: string | undefined,
   envName: string,
   flagName: string,
 ): string {
-  const fromFlag = flag?.trim();
-  const value =
-    fromFlag !== undefined && fromFlag !== ''
-      ? fromFlag
-      : deps.env[envName]?.trim();
-  if (value === undefined || value === '') {
+  const value = findSetting(deps, flag, envName);
+  if (value === undefined) {
     throw new UsageError(`Pass --${flagName} or set ${envName}.`);
   }
   return value;

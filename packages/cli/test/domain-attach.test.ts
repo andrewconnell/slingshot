@@ -14,6 +14,7 @@ import {
   domainAttach,
   type AttachFollowUp,
 } from '../src/commands/domain-attach.ts';
+import { UsageError } from '../src/config.ts';
 import { COMMANDS, main } from '../src/main.ts';
 import { writeSession } from '../src/slingshot/credentials.ts';
 import { testDeps, type TestDeps } from './helpers/deps.ts';
@@ -340,6 +341,24 @@ describe('domain attach', () => {
     expect(await domainAttach(['aconn.me', '--verification-host'], deps, [])).toBe(0);
     expect(calls.some((c) => c.url.startsWith(API))).toBe(false);
     expect(count(calls, 'PUT')).toBe(1);
+  });
+
+  it('refuses a malformed API URL for a verify hostname without a token', async () => {
+    const { fetch, calls } = fakeFetch(routes());
+    const deps = testDeps({
+      fetch,
+      env: {
+        CLOUDFLARE_API_TOKEN: CF_TOKEN,
+        CLOUDFLARE_ACCOUNT_ID: 'acc123',
+        SLINGSHOT_API_URL: `${API}/path`,
+      },
+    });
+    await expect(
+      domainAttach(['aconn.me', '--verification-host'], deps),
+    ).rejects.toThrow(
+      new UsageError('--api-url must be an origin such as https://links.example.com'),
+    );
+    expect(calls).toEqual([]);
   });
 
   it('attaches a verify hostname that Slingshot does not have', async () => {

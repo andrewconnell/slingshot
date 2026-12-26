@@ -1,4 +1,9 @@
-import { parseApiOrigin, readSetting, UsageError } from '../config.ts';
+import {
+  findSetting,
+  parseApiOrigin,
+  readSetting,
+  UsageError,
+} from '../config.ts';
 import type { Deps } from '../deps.ts';
 import {
   HttpError,
@@ -288,8 +293,8 @@ export function hasSlingshotAuth(
   apiUrlFlag: string | undefined,
 ): boolean {
   if (envToken(deps) !== '') return true;
-  const url = apiUrlFlag?.trim() || deps.env.SLINGSHOT_API_URL?.trim();
-  if (!url) return false;
+  const url = findSetting(deps, apiUrlFlag, 'SLINGSHOT_API_URL');
+  if (url === undefined) return false;
   return readSession(deps, parseApiOrigin(url)) !== null;
 }
 

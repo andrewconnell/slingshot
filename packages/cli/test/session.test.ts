@@ -139,11 +139,31 @@ describe('sessionToken', () => {
     expect(readSession(made.deps, origin)).toEqual(other);
   });
 
-  it('ends a session the Worker refuses', async () => {
-    const { deps, source } = setup(session({}, 0), invalidGrant());
-    await expect(source.get()).rejects.toThrow(new Error(ENDED));
-    expect(readSession(deps, origin)).toBeNull();
+  it('keeps a login made during the refresh', async () => {
+    const login = session({
+      clientId: 'client-2',
+      accessToken: 'access-9',
+      refreshToken: 'refresh-9',
+    });
+    const made = setup(session({}, 0), () => {
+      writeSession(made.deps, origin, login);
+      return granted(2);
+    });
+    expect(await made.source.get()).toBe('access-9');
+    expect(readSession(made.deps, origin)).toEqual(login);
   });
+
+  it.each(['invalid_grant', 'invalid_client'])(
+    'ends a session the Worker refuses with %s',
+    async (error) => {
+      const { deps, source } = setup(
+        session({}, 0),
+        jsonReply(400, { error }),
+      );
+      await expect(source.get()).rejects.toThrow(new Error(ENDED));
+      expect(readSession(deps, origin)).toBeNull();
+    },
+  );
 
   it('keeps the session when the Worker cannot be reached', async () => {
     const stored = session({}, 0);
@@ -158,10 +178,10 @@ describe('sessionToken', () => {
     const stored = session({}, 0);
     const { deps, source } = setup(
       stored,
-      jsonReply(401, { error: 'invalid_client' }),
+      jsonReply(400, { error: 'invalid_request' }),
     );
     await expect(source.get()).rejects.toMatchObject({
-      code: 'invalid_client',
+      code: 'invalid_request',
     });
     expect(readSession(deps, origin)).toEqual(stored);
   });
