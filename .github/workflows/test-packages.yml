@@ -20,7 +20,6 @@ on:
       - 'package-lock.json'
       - 'package.json'
       - 'tsconfig.base.json'
-      - '.nvmrc'
       - '.github/workflows/test-packages.yml'
   workflow_dispatch:
 
@@ -97,7 +96,7 @@ jobs:
             lockfile:
               - 'package-lock.json'
             root:
-              - '{.nvmrc,package.json,tsconfig.base.json}'
+              - '{package.json,tsconfig.base.json}'
             workflow:
               - '.github/workflows/test-packages.yml'
 
