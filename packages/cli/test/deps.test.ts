@@ -1,5 +1,7 @@
+import { homedir } from 'node:os';
+import { posix, win32 } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { defaultDeps } from '../src/deps.ts';
+import { configDir, defaultDeps } from '../src/deps.ts';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -24,6 +26,9 @@ describe('defaultDeps', () => {
     expect(deps.now()).toBeInstanceOf(Date);
     expect(deps.cwd).toBe(process.cwd());
     expect(deps.env).toBe(process.env);
+    expect(deps.configDir).toBe(
+      configDir(process.env, process.platform, homedir()),
+    );
   });
 
   it('uses the global fetch at call time', async () => {
@@ -36,6 +41,39 @@ describe('defaultDeps', () => {
       expect(stub).toHaveBeenCalledOnce();
     } finally {
       globalThis.fetch = original;
+    }
+  });
+});
+
+describe('configDir', () => {
+  it.each(['darwin', 'linux'] as const)('follows XDG on %s', (platform) => {
+    const home = '/home/u';
+    expect(configDir({ XDG_CONFIG_HOME: '/x' }, platform, home)).toBe(
+      posix.join('/x', 'slingshot'),
+    );
+    for (const env of [{}, { XDG_CONFIG_HOME: '  ' }]) {
+      expect(configDir(env, platform, home)).toBe(
+        '/home/u/.config/slingshot',
+      );
+    }
+  });
+
+  it('ignores APPDATA off Windows', () => {
+    expect(configDir({ APPDATA: '/a' }, 'linux', '/home/u')).toBe(
+      '/home/u/.config/slingshot',
+    );
+  });
+
+  it('uses APPDATA on win32, and falls back to the home', () => {
+    const home = 'C:\\Users\\u';
+    const appData = 'C:\\Users\\u\\AppData\\Roaming';
+    expect(configDir({ APPDATA: appData }, 'win32', home)).toBe(
+      win32.join(appData, 'slingshot'),
+    );
+    for (const env of [{}, { APPDATA: '' }]) {
+      expect(configDir(env, 'win32', home)).toBe(
+        'C:\\Users\\u\\.config\\slingshot',
+      );
     }
   });
 });

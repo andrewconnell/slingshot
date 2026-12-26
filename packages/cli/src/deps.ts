@@ -1,3 +1,6 @@
+import { homedir } from 'node:os';
+import { posix, win32 } from 'node:path';
+
 /** Every outside effect the CLI has, injected so tests can fake it. */
 export interface Deps {
   fetch(input: string, init?: RequestInit): Promise<Response>;
@@ -7,6 +10,26 @@ export interface Deps {
   sleep(ms: number): Promise<void>;
   now(): Date;
   cwd: string;
+  /** Where the CLI keeps what it must remember between commands. */
+  configDir: string;
+}
+
+/**
+ * The user's Slingshot config directory: under `XDG_CONFIG_HOME` when
+ * set, else `APPDATA` on Windows, else `~/.config`.
+ */
+export function configDir(
+  env: Deps['env'],
+  platform: NodeJS.Platform,
+  home: string,
+): string {
+  const path = platform === 'win32' ? win32 : posix;
+  const appData = platform === 'win32' ? env.APPDATA : undefined;
+  const base =
+    env.XDG_CONFIG_HOME?.trim() ||
+    appData?.trim() ||
+    path.join(home, '.config');
+  return path.join(base, 'slingshot');
 }
 
 export function defaultDeps(): Deps {
@@ -26,5 +49,6 @@ export function defaultDeps(): Deps {
       }),
     now: () => new Date(),
     cwd: process.cwd(),
+    configDir: configDir(process.env, process.platform, homedir()),
   };
 }

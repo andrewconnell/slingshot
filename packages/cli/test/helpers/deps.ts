@@ -10,7 +10,8 @@ export type TestDeps = Deps & {
 };
 
 /**
- * Deps with every outside effect captured: a fresh temp cwd, output
+ * Deps with every outside effect captured: a fresh temp cwd
+ * and config directory, output
  * collected into arrays, a sleep that records and resolves at once,
  * and a fixed clock.
  */
@@ -33,6 +34,7 @@ export function testDeps(over: Partial<Deps> = {}): TestDeps {
     },
     now: () => new Date('2026-12-12T00:00:00.000Z'),
     cwd: mkdtempSync(join(tmpdir(), 'slingshot-cwd-')),
+    configDir: mkdtempSync(join(tmpdir(), 'slingshot-config-')),
     ...over,
     stdout,
     stderr,
