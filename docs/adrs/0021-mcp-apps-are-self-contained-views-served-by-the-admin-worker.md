@@ -89,7 +89,7 @@ The rules:
 - **OpenGraph preview.** The default CSP blocks remote images, and `resourceDomains` handling differs between hosts, so the server fetches the image: `preview_open_graph` (REST `GET /api/og-preview`) returns the card and the image as a `data:` URL, never stored. The image fetch rules are in ADR 0015.
 - **Stats chart.** At most 180 bars: buckets of `ceil(days / 180)` days from `from`, the last one possibly shorter, each stacking short.io clicks under edge clicks. A dashed line marks each `cutovers` date inside the range: a domain's first edge day, derived and never stored (see `packages/admin/README.md`).
 - **Bulk diff.** The view calls `bulk_confirm` only on the Confirm click, with a 180 s timeout, because a confirm of 100 items can take about two minutes. A timeout, `internal_error` or a JSON-RPC error says some changes may have been applied and warns that CSV rows that create a link with an empty slug are not protected from a second create; none of them shows Confirm again. After a confirm was tried, the view never says nothing was written.
-- **Not-found paths.** A path is shown as text and is a slug candidate only when it passes core's `isValidSlug`, case kept, after one leading `/` is removed. The view accepts both forms because the redirect Worker records the path without the leading `/` while older data and test seeds have it. The nightly roll-up of issue [#9](https://github.com/andrewconnell/slingshot/issues/9) should write `not_found_daily.path` as the redirect Worker records it: the URL path without its leading `/`, case kept, at most 256 characters.
+- **Not-found paths.** A path is shown as text and is a slug candidate only when it passes core's `isValidSlug`, case kept, after one leading `/` is removed. The view accepts both forms because the redirect Worker records the path without the leading `/` while older data and test seeds have it. The nightly roll-up of issue [#9](https://github.com/andrewconnell/slingshot/issues/9) writes `not_found_daily.path` as the redirect Worker records it: the URL path without its leading `/`, case kept, at most 256 characters (ADR [0026](0026-the-nightly-roll-up-replaces-each-day-from-analytics-engine.md)).
 - **Deviation from the spec: not one click.** The spec asks for a one-click "create a link for this path". A link needs a destination, so "Create link" opens a form with the path as the slug, the user types the destination, and Save calls `create_link`.
 
 ## Consequences
@@ -118,8 +118,12 @@ Risks & Mitigations:
 Follow-Up Actions:
 
 - Try each view in Claude and ChatGPT once deployed.
-- Issue [#9](https://github.com/andrewconnell/slingshot/issues/9): write `edge` rows to `click_daily` (the chart's cutover marks stay empty until then) and `not_found_daily.path` in the format above.
+- Done in issue [#9](https://github.com/andrewconnell/slingshot/issues/9): the nightly roll-up writes `edge` rows to `click_daily`, so the chart's cutover marks appear, and writes `not_found_daily.path` in the format above (ADR [0026](0026-the-nightly-roll-up-replaces-each-day-from-analytics-engine.md)).
 - Not in scope: `ui/update-model-context` and `ui/message` from views.
+
+## Amendments
+
+- 2026-12-14, issue [#9](https://github.com/andrewconnell/slingshot/issues/9) (nightly roll-up, ADR [0026](0026-the-nightly-roll-up-replaces-each-day-from-analytics-engine.md)). The decision is unchanged. The Not-found paths rule and the Follow-Up Actions were updated in place: the roll-up now writes `edge` rows to `click_daily` and `click_breakdown`, and `not_found_daily.path` without its leading `/`, case kept, at most 256 characters, exactly as the event records it. Rows written with a leading `/` by older seeds are still accepted by the view.
 
 ## References
 
@@ -128,4 +132,4 @@ Follow-Up Actions:
 - Design: `docs/superpowers/specs/issue-1066-20261212-slingshot-shortlinks-design.md` (section "MCP server and MCP Apps")
 - MCP Apps: SEP-1865, `specification/2026-01-26/apps.mdx` in the `modelcontextprotocol/ext-apps` repository
 - Code: `packages/admin/apps/`, `packages/admin/build-apps.mts`, `packages/admin/src/mcp/apps/views.ts`, `packages/admin/src/mcp/tools/editor.ts`
-- Related ADRs: [0005](0005-repository-code-is-typescript-only.md), [0015](0015-outbound-opengraph-fetching-policy.md), [0019](0019-the-mcp-server-is-a-stateless-agents-sdk-handler.md), [0020](0020-bulk-changes-are-stored-dry-run-plans.md), [0022](0022-csv-bulk-edit-format-and-apply.md)
+- Related ADRs: [0005](0005-repository-code-is-typescript-only.md), [0015](0015-outbound-opengraph-fetching-policy.md), [0019](0019-the-mcp-server-is-a-stateless-agents-sdk-handler.md), [0020](0020-bulk-changes-are-stored-dry-run-plans.md), [0022](0022-csv-bulk-edit-format-and-apply.md), [0026](0026-the-nightly-roll-up-replaces-each-day-from-analytics-engine.md)

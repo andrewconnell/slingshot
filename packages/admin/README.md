@@ -194,7 +194,7 @@ Some hosts' iframe sandboxes block form submission, so a view runs a form's acti
 
 - **Link editor.** A new link is saved without `template`, so the domain's default template applies, as with `POST /api/links`. Redirect status and passthrough start at **Default** and are sent only when you pick a value. An edit sends `update_link` with only the fields you changed, and no `updated_at` guard: another writer's change to a field you did not touch is kept.
 - **Bulk diff.** A confirm can take about two minutes (up to 100 links, 25 of them fetching OpenGraph data), so the view waits up to 180 s. If it gives up, or the confirm fails with `internal_error` or a JSON-RPC error, the view says some changes may have been applied, warns that CSV rows that create a link with an empty slug are not protected from a second create, and shows no Confirm button. Run the dry run again to see what changed.
-- **Not-found report.** **Create link** is two steps, not the one click the design asked for, because a link needs a destination. A path is offered only when it is a valid slug after one leading `/` is removed, with its case kept; any other path shows "Not a valid slug". Paths may come with or without the leading `/`. The redirect Worker records the URL path without it, case kept, at most 256 characters, and the nightly roll-up of issue [#9](https://github.com/andrewconnell/slingshot/issues/9) should write `not_found_daily.path` in that same form.
+- **Not-found report.** **Create link** is two steps, not the one click the design asked for, because a link needs a destination. A path is offered only when it is a valid slug after one leading `/` is removed, with its case kept; any other path shows "Not a valid slug". Paths may come with or without the leading `/`. The redirect Worker records the URL path without it, case kept, at most 256 characters, and the [nightly roll-up](#scheduled-jobs) writes `not_found_daily.path` in that same form.
 
 #### Developing the views
 
@@ -547,7 +547,14 @@ Pages are keyset-paged by `(createdAt, id)`, newest first. `nextCursor` is `null
 
 ### Stats and reports
 
-Stats and reports read only the D1 roll-up tables: `click_daily`, `click_breakdown`, `not_found_daily`, and the health columns of `link`. They never query Analytics Engine. The short.io import writes the `shortio` rows (`PUT /api/links/{id}/history`). Until the nightly roll-ups and health checks of issue [#9](https://github.com/andrewconnell/slingshot/issues/9) run, edge clicks, not-found paths and health are empty.
+Stats and reports read only the D1 roll-up tables: `click_daily`, `click_breakdown`, `not_found_daily`, and the health columns of `link`. They never query Analytics Engine. Where each comes from:
+
+| Data | Written by |
+| --- | --- |
+| `shortio` rows of `click_daily` and `click_breakdown` | The short.io import (`PUT /api/links/{id}/history`) |
+| `edge` rows of `click_daily` and `click_breakdown` | The nightly roll-up from Analytics Engine, for each complete UTC day (see [Scheduled jobs](#scheduled-jobs)). A day's edge clicks appear after the 02:30 UTC run that follows it, so today's edge count is 0 |
+| `not_found_daily` | The nightly roll-up |
+| `link` health columns | The hourly health check. A changed destination resets them to unchecked |
 
 A range is `from` and `to` as `YYYY-MM-DD`, inclusive UTC days. Without them it is the last 30 days, ending on today's UTC date. `from` after `to`, or a range longer than 3660 days, answers `400 invalid_range`.
 
@@ -568,7 +575,7 @@ Each breakdown object has every dimension key (`country`, `referrer_host`, `brow
 
 - It can move later when the link with the domain's earliest edge clicks is deleted, since its clicks go with it.
 - A domain drops out when its only link with short.io history is deleted.
-- It is empty until the nightly roll-up of issue [#9](https://github.com/andrewconnell/slingshot/issues/9) writes `edge` rows.
+- It is empty until the nightly roll-up has written the domain's first `edge` rows.
 
 Stats count the account's current links and current tag membership. A deleted link's clicks are deleted with it, so they leave its domain's and tags' stats too. A tag's stats cover the links that have the tag now, for the whole range, and none of the links that had it before.
 
@@ -585,7 +592,78 @@ Stats count the account's current links and current tag membership. A deleted li
 | `schedule` | `active`, `scheduled` and `expired` counts, by the same rules as the search `schedule` filter |
 | `problems` | Up to `limit` (1 to 200, default 50) links whose status is set and is not `ok`, newest check first, each with `id`, `shortUrl`, `destination` and `health` (`status`, `httpStatus`, `checkedAt`) |
 
-`ok` is the status the health check (issue [#9](https://github.com/andrewconnell/slingshot/issues/9)) writes for a healthy link (`HEALTHY_STATUS` in `src/reports/service.ts`). Any other status is a problem.
+`ok` is the status the [health check](#health-check) writes for a healthy link (`HEALTHY_STATUS` in `src/reports/service.ts`). Any other status is a problem.
+
+## Scheduled jobs
+
+The Worker's `scheduled` handler runs two cron triggers, both in UTC, from `[triggers]` in `wrangler.toml`. `src/jobs/scheduled.ts` maps each expression to its jobs.
+
+| Cron | When | Jobs, in order |
+| --- | --- | --- |
+| `15 * * * *` | Every hour at :15 | [Health check](#health-check) |
+| `30 2 * * *` | Every day at 02:30 | [Roll-up](#roll-up), then [plan prune](#plan-prune) |
+
+Every job of a cron runs, even when an earlier one fails. The jobs scan every account. They need Workers Paid: a health batch can make up to 600 subrequests, over the Free plan's 50 per invocation.
+
+### Roll-up
+
+The roll-up reads the redirect Worker's events back from Analytics Engine through its SQL API, with the analytics token (ADR [0025](../../docs/adrs/0025-the-admin-worker-holds-an-analytics-read-token.md)), and writes D1 rows per UTC day (ADR [0026](../../docs/adrs/0026-the-nightly-roll-up-replaces-each-day-from-analytics-engine.md)):
+
+| Table | What a row counts |
+| --- | --- |
+| `click_daily` (`source = 'edge'`) | Clicks per link. A click is an event with a link, outcome `redirect` or `expired`, and bot class `human`. Passthrough pages and preview, search and other bots are not clicks |
+| `click_breakdown` (`source = 'edge'`) | The same clicks per `country`, `referrer_host`, `browser`, `os` and `device_class` value, with the day as `period`. Empty values are skipped, so a dimension can sum to less than the day's clicks |
+| `not_found_daily` | Requests for an unknown path, per domain and path, from any client, bots included, with the referrer host of the day's latest one. A scheduled link, or an expired link without an expired destination, is not listed: its slug is taken |
+
+Counts are `SUM(_sample_interval)`, so sampled events count as what they stand for. Rows for a link or hostname that no longer exists are dropped.
+
+Each night it rolls up the 3 complete UTC days before the run, oldest first. Each day is replaced whole: one D1 batch deletes the day's `edge` and not-found rows and inserts the new ones, so a re-run never adds to a count, and late events are picked up by the next two runs. All of a day's queries run before the batch, so a failure writes nothing for that day. The roll-up never touches the `shortio` rows of the import.
+
+A day fails, and writes nothing, when Analytics Engine answers with an error, a timeout or an unreadable body, or when one query returns more than 10,000 rows (`too_many_rows`). The roll-up refuses today, a future day and a day more than 80 days back (`out_of_range`), because Analytics Engine keeps about 3 months and an empty answer would wipe real rows.
+
+To re-run a day, wait for the next nightly run: each day is rolled up again on the three nights after it. A day older than that is not rolled up again automatically, and there is no operation to roll up a chosen day on demand.
+
+### Health check
+
+Each hourly run probes up to 100 links (`HEALTH_BATCH_SIZE`) that are due: never checked, or last checked 20 hours ago or more (`HEALTH_RECHECK_MS`), never-checked links first, then the oldest check. Expired links are skipped; scheduled ones are checked. That is 2,400 checks a day. Up to 2,000 links (100 an hour × the 20-hour recheck), each link is checked every 20 hours; beyond that, checks go round-robin and the gap grows to about one hour per 100 links: 24 hours at 2,400 links, and longer beyond. The design is in ADR [0027](../../docs/adrs/0027-link-health-is-checked-hourly-in-batches.md).
+
+A probe is a `GET` that follows redirects by hand under the [OpenGraph](#opengraph) fetch rules: at most 5 redirects, every hop's URL checked first, no cookies, the same User-Agent, every body cancelled unread. Six probes run at once, and one 10 s timer covers a link's whole chain.
+
+| Status | Meaning | `httpStatus` |
+| --- | --- | --- |
+| `ok` | The final answer is 200 to 399 | The status |
+| `not_found` | 404 or 410 | The status |
+| `denied` | 401, 403 or 429. Often bot protection: the page may work in a browser | The status |
+| `client_error` | Any other 4xx | The status |
+| `server_error` | 5xx, except 530 | The status |
+| `dns_error` | 530, or the request failed with what looks like a DNS error | 530, or `null` |
+| `redirect_loop` | A URL repeats in the chain | The last redirect's |
+| `too_many_redirects` | More than 5 redirects | The last redirect's |
+| `bad_redirect` | A redirect with no `Location`, or one that does not parse | The redirect's |
+| `blocked_url` | A hop's URL breaks the fetch rules, for example a private host | `null` |
+| `timeout` | No final answer within 10 s | `null` |
+| `unreachable` | Any other failed request, or a status outside 200 to 599 | `null`, or the status |
+
+A result is written only if the link's destination is still the one probed. The check writes only the three health columns: no `updatedAt` change, no `change_log` row and no KV write, so a check never makes a CSV row `stale`. A changed destination resets the health to unchecked, and the next run checks it.
+
+### Plan prune
+
+After the roll-up, the nightly run deletes every account's bulk plans whose 15 minutes have passed, confirmed or not, with the same rule a dry run uses for its own account (ADR [0020](../../docs/adrs/0020-bulk-changes-are-stored-dry-run-plans.md)).
+
+### Job logs
+
+The jobs log fixed messages with days, counts, job names and failure codes only, never a URL, path, SQL text, token or error message:
+
+| Log | Fields |
+| --- | --- |
+| `slingshot: rollup done` | `day`, `clicks`, `breakdowns`, `notFound` (rows written) |
+| `slingshot: rollup failed` | `day`, `reason`: `not_configured`, `network`, `timeout`, `status`, `malformed`, `too_many_rows`, `out_of_range` or `error` |
+| `slingshot: health check done` | `checked`, `problems` |
+| `slingshot: plans pruned` | `plans` |
+| `slingshot: job failed` | `job`: `health`, `rollup` or `prune-plans` |
+| `slingshot: unknown cron` | none |
+
+A failed job logs `slingshot: job failed`, the other jobs of the cron still run, and then the invocation throws `slingshot: scheduled job failed`, so the cron event ends in an exception. `not_configured` means the account id or the analytics token is missing or malformed. With a [logs destination](#deploy-your-instance) set, these lines are exported over OpenTelemetry.
 
 ## Auth seam for contributors
 
@@ -626,17 +704,24 @@ The test helpers are in `test/helpers/`:
 | `seedDaily(linkId, rows)`, `seedBreakdown(linkId, rows)` | Insert `click_daily` and `click_breakdown` rows directly, in `test/helpers/clicks.ts`. They stand in for the short.io import and the nightly roll-up |
 | `seedNotFound(domainId, rows)` | Inserts `not_found_daily` rows directly |
 | `setHealth(linkId, status, httpStatus, checkedAt)` | Sets a link's health columns directly, standing in for the health check |
+| `mockAnalytics(answer, extra?)` | Mocks the Analytics Engine SQL API for the test account id (`TEST_ACCOUNT_ID`), in `test/helpers/analytics.ts`: `answer(sql)` returns the rows, or a `Response` as is. Returns the SQL `queries` and the `calls`. `extra` adds other `mockFetch` routes |
+| `answerDay(day, rows)` | An `answer` for `mockAnalytics` that gives each roll-up query of `day` its `clicks`, `breakdowns` or `notFound` rows, and `[]` to any other query |
 | `test/setup-kv-timing.ts` | Setup file that stubs `kvTiming.sleep`, so no test waits for the 1.1 s KV retry or the 10 s reconcile |
 
 `test/no-network.ts` installs `mockFetch({})` before every test, so any outbound `fetch` a test does not mock throws.
 
 ## Deploy your instance
 
-The Worker never holds a Cloudflare API token. Only the deploy workflow does, as a GitHub secret.
+The Worker holds no Cloudflare API token that can change anything. Its only token is `CLOUDFLARE_WORKER_ADMIN_ANALYTICS_TOKEN`, limited to Account Analytics Read, which the nightly [roll-up](#roll-up) uses to read Analytics Engine (ADR [0025](../../docs/adrs/0025-the-admin-worker-holds-an-analytics-read-token.md)). The deploy token, `CLOUDFLARE_API_TOKEN`, exists only as a GitHub secret that the deploy workflows use.
 
 1. Create the Cloudflare resources, in the dashboard or with `wrangler d1 create` and `wrangler kv namespace create` run by you: one D1 database, one KV namespace for links (`LINKS`), and one for OAuth state (`OAUTH_KV`).
 1. Create a GitHub OAuth app with the callback URL `https://<admin host>/oauth/callback/github`.
 1. Create a Microsoft Entra app registration. Supported account types: any organizational directory and personal Microsoft accounts. Web redirect URI: `https://<admin host>/oauth/callback/microsoft`. Add a client secret.
+1. Create the analytics token. In the Cloudflare dashboard, go to **My Profile** > **API Tokens** > **Create Token** > **Create Custom Token**. Add one permission, **Account** > **Account Analytics** > **Read**, and under **Account Resources** include only the instance account. Add no other permission: the token is stored in an internet-facing Worker. To rotate it, create a new token, update the secret and deploy again.
+1. Optional: create an OpenTelemetry logs destination, to export both Workers' logs to your own collector. In the Cloudflare dashboard, go to **Observability** > **Destinations** and add a destination of type **Logs** with your collector's OTLP logs endpoint and its auth header. For Azure Monitor, use the Application Insights OTLP logs endpoint and the auth header it requires. Its name goes in `CLOUDFLARE_OBSERVABILITY_LOGS_DESTINATION` in the next step; leave that secret unset to export nothing.
+
+    Only application logs are exported: the Workers' `console.*` lines, never invocation logs or traces (ADR [0012](../../docs/adrs/0012-no-invocation-logs-on-either-worker.md)). A failed scheduled job shows as its `slingshot: job failed` line (see [Job logs](#job-logs)). Whether uncaught exceptions are exported is not confirmed yet. If a deploy fails on the destination with an authorization error, add the Workers Observability permission to the deploy token. Persisted logs count toward Workers Observability usage from 2026-12-01.
+
 1. Set every instance value as a GitHub secret with `gh secret set <NAME>`:
 
     | Secret | Value |
@@ -648,6 +733,8 @@ The Worker never holds a Cloudflare API token. Only the deploy workflow does, as
     | `CLOUDFLARE_KV_OAUTH_NAMESPACE_ID` | The `OAUTH_KV` namespace id |
     | `CLOUDFLARE_WORKER_ADMIN_HOSTNAME` | The admin hostname, lowercase (for example `links.example.com`) |
     | `CLOUDFLARE_WORKER_ADMIN_ALLOWED_IDENTITIES` | The allow-list. For the first deploy use the placeholder below |
+    | `CLOUDFLARE_WORKER_ADMIN_ANALYTICS_TOKEN` | The analytics token (Account Analytics Read only) |
+    | `CLOUDFLARE_OBSERVABILITY_LOGS_DESTINATION` | Optional. The name of the logs destination. Unset turns log export off |
     | `OAUTH_GITHUB_CLIENT_ID` | The GitHub OAuth app's client id |
     | `OAUTH_GITHUB_CLIENT_SECRET` | The GitHub OAuth app's client secret |
     | `OAUTH_MICROSOFT_CLIENT_ID` | The Entra app's application (client) id |
@@ -700,4 +787,4 @@ microsoft:00000000-0000-0000-0000-000000000000/00000000-0000-0000-0000-000000000
 
 Do not use a real-looking entry such as `github:1`: that is a real GitHub account, and it could sign in. A malformed entry makes sign-in answer `500` without showing your key, so copy the placeholder exactly.
 
-The deploy workflow fills the D1 and KV ids into `wrangler.toml` at deploy time, uploads the allow-list and both client secrets as Worker secrets, and passes the hostname and both client ids as plain Worker vars. See [`docs/build-code-release.md`](../../docs/build-code-release.md) for the release gate and the runbook.
+The deploy workflow fills the D1 and KV ids, and the logs destination when it is set, into `wrangler.toml` at deploy time, uploads the allow-list, the analytics token and both client secrets as Worker secrets, and passes the account id, the hostname and both client ids as plain Worker vars. See [`docs/build-code-release.md`](../../docs/build-code-release.md) for the release gate and the runbook.

@@ -591,3 +591,18 @@ describe('fetchOpenGraph', () => {
     });
   });
 });
+
+describe('a non-2xx body that cannot be cancelled', () => {
+  it('still resolves fetchOpenGraph', async () => {
+    const body = new ReadableStream<Uint8Array>({
+      cancel() {
+        throw new Error('boom');
+      },
+    });
+    mockFetch({
+      'GET https://www.example.com/post': () => new Response(body, { status: 500 }),
+    });
+    const out = await fetchOpenGraph('https://www.example.com/post');
+    expect(out.failure).toBe('status');
+  });
+});

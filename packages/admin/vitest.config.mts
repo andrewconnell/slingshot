@@ -24,6 +24,8 @@ export default defineConfig({
           OAUTH_GITHUB_CLIENT_SECRET: 'test-github-secret',
           OAUTH_MICROSOFT_CLIENT_ID: '22222222-3333-4444-5555-666666666666',
           OAUTH_MICROSOFT_CLIENT_SECRET: 'test-microsoft-secret',
+          CLOUDFLARE_ACCOUNT_ID: '0123456789abcdef0123456789abcdef',
+          CLOUDFLARE_WORKER_ADMIN_ANALYTICS_TOKEN: 'test-analytics-token',
         },
       },
     }),

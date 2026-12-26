@@ -211,8 +211,9 @@ export async function parseOpenGraph(
   };
 }
 
-async function discard(res: Response): Promise<void> {
-  await res.body?.cancel();
+export async function discard(res: Response): Promise<void> {
+  // A body that cannot be cancelled is not worth failing a fetch over.
+  await res.body?.cancel().catch(() => {});
 }
 
 function isHtml(res: Response): boolean {
@@ -249,56 +250,112 @@ async function readCapped(
 
 export type HopFailure = 'blocked_url' | 'network' | 'status' | 'too_many_redirects';
 
+const DNS_FAILURE = /dns|name not resolved|could not resolve|getaddrinfo|enotfound/i;
+
+export type HopOutcome =
+  | { kind: 'response'; response: Response; url: string; status: number }
+  | {
+      kind:
+        | 'blocked_url'
+        | 'too_many_redirects'
+        | 'missing_location'
+        | 'bad_location'
+        | 'redirect_loop'
+        | 'network';
+      /** The last response's status, null when there was none. */
+      status: number | null;
+      /** A thrown fetch whose message looks like a DNS failure. */
+      dns?: boolean;
+    };
+
 /**
  * The request loop every outbound fetch shares (ADR 0015): manual
  * redirects, at most OG_MAX_REDIRECTS, each hop's URL checked with
  * isFetchableUrl first, no cookies, a fixed User-Agent. Returns the
- * final 2xx response, whose body the caller reads or cancels, and its
- * URL; else a failure reason, with every other body cancelled. A thrown
- * fetch becomes 'network' and its error is dropped, because its message
- * can carry the URL.
+ * first non-redirect response of any status, whose body the caller
+ * reads or cancels; else a failure, with every redirect body cancelled.
+ * A thrown fetch becomes 'network' and its error is dropped, because
+ * its message can carry the URL; only whether it looked like a DNS
+ * failure is kept. With `detectLoops`, a URL seen twice ends the chain.
  */
-export async function fetchFinal(
+export async function followHops(
   start: string,
   signal: AbortSignal,
   accept: string,
-): Promise<{ response: Response; url: string } | HopFailure> {
+  opts: { detectLoops?: boolean } = {},
+): Promise<HopOutcome> {
   let url = start;
+  let status: number | null = null;
+  const visited = new Set<string>();
   try {
     for (let hop = 0; hop <= OG_MAX_REDIRECTS; hop++) {
-      if (!isFetchableUrl(url)) return 'blocked_url';
+      if (!isFetchableUrl(url)) return { kind: 'blocked_url', status };
+      if (opts.detectLoops) {
+        if (visited.has(new URL(url).href)) return { kind: 'redirect_loop', status };
+        visited.add(new URL(url).href);
+      }
       const res = await fetch(url, {
         method: 'GET',
         redirect: 'manual',
         headers: { 'user-agent': OG_USER_AGENT, accept },
         signal,
       });
-      if (REDIRECT_STATUSES.has(res.status)) {
-        await discard(res);
-        const location = res.headers.get('location');
-        if (location === null) return 'status';
-        try {
-          url = new URL(location, url).href;
-        } catch {
-          return 'blocked_url';
-        }
-        continue;
+      if (!REDIRECT_STATUSES.has(res.status)) {
+        return { kind: 'response', response: res, url, status: res.status };
       }
-      if (!res.ok) {
-        await discard(res);
+      status = res.status;
+      await discard(res);
+      const location = res.headers.get('location');
+      if (location === null) return { kind: 'missing_location', status };
+      try {
+        url = new URL(location, url).href;
+      } catch {
+        return { kind: 'bad_location', status };
+      }
+    }
+    return { kind: 'too_many_redirects', status };
+  } catch (err) {
+    return {
+      kind: 'network',
+      status: null,
+      dns: DNS_FAILURE.test(err instanceof Error ? err.message : ''),
+    };
+  }
+}
+
+/**
+ * Fetches `start` under followHops and returns the final 2xx response,
+ * whose body the caller reads or cancels, and its URL; else a failure
+ * reason, with every other body cancelled.
+ */
+export async function fetchFinal(
+  start: string,
+  signal: AbortSignal,
+  accept: string,
+): Promise<{ response: Response; url: string } | HopFailure> {
+  const out = await followHops(start, signal, accept);
+  switch (out.kind) {
+    case 'response':
+      if (!out.response.ok) {
+        await discard(out.response);
         return 'status';
       }
-      return { response: res, url };
-    }
-    return 'too_many_redirects';
-  } catch {
-    return 'network';
+      return { response: out.response, url: out.url };
+    case 'missing_location':
+      return 'status';
+    case 'bad_location':
+    case 'blocked_url':
+      return 'blocked_url';
+    case 'too_many_redirects':
+      return 'too_many_redirects';
+    default:
+      return 'network';
   }
 }
 
 // Races `work` against the timeout; on timeout the signal aborts, which
 // cancels a request or body read in flight.
-async function withTimeout<T>(
+export async function withTimeout<T>(
   work: (signal: AbortSignal) => Promise<T>,
   timeoutMs: number,
 ): Promise<T | 'timeout'> {

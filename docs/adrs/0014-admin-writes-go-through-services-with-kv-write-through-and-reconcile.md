@@ -94,18 +94,24 @@ Trade-Offs:
 
 Risks & Mitigations:
 
-- A redirect write-back that lands more than 10 s after its D1 read (a stalled isolate) is not undone → it ages out at the 14-day TTL, and a re-save fixes it. A nightly KV reconcile could be added with the health crons (issue [#9](https://github.com/andrewconnell/slingshot/issues/9)).
+- A redirect write-back that lands more than 10 s after its D1 read (a stalled isolate) is not undone → it ages out at the 14-day TTL, and a re-save fixes it. A nightly KV reconcile could be added; issue [#9](https://github.com/andrewconnell/slingshot/issues/9) added the crons but not this job.
 - Both the KV write and the reconcile fail → the old record stays until its TTL. Both failures are logged with the id.
 - D1 read replicas or the Sessions API are adopted later → the reconcile could read a stale replica. Revisit this ADR before enabling either.
 
 Follow-Up Actions:
 
 - MCP (issue [#6](https://github.com/andrewconnell/slingshot/issues/6)) and CSV apply (issue [#7](https://github.com/andrewconnell/slingshot/issues/7)) call the services and map `ApiFailure` the same way.
-- A nightly KV reconcile is a candidate for issue [#9](https://github.com/andrewconnell/slingshot/issues/9).
+- A nightly KV reconcile stays a candidate. Issue [#9](https://github.com/andrewconnell/slingshot/issues/9) added the cron triggers but not this job, because it was not in that issue's acceptance criteria.
+
+## Amendments
+
+- 2026-12-14, issue [#9](https://github.com/andrewconnell/slingshot/issues/9) (link health, ADR [0027](0027-link-health-is-checked-hourly-in-batches.md)). The decision is unchanged; one Risk and the Follow-Up Actions were updated in place. What changed:
+  - **Health columns are written outside `updateLink`.** `src/links/health.ts` writes only `health_status`, `health_http_status` and `health_checked_at`, guarded by `WHERE id = ? AND destination = ?`, with no `change_log` row, no `updated_at` bump, no KV write and no reconcile. A health check is not a user change, the KV record carries no health, and bumping `updated_at` would make a CSV row `stale` or a bulk plan row `changed`. It stays in `src/links/`, so the services are still the only writers of `link`.
+  - **`updateLink` resets health on a destination change.** When the destination changes, the update sets the three health columns to `NULL` in the same guarded statement, so the next hourly run checks the new destination and no stale problem is shown.
 
 ## References
 
 - Issue: [#4](https://github.com/andrewconnell/slingshot/issues/4)
 - PR: [#18](https://github.com/andrewconnell/slingshot/pull/18)
-- Code: `packages/admin/src/links/write.ts`, `packages/admin/src/links/change-log.ts`, `packages/admin/src/service/kv-sync.ts`
-- Related ADRs: [0001](0001-cloudflare-only-architecture.md), [0010](0010-kv-link-records-are-a-versioned-disposable-cache.md), [0015](0015-outbound-opengraph-fetching-policy.md)
+- Code: `packages/admin/src/links/write.ts`, `packages/admin/src/links/change-log.ts`, `packages/admin/src/service/kv-sync.ts`, `packages/admin/src/links/health.ts`
+- Related ADRs: [0001](0001-cloudflare-only-architecture.md), [0010](0010-kv-link-records-are-a-versioned-disposable-cache.md), [0015](0015-outbound-opengraph-fetching-policy.md), [0027](0027-link-health-is-checked-hourly-in-batches.md)

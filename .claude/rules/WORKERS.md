@@ -19,15 +19,17 @@ Never through `wrangler.toml` or `wrangler secret put`. The deploy workflow pass
 
 - Short, non-sensitive values use `wrangler deploy --var`, with an `::add-mask::` backstop in the step. Wrangler prints each plain-text var in the public log truncated to its first 37 characters plus `...`, and GitHub's exact-value masking cannot hide a truncated value. A value of 40 or more characters therefore also gets a mask for its first 37 characters.
 - Secrets, and any value whose prefix must not appear in the log (the admin allow-list), use `--secrets-file`. Write the file from `env` (never command-line arguments), for example with `jq` reading `env.<NAME>`, and remove it in an `if: always()` step.
-- The admin Worker never gets a Cloudflare API token. `CLOUDFLARE_API_TOKEN` exists only as a GitHub secret that Wrangler reads in the deploy workflow.
+- The admin Worker holds no Cloudflare API token that can change anything. Its only token is `CLOUDFLARE_WORKER_ADMIN_ANALYTICS_TOKEN` (Account Analytics Read) for the roll-up (ADR [0025](../../docs/adrs/0025-the-admin-worker-holds-an-analytics-read-token.md)). `CLOUDFLARE_API_TOKEN` exists only as a GitHub secret that Wrangler reads in the deploy workflows.
 
 ## Cron triggers use weekday names
 
-In a cron expression, write weekdays by name (`SUN`, `MON`), never by number. Cloudflare numbers weekdays differently from standard cron, so `0` is ambiguous; names read the same everywhere.
+In a cron expression, write weekdays by name (`SUN`, `MON`), never by number. Cloudflare numbers weekdays differently from standard cron, so `0` is ambiguous; names read the same everywhere. The admin `[triggers] crons` must match the `CRON_*` constants that `packages/admin/src/jobs/scheduled.ts` maps to jobs; `scripts/worker-crons.test.mts` checks both rules.
 
 ## No persisted invocation logs on either Worker
 
 Neither Worker may persist invocation logs (Workers Logs `invocation_logs` stays `false` in both `wrangler.toml` files; application logs and OpenTelemetry export are fine). The admin Worker's requests carry OAuth authorization codes and tokens in query strings, and the redirect Worker's carry the client IP and full user agent in headers, so persisted invocation logs would store them. Keep logging in code explicit and free of request URLs, query strings, and headers. See ADR [0012](../../docs/adrs/0012-no-invocation-logs-on-either-worker.md).
+
+OpenTelemetry export is logs only. Both `wrangler.toml` files set `enabled = true` under `[observability.logs]` and commit no `destinations`: the deploy workflows fill the destination name from the optional GitHub secret `CLOUDFLARE_OBSERVABILITY_LOGS_DESTINATION` with `scripts/fill-otel-destination.mts`, and leave export off when it is unset. Traces stay off (`[observability.traces] enabled = false`), because their spans record `url.full`, `url.query` and `user_agent.original`. `scripts/fill-otel-destination.test.mts` fails when either file loses `invocation_logs = false` or `[observability.traces] enabled = false`.
 
 ## D1 migrations are expand/contract for the redirect Worker
 
@@ -38,9 +40,10 @@ The redirect Worker reads D1 with an explicit column list (`LINK_SQL` and `DOMAI
 Only the services in `packages/admin/src/links/`, `src/domains/`, `src/templates/` and `src/tags/` write the `link`, `link_tag`, `tag`, `domain` and `template` tables. They keep KV, `change_log`, the delayed reconcile and the cross-row rules in step: for example, a domain's default template must be on that domain, which the services enforce and no trigger or foreign key does. MCP tools and CSV apply call these services, never raw SQL. MCP tools write links only through `createLink`, `updateLink` and `deleteLink`, the bulk confirm applies each row through `updateLink`, and `src/bulk/` itself writes only `bulk_plan`.
 
 - Store every URL as `new URL(x).href` (the `HttpUrl` schema) and every date as `toISOString()` within the years 0000 to 9999 (the `IsoDateTime` schema or `toD1Time()`). Core's readers fail a record closed otherwise, so the redirect Worker would not serve it.
-- Every link or domain update or delete keeps its awaited KV write and also schedules the delayed KV reconcile (`scheduleLinkReconcile` or `scheduleDomainReconcile`), which undoes a late redirect Worker write-back. Only `src/service/kv-sync.ts` touches `env.LINKS`. See ADR [0014](../../docs/adrs/0014-admin-writes-go-through-services-with-kv-write-through-and-reconcile.md).
+- Every link or domain update or delete keeps its awaited KV write and also schedules the delayed KV reconcile (`scheduleLinkReconcile` or `scheduleDomainReconcile`), which undoes a late redirect Worker write-back, except the health columns, which `src/links/health.ts` writes without a KV write, reconcile, `change_log` row or `updated_at` bump, because the KV record carries no health (ADR 0014 amendment). Only `src/service/kv-sync.ts` touches `env.LINKS`. See ADR [0014](../../docs/adrs/0014-admin-writes-go-through-services-with-kv-write-through-and-reconcile.md).
 
-- `packages/admin/src/history/service.ts` is the only writer of `source = 'shortio'` rows in `click_daily` and `click_breakdown`. Issue #9's roll-up owns the `edge` rows, and the history import never touches them.
+- `packages/admin/src/history/service.ts` is the only writer of `source = 'shortio'` rows in `click_daily` and `click_breakdown`. `packages/admin/src/rollup/service.ts` (the nightly roll-up) is the only writer of `source = 'edge'` rows and of `not_found_daily`, and never touches a `shortio` row; the history import never touches `edge` rows. See ADR [0026](../../docs/adrs/0026-the-nightly-roll-up-replaces-each-day-from-analytics-engine.md).
+- `packages/admin/src/links/health.ts` is the only writer of the `link.health_*` columns outside `updateLink`, which resets them to `NULL` when the destination changes. See ADR [0027](../../docs/adrs/0027-link-health-is-checked-hourly-in-batches.md).
 
 ## The redirect verify hostname stays off outside cutovers
 

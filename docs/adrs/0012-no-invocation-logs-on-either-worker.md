@@ -76,7 +76,16 @@ Risks & Mitigations:
 
 Follow-Up Actions:
 
-- OpenTelemetry export arrives with issue #9 and follows the same rule.
+- Done in issue [#9](https://github.com/andrewconnell/slingshot/issues/9): OpenTelemetry export follows the same rule. It exports logs only, and traces stay off (see [Amendments](#amendments)).
+- Once a destination is set, confirm in production whether uncaught exceptions reach it with `invocation_logs = false`. Until then, only application logs are known to be exported.
+
+## Amendments
+
+- 2026-12-14, issue [#9](https://github.com/andrewconnell/slingshot/issues/9): OpenTelemetry export. The decision is unchanged; the Follow-Up Actions were updated in place. What was added:
+  - **Logs only.** Both Workers export their logs over OpenTelemetry to a destination created in the Cloudflare dashboard (**Observability** > **Destinations**, type Logs, with the OTLP endpoint and its auth header). Both `wrangler.toml` files set `enabled = true` under `[observability.logs]`, keep `invocation_logs = false`, and leave `persist` at its default, so Workers Logs stays on as the spec asks.
+  - **The destination is filled at deploy.** Its name is an instance value, so it is not committed. Both deploy workflows run `scripts/fill-otel-destination.mts` before `wrangler deploy`: with the optional GitHub secret `CLOUDFLARE_OBSERVABILITY_LOGS_DESTINATION` set, it inserts `destinations = ["<name>"]` under `[observability.logs]`; unset, export stays off. A name must match `^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`, or the deploy fails before `wrangler deploy`. `scripts/fill-otel-destination.test.mts` also asserts that each committed file, and each filled one, keeps `invocation_logs = false` and `[observability.traces] enabled = false`.
+  - **Traces stay off.** Workers trace spans record `url.full`, `url.query` and `user_agent.original`: OAuth codes and tokens on the admin Worker, the full user agent on the redirect Worker. This narrows the spec's "errors, traces, logs".
+  - **What is exported.** Application logs (`console.*`), which carry only fixed messages, ids, job names, UTC days, counts and failure codes. A failed scheduled job is visible because `runScheduled` logs `slingshot: job failed` with the job name before it throws. Whether uncaught exceptions are exported is not documented and is confirmed in production (Follow-Up Actions).
 
 ## References
 
