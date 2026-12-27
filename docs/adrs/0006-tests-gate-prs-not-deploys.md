@@ -83,6 +83,10 @@ Follow-Up Actions:
 
 - Add the roll-up checks as required checks in the repository's branch ruleset.
 
+## Amendments
+
+- 2026-12-27, issue [#38](https://github.com/andrewconnell/slingshot/issues/38): the product site is an exception. `test-site.yml` is path-filtered, so it is not a required check, and `site-pages.yml` type-checks and tests the site again before it publishes. The site has no release gate, so no release commit is held. See ADR [0031](0031-the-product-site-publishes-without-a-release-gate.md).
+
 ## References
 
 - Related ADRs: [0003](0003-release-gated-deploys.md)

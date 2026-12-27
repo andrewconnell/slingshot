@@ -33,6 +33,8 @@ Architecture decisions for Slingshot. Use the [template](0000-adr-template.md) f
 | [0003](0003-release-gated-deploys.md) | Release-gated deploys: nothing pending a version bump reaches production | Accepted | version field changed, pending bump, missing tag, `force` dispatch, release commit |
 | [0006](0006-tests-gate-prs-not-deploys.md) | Tests gate pull requests, not deploys | Accepted | `test-packages.yml`, coverage, required check, release commit |
 | [0029](0029-forks-run-release-tags-only.md) | Forks run release tags only | Accepted | fork, `slingshot@x.y.z` tag, fast-forward, no `force`, `CI_RELEASE_PLEASE_APP_CLIENT_ID`, `docs/setup.md` |
+| [0030](0030-the-agent-runbook-is-built-from-the-setup-guide.md) | The agent runbook is built from the setup guide | Accepted | `llms.txt`, `docs/setup.md`, include blocks, `scripts/doc-includes.mts`, unknown or unused block fails the build |
+| [0031](0031-the-product-site-publishes-without-a-release-gate.md) | The product site publishes without a release gate | Accepted | `site-pages.yml`, GitHub Pages, `CI_SITE_DEPLOY_ENABLED`, switch not a gate, exception to 0003 |
 
 ## Conventions
 

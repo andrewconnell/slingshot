@@ -109,6 +109,10 @@ Follow-Up Actions:
 
 - Wire the gate into each deploy workflow as it is added (issues #2 to #5).
 
+## Amendments
+
+- 2026-12-27, issue [#38](https://github.com/andrewconnell/slingshot/issues/38): the product site is an exception. It publishes from `main` without this gate, because it is not part of the released product. See ADR [0031](0031-the-product-site-publishes-without-a-release-gate.md). The gate for the Workers is unchanged.
+
 ## References
 
 - Release process: [`docs/build-code-release.md`](../build-code-release.md)
