@@ -92,6 +92,7 @@ Follow-Up Actions:
 ## References
 
 - Issue: [#38](https://github.com/andrewconnell/slingshot/issues/38)
+- PR: [#51](https://github.com/andrewconnell/slingshot/pull/51)
 - Design: [`docs/superpowers/specs/issue-038-20261226-product-site-design.md`](../superpowers/specs/issue-038-20261226-product-site-design.md)
 - Docs: [`docs/site.md`](../site.md#publishing-switch), [`docs/build-code-release.md`](../build-code-release.md)
 - Related ADRs: [0003](0003-release-gated-deploys.md), [0006](0006-tests-gate-prs-not-deploys.md), [0029](0029-forks-run-release-tags-only.md), [0030](0030-the-agent-runbook-is-built-from-the-setup-guide.md)

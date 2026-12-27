@@ -91,6 +91,7 @@ Follow-Up Actions:
 ## References
 
 - Issue: [#38](https://github.com/andrewconnell/slingshot/issues/38)
+- PR: [#51](https://github.com/andrewconnell/slingshot/pull/51)
 - Design: [`docs/superpowers/specs/issue-038-20261226-product-site-design.md`](../superpowers/specs/issue-038-20261226-product-site-design.md)
 - Docs: [`docs/site.md`](../site.md#the-runbook), [`docs/setup.md`](../setup.md)
 - Related ADRs: [0029](0029-forks-run-release-tags-only.md), [0031](0031-the-product-site-publishes-without-a-release-gate.md)
