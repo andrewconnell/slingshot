@@ -39,7 +39,7 @@ A link matches a row when it is on the same domain and has the same destination 
 
 - `applyBulk` repeats the check immediately before each empty-slug create, because the cut-off confirm may still have been running during the second dry run. A match is refused with the same code and message, and the other rows apply.
 - Links this confirm has already created or changed are ignored, so identical rows in one file still apply.
-- This adds at most 25 D1 queries to a confirm (`CSV_MAX_FETCHES`), within the per-invocation limit.
+- This adds at most 50 D1 queries to a confirm (a domain lookup and a match for each of `CSV_MAX_FETCHES` creates), within the per-invocation limit.
 
 ### Known limits
 
