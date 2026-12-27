@@ -855,6 +855,40 @@ describe('probeUrl', () => {
     expect(await probe(reply).run()).toEqual({ error: UNRECOGNIZED_PAGE });
   });
 
+  it('finds no redirect in a 200 without a body or a content type', async () => {
+    const replies = [
+      () => new Response(null, { status: 200, headers: HTML }),
+      () => new Response(null, { status: 200 }),
+    ];
+    for (const reply of replies) {
+      expect(await probe(reply).run()).toEqual({ error: UNRECOGNIZED_PAGE });
+    }
+  });
+
+  it('keeps the refresh URL when cancelling an oversized page fails', async () => {
+    let cancels = 0;
+    const page = new TextEncoder().encode(
+      refreshTo(DEST) + ' '.repeat(PAGE_LIMIT_BYTES),
+    );
+    const reply = () =>
+      new Response(
+        new ReadableStream({
+          start: (controller) => controller.enqueue(page),
+          cancel: () => {
+            cancels += 1;
+            throw new Error('will not close');
+          },
+        }),
+        { status: 200, headers: HTML },
+      );
+    expect(await probe(reply).run()).toEqual({
+      status: 200,
+      location: DEST,
+      metaRefresh: true,
+    });
+    expect(cancels).toBe(1);
+  });
+
   it('reports a page body that breaks', async () => {
     const broken = (error: unknown) => probe(brokenBodyReply(200, error, HTML)).run();
     expect(await broken(new TypeError('x'))).toEqual({ error: 'request failed' });

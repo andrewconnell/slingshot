@@ -10,6 +10,7 @@ describe('metaRefreshUrl', () => {
     ["<META CONTENT='0;URL=https://www.example.com/?a=1&#38;b=2' HTTP-EQUIV='Refresh' />", DEST],
     [`<meta http-equiv=refresh content="0; url='https://www.example.com/?a=1&#x26;b=2'">`, DEST],
     ['<meta http-equiv="refresh" content="0; url=https://e.com/?q=&amp;amp;">', 'https://e.com/?q=&amp;'],
+    ['<meta http-equiv="refresh" content="0; url=https://e.com/first" content="0; url=https://e.com/second">', 'https://e.com/first'],
   ])('reads %s', (tag, url) => {
     expect(metaRefreshUrl(page(tag))).toBe(url);
   });
@@ -17,6 +18,7 @@ describe('metaRefreshUrl', () => {
   it.each([
     '',
     '<meta charset="utf-8">',
+    '<meta http-equiv="refresh">',
     '<meta http-equiv="refresh" content="30">',
     '<meta http-equiv="refresh" content="0; url=">',
     '<!-- <meta http-equiv="refresh" content="0; url=https://e.com/"> -->',

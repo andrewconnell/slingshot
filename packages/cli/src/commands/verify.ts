@@ -83,9 +83,10 @@ function locationHint(a: string | null, b: string | null): string | null {
 
 /** Everything but the query, and the raw pairs sorted by key. */
 function byKey(url: string): { rest: string; pairs: string } {
+  // every string matches
   const [, path = '', query, hash = ''] =
-    /^([^?#]*)(?:\?([^#]*))?(#.*)?$/s.exec(url) ?? [];
-  const key = (pair: string) => pair.split('=', 1)[0] ?? '';
+    /^([^?#]*)(?:\?([^#]*))?(#.*)?$/s.exec(url) as RegExpExecArray;
+  const key = (pair: string) => pair.split('=', 1)[0] as string;
   // the sort is stable, so repeated keys keep their order
   const pairs = (query ?? '').split('&').sort((x, y) => {
     const [a, b] = [key(x), key(y)];

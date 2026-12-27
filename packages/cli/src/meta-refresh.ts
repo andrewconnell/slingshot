@@ -16,7 +16,7 @@ function decodeEntities(text: string): string {
       dec: string | undefined,
       name: string | undefined,
     ) => {
-      if (name !== undefined) return NAMED[name.toLowerCase()] ?? whole;
+      if (name !== undefined) return NAMED[name.toLowerCase()] as string;
       const code =
         hex === undefined ? Number(dec) : Number.parseInt(hex, 16);
       const isSurrogate = code >= 0xd800 && code <= 0xdfff;
@@ -36,11 +36,11 @@ export function metaRefreshUrl(html: string): string | null {
   const visible = html.replace(/<!--.*?(?:-->|$)/gs, '');
   for (const tag of visible.matchAll(META_TAG)) {
     const attributes = new Map<string, string>();
-    for (const m of (tag[1] ?? '').matchAll(ATTRIBUTE)) {
-      const name = (m[1] ?? '').toLowerCase();
+    for (const m of (tag[1] as string).matchAll(ATTRIBUTE)) {
+      const name = (m[1] as string).toLowerCase();
       // HTML keeps the first of two attributes with one name
       if (!attributes.has(name)) {
-        attributes.set(name, decodeEntities(m[2] ?? m[3] ?? m[4] ?? ''));
+        attributes.set(name, decodeEntities((m[2] ?? m[3] ?? m[4]) as string));
       }
     }
     if (attributes.get('http-equiv')?.trim().toLowerCase() !== 'refresh') {
