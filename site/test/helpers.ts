@@ -15,13 +15,16 @@ export function realSite(version = "v9.9.9"): SiteData {
 
 /**
  * The real content plus the optional parts it leaves out (a workflow line,
- * a screenshot and a used-on list), so their rendering stays covered.
+ * a screenshot, section intros and a used-on list), so their rendering
+ * stays covered.
  */
 export function fullContent(content: SiteContent = realSite().content): SiteContent {
   return {
     ...content,
     hero: { ...content.hero, workflowLine: "uses: a/b@v9.9.9" },
     screenshot: { image: { src: "images/shot-light.png", srcDark: "images/shot-dark.png", alt: "A shot", width: 1600, height: 900 }, caption: "The shot." },
+    howItWorks: { ...content.howItWorks!, intro: "How it works, briefly." },
+    features: { ...content.features!, intro: "What you get." },
     usedOn: { sites: [{ name: "Example", href: "https://example.com/" }] },
   };
 }

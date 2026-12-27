@@ -36,6 +36,8 @@ describe("App", () => {
     expect(html).toContain('id="used-on-title"');
     expect(html).toContain('role="tablist"');
     expect(html).toContain("uses: a/b@v9.9.9");
+    expect(html).toContain("How it works, briefly.");
+    expect(html).toContain("What you get.");
   });
 
   it("renders only the hero, header and footer for minimal content", () => {
@@ -74,6 +76,10 @@ describe("App", () => {
     expect(html).toContain('src="images/shot-light.png"');
     expect(html).toContain('src="images/shot-dark.png"');
     expect(html).toContain('width="1600" height="900"');
+    const classes = (src: string) => (html.match(new RegExp(`<img[^>]*src="${src}"[^>]*>`))?.[0] ?? "").match(/class="([^"]*)"/)?.[1] ?? "";
+    expect(classes("images/shot-light.png")).toContain("dark:hidden");
+    expect(classes("images/shot-light.png")).not.toContain("dark:block");
+    expect(classes("images/shot-dark.png")).toContain("hidden dark:block");
   });
 
   it("breaks a tagline of several sentences only between them, and leaves one sentence alone", () => {
