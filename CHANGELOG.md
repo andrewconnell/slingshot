@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.8.1](https://github.com/andrewconnell/slingshot/compare/slingshot@1.8.0...slingshot@1.8.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* **cli:** smooth the cutover rough edges (PR [#62](https://github.com/andrewconnell/slingshot/issues/62)) ([30be975](https://github.com/andrewconnell/slingshot/commit/30be9752847aae463936385ab061d67349fb1fef)), closes [#61](https://github.com/andrewconnell/slingshot/issues/61) [#11](https://github.com/andrewconnell/slingshot/issues/11)
+
 ## [1.8.0](https://github.com/andrewconnell/slingshot/compare/slingshot@1.7.1...slingshot@1.8.0) (2026-12-27)
 
 
