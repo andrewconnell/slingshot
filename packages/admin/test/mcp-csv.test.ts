@@ -130,7 +130,7 @@ describe('csv tool descriptions', () => {
       'A row that creates a link with an empty slug is refused as possible_duplicate when the domain already has a link with the same destination and UTM values: remove the row, or give it a slug to create another link.',
     );
     expect(description('bulk_confirm')).toContain(
-      'After a confirm that failed or was cut off, some changes may have been applied: run the dry run again, which refuses the rows that already created a link.',
+      'After a confirm that failed or was cut off, some changes may have been applied: run the dry run again. It refuses a new-link row when a matching link exists, so check the link each refusal names before you remove the row.',
     );
     for (const name of ['csv_dry_run', 'bulk_confirm']) {
       expect(description(name)).not.toMatch(/not protected|second create/);

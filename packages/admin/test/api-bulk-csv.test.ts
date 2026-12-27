@@ -695,6 +695,21 @@ describe('POST /api/bulk/csv/dry-run duplicate guard', () => {
 
   it('does not refuse a row that differs in one UTM value', async () => {
     const { token, host } = await setup();
+    const utm = { source: 's', medium: 'm', campaign: 'c', term: 't', content: 'n' };
+    const link = await seed(token, host, { utm });
+    const same = Object.values(utm);
+    // the same five values, then each one changed in turn
+    const rows = [same, ...same.map((_, i) => same.map((v, j) => (i === j ? 'x' : v)))];
+    const res = await dryRun(
+      token,
+      HEADER + rows.map((cells) => createRow(host, DUP, '', cells.join(','))).join(''),
+    );
+    expect(res.body.errors).toEqual([refusalFor(2, link.shortUrl)]);
+    expect(res.body.creates.map((c: { row: number }) => c.row)).toEqual([3, 4, 5, 6, 7]);
+  });
+
+  it('compares an empty UTM cell with an unset value, and UTM values by case', async () => {
+    const { token, host } = await setup();
     const link = await seed(token, host, { utm: { source: 'news', medium: 'email' } });
     const res = await dryRun(
       token,

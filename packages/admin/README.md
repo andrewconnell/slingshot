@@ -374,7 +374,7 @@ The `possible_duplicate` check has three limits:
 
 - If the earlier confirm is still running and creates its link between the new confirm's check and its own create of the same row (at most an OpenGraph fetch, about 5 s), both links are created.
 - A row whose domain, destination or UTM cells you edited between the two dry runs no longer matches, and neither does one whose link was changed since.
-- When a file has identical new rows and the confirm is cut off between them, the rows not yet created are refused too. Give them slugs.
+- When a file has identical new rows and the confirm is cut off between them, the rows not yet created are refused too. So is a new row not yet created when an earlier row of the cut-off confirm gave an existing link the same destination and UTM values. Check the link the message names before you remove the row, and give the row a slug if its link was never created.
 
 ## REST API
 
