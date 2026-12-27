@@ -12,5 +12,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["scripts/**/*.mts", "scripts/**/*.cts"]
+  "include": ["scripts/**/*.mts", "scripts/**/*.cts", "site/scripts/**/*.mts"]
 }

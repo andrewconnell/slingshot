@@ -1,0 +1,202 @@
+name: Test site
+
+# Type-checks, unit-tests and builds the product site in site/, its own
+# npm package, then runs its Playwright visual snapshots inside the
+# official Playwright container (`npm run test:visual:linux`), the same
+# image a laptop uses, so local and CI linux baselines agree.
+#
+# Not required checks: the path filters below skip this workflow on a
+# PR that touches none of the listed files, and a required check that
+# never reports would leave every such PR pending. It runs whether or
+# not the site is published: only site-pages.yml publishes it.
+#
+# Run it by hand with update_snapshots to regenerate every linux
+# baseline; the changed ones come back as an artifact to commit
+# yourself. The workflow never commits.
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+    paths:
+      - 'site/**'
+      # the page shows the version from the root package.json
+      - 'package.json'
+      # llms.txt copies marked blocks of the setup guide
+      - 'docs/setup.md'
+      - 'scripts/doc-includes.mts'
+      # the facts test reads their tool, command and heading names
+      - 'packages/admin/README.md'
+      - 'packages/cli/README.md'
+      - 'docs/site.md'
+      # the page links to these, so a rename breaks the facts test
+      - 'CHANGELOG.md'
+      - 'LICENSE'
+      - 'SECURITY.md'
+      # the page repeats its claims
+      - 'README.md'
+      - '.github/workflows/test-site.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'site/**'
+      # the page shows the version from the root package.json
+      - 'package.json'
+      # llms.txt copies marked blocks of the setup guide
+      - 'docs/setup.md'
+      - 'scripts/doc-includes.mts'
+      # the facts test reads their tool, command and heading names
+      - 'packages/admin/README.md'
+      - 'packages/cli/README.md'
+      - 'docs/site.md'
+      # the page links to these, so a rename breaks the facts test
+      - 'CHANGELOG.md'
+      - 'LICENSE'
+      - 'SECURITY.md'
+      # the page repeats its claims
+      - 'README.md'
+      - '.github/workflows/test-site.yml'
+  workflow_dispatch:
+    inputs:
+      update_snapshots:
+        description: 'Regenerate the linux baselines and upload the changed ones as an artifact (never commits)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: 24.x
+
+jobs:
+  unit:
+    name: Type-check, test and build the site
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - name: Checkout repo codebase
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: 🔧  Setup Node ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+
+      - name: ⬇️  Install dependencies
+        run: npm ci
+
+      - name: 🔎  Type-check
+        run: npm run typecheck
+
+      - name: 🧪  Run unit tests
+        run: npm test
+
+      - name: 🏗️  Build
+        run: npm run build
+
+  visual:
+    name: Visual snapshots (linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - name: Checkout repo codebase
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: 🔧  Setup Node ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+
+      - name: ⬇️  Install dependencies
+        run: npm ci
+
+      # built natively; the container only runs the browser, so
+      # --no-build below skips a second build inside it. SITE_VERSION
+      # pins the version the page shows, as tools/test-visual.mts does
+      # for its own builds, so a release never changes a baseline
+      - name: 🏗️  Build
+        env:
+          SITE_VERSION: v0.0.0
+        run: npm run build
+
+      # the page as the Pages deploy builds it, with analytics on, into
+      # .build/analytics-dist for e2e/analytics.spec.ts; no screenshot is
+      # taken from it
+      - name: 🏗️  Build with analytics
+        run: npm run build:analytics-test
+
+      - name: 🧪  Run visual regression tests
+        env:
+          # null on a push or PR, so compare rather than pass it through
+          UPDATE_SNAPSHOTS: ${{ inputs.update_snapshots == true }}
+        run: |
+          if [ "${UPDATE_SNAPSHOTS}" = "true" ]; then
+            echo "UPDATE mode: regenerating every linux baseline"
+            # `all`, not Playwright's default `changed`: `changed` only
+            # rewrites a baseline whose comparison failed, so a diff
+            # under the comparison threshold could never be refreshed.
+            # Diff the artifact before committing it: `all` also
+            # rewrites baselines carrying unrelated sub-threshold drift.
+            npm run test:visual:linux:update -- --no-build --update-snapshots=all
+          else
+            echo "VERIFY mode"
+            npm run test:visual:linux -- --no-build
+          fi
+
+      - name: 📦  Save Playwright report and diffs on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-linux
+          path: site/.build/playwright/linux/
+          retention-days: 14
+          if-no-files-found: ignore
+
+      # update mode: only the linux baselines whose bytes changed, paths
+      # kept, so the artifact unpacks over the repo root
+      - name: 📦  Stage regenerated baselines
+        if: inputs.update_snapshots
+        working-directory: .
+        run: |
+          mkdir -p .build/changed-baselines
+          # refresh the index first: without it ls-files reports a
+          # baseline rewritten with identical bytes as modified, from
+          # its stat alone
+          git update-index -q --refresh || true
+          git ls-files -z --modified --others --exclude-standard -- 'site/e2e/*-snapshots/*-linux.png' \
+            | xargs -0 -r cp --parents -t .build/changed-baselines
+          echo "$(find .build/changed-baselines -name '*.png' | wc -l) changed linux baselines" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # kept 1 day, the shortest retention-days allows: the artifact
+      # exists only to be copied back into a branch
+      - name: 📦  Save regenerated baselines
+        if: inputs.update_snapshots
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: visual-baselines-linux
+          path: .build/changed-baselines/
+          retention-days: 1
+          if-no-files-found: ignore

@@ -24,7 +24,7 @@ updates:
           - "*"
 
   # One npm workspace: the root package-lock.json covers every package
-  # under packages/, so the root directory is the only one to list.
+  # under packages/, so one entry covers them all.
   - package-ecosystem: npm
     directory: /
     schedule:
@@ -40,4 +40,22 @@ updates:
       dev-dependencies:
         dependency-type: development
       production-dependencies:
+        dependency-type: production
+
+  # The product site (site/) is its own npm package with its own
+  # lockfile. It is excluded from release-please, and `build:` is a
+  # hidden type, so these PRs never cut a release either.
+  - package-ecosystem: npm
+    directory: /site
+    schedule:
+      interval: monthly
+    # same week-long wait as the actions above, for the same reason
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: build
+    groups:
+      site-dev-dependencies:
+        dependency-type: development
+      site-production-dependencies:
         dependency-type: production

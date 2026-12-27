@@ -17,8 +17,8 @@ npm run types:check -w packages/redirect  # fail when worker-configuration.d.ts 
 npm run apps:build -w packages/admin  # build the MCP App views into src/mcp/apps/views.gen.ts (gitignored); typecheck and test run it first
 npm test                         # run every workspace package's tests (Vitest; Workers pool, plain Node for cli)
 npm run build -w packages/cli    # bundle the CLI to packages/cli/dist/slingshot.mjs with esbuild (no runtime dependencies)
-npm run typecheck:scripts        # type-check scripts/**/*.mts (tsconfig.scripts.json, noEmit)
-npm run test:scripts             # node --test scripts/*.test.mts scripts/settings-names/*.test.mts (repo guards and tooling tests)
+npm run typecheck:scripts        # type-check scripts/**/*.mts and site/scripts/**/*.mts (tsconfig.scripts.json, noEmit)
+npm run test:scripts             # node --test on the tests in scripts/, scripts/settings-names/ and site/scripts/ (repo guards and tooling tests)
 npm run lint:workflows           # actionlint over .github/workflows
 npm run lint:workflows:security  # zizmor over .github/ at medium severity and above
 npm run actions:lock             # regenerate .github/workflows/actions.lock (gh actions-lock)
@@ -31,11 +31,14 @@ Repo tooling is TypeScript run directly by Node type stripping: `node scripts/fo
 
 ```text
 packages/<name>/   core, redirect, admin, cli
+site/              product site, its own npm package outside the workspace
 scripts/           repo tooling and guard tests (.mts)
 docs/              documentation, specs, and ADRs (docs/adrs/)
 .github/           workflows and composite actions
 .claude/           Claude Code settings, rules, and commands
 ```
+
+The product site in `site/` has its own lockfile and commands, which the root `npm install`, `typecheck` and `test` do not cover: run them in `site/`. Its page copies blocks of `docs/setup.md` into `llms.txt`. See [`docs/site.md`](docs/site.md).
 
 Naming is uniform: folder `packages/<name>`, npm package `@andrewconnell/slingshot-<name>`, Cloudflare Worker `slingshot-<name>`. See ADR [0009](docs/adrs/0009-naming-conventions.md).
 
@@ -61,7 +64,7 @@ Conventional Commits. Link work items in the footer: `related #123` for most com
 
 The whole product is one release unit: component `slingshot`, root `.`, tags `slingshot@x.y.z`. The packages ship together, so they share one version (ADR [0002](docs/adrs/0002-one-release-unit-for-the-product.md)). release-please (manifest mode) derives the version from squash-merge Conventional Commit titles: `feat`→minor, `fix`/`perf`/`revert`→patch, `!` or `BREAKING CHANGE:`→major. **`chore`, `docs`, `refactor`, `style`, `test`, `ci`, and `build` do not bump** — a hidden-only commit set produces no release at all, not a patch. If a refactor changes behavior, title it `fix:` or `feat:`.
 
-`exclude-paths` in the root package's `release-please-config.json` removes whole directories from the release (`docs/`, `.claude/`, `.superpowers/`). Exclusion is **directory-based only**: release-please matches a path prefix (`<path>/`), never file equality, so a root-level file like `README.md` or `CLAUDE.md` is NOT (and cannot be) path-excluded. What keeps a docs-only edit to those files from cutting a release is the **commit type** (`docs:` and `chore:` are hidden, so no release), not the exclude list. Don't add a bare filename to `exclude-paths` expecting it to work. The direction of causation matters: **the bump is decided by commit type; `exclude-paths` only subtracts.** A path being listed is not what causes a bump, and a `docs:` change under a listed path still bumps nothing.
+`exclude-paths` in the root package's `release-please-config.json` removes whole directories from the release (`docs/`, `site/`, `.claude/`, `.superpowers/`). Exclusion is **directory-based only**: release-please matches a path prefix (`<path>/`), never file equality, so a root-level file like `README.md` or `CLAUDE.md` is NOT (and cannot be) path-excluded. What keeps a docs-only edit to those files from cutting a release is the **commit type** (`docs:` and `chore:` are hidden, so no release), not the exclude list. Don't add a bare filename to `exclude-paths` expecting it to work. The direction of causation matters: **the bump is decided by commit type; `exclude-paths` only subtracts.** A path being listed is not what causes a bump, and a `docs:` change under a listed path still bumps nothing.
 
 **Deploys are release-gated** (ADR [0003](docs/adrs/0003-release-gated-deploys.md)). A deploy runs only when the product is not sitting on unreleased commits that would bump its version; the release commit itself always deploys. A pending bump therefore holds every deploy until the standing release PR merges. Cadence: merge the standing release PR promptly, because merging it is a prerequisite for deploying, not bookkeeping. `[skip ci]` is unusable on a release PR or commit — it would skip release-please's own release job.
 
@@ -71,13 +74,13 @@ The whole product is one release unit: component `slingshot`, root `.`, tags `sl
 
 **`related #N` becomes `closes #N` in the release PR body.** release-please renders `related #N` trailers as `closes #N` in the release PR body. Before merging a release PR, check its `closingIssuesReferences` (`gh pr view <n> --json closingIssuesReferences`) so merging it does not close an issue that is not done.
 
-Config lives in `release-please-config.json` + `.release-please-manifest.json`, both path-keyed. `npm run test:scripts` runs the `scripts/` tests. `node scripts/which-units.mts --base origin/main --head HEAD --title "<t>"` previews a bump locally (use `origin/main`, not a local `main`, which can be stale; `/squash-merge` and the PR-check workflow both diff against `origin/main`). `--check-paths` verifies every configured path still exists, and `--pending --unit .` reports bumping commits since the last release tag.
+Config lives in `release-please-config.json` + `.release-please-manifest.json`, both path-keyed. `npm run test:scripts` runs the `scripts/` and `site/scripts/` tests. `node scripts/which-units.mts --base origin/main --head HEAD --title "<t>"` previews a bump locally (use `origin/main`, not a local `main`, which can be stale; `/squash-merge` and the PR-check workflow both diff against `origin/main`). `--check-paths` verifies every configured path still exists, and `--pending --unit .` reports bumping commits since the last release tag.
 
 ## CI/CD
 
 > See [`docs/build-code-release.md`](docs/build-code-release.md) for the deploy flow as a diagram, the gate's decision tree, and the runbook.
 
-GitHub Actions tests every PR and every push to `main`, and deploys Workers only through the release gate. Two workflows deploy, both release-gated, both skipping unless the variable `CI_DEPLOY_ENABLED` is `true`, both filling the D1 and KV ids from secrets with `scripts/fill-instance-ids.mts` and the optional OpenTelemetry logs destination with `scripts/fill-otel-destination.mts`, and neither attaching routes or domains (see `docs/build-code-release.md`). `deploy-slingshot-redirect.yml` deploys the redirect Worker. `deploy-slingshot-admin.yml` deploys the admin Worker: it applies the D1 migrations first, then deploys with the account id, the hostname and the client ids as `--var` and the allow-list, the analytics token and the client secrets in a `--secrets-file` (see `.claude/rules/WORKERS.md`). Tests gate PRs, not deploys (ADR [0006](docs/adrs/0006-tests-gate-prs-not-deploys.md)). Never run `wrangler deploy` or a `--remote` command locally (see `.claude/rules/WORKERS.md`).
+GitHub Actions tests every PR and every push to `main`, and deploys Workers only through the release gate. Two workflows deploy Workers, both release-gated, both skipping unless the variable `CI_DEPLOY_ENABLED` is `true`, both filling the D1 and KV ids from secrets with `scripts/fill-instance-ids.mts` and the optional OpenTelemetry logs destination with `scripts/fill-otel-destination.mts`, and neither attaching routes or domains (see `docs/build-code-release.md`). `deploy-slingshot-redirect.yml` deploys the redirect Worker. `deploy-slingshot-admin.yml` deploys the admin Worker: it applies the D1 migrations first, then deploys with the account id, the hostname and the client ids as `--var` and the allow-list, the analytics token and the client secrets in a `--secrets-file` (see `.claude/rules/WORKERS.md`). The product site is separate: `site-pages.yml`, `site-agent-checks.yml` and `site-monitor.yml` publish, scan and watch it with no release gate, and every job in them skips unless the variable `CI_SITE_DEPLOY_ENABLED` is `true`, while `test-site.yml` always tests it (see [`docs/site.md`](docs/site.md)). Tests gate PRs, not deploys (ADR [0006](docs/adrs/0006-tests-gate-prs-not-deploys.md)). Never run `wrangler deploy` or a `--remote` command locally (see `.claude/rules/WORKERS.md`).
 
 ### Action pins
 
@@ -112,7 +115,7 @@ Every `uses:` in `.github/workflows/` and `.github/actions/` pins a third-party 
 
 ### Release gate
 
-Every deploy workflow runs the `.github/actions/check-pending-release` composite action after checkout. Its rule, in order: (1) did the `version` **field** in the root `package.json` change in this push? → deploy (this is the release commit; checked first because `release-please.yml` runs concurrently on that same push, so the new tag may not exist yet); (2) else does `which-units.mts --pending --unit .` find bumping commits since the last release tag? → skip, and say so in the job summary; (3) else → deploy. A **missing tag fails the job** on purpose — neither deploying nor silently blocking. Gated checkouts therefore use `fetch-depth: 0` with `filter: blob:none`.
+Every Worker deploy workflow runs the `.github/actions/check-pending-release` composite action after checkout. Its rule, in order: (1) did the `version` **field** in the root `package.json` change in this push? → deploy (this is the release commit; checked first because `release-please.yml` runs concurrently on that same push, so the new tag may not exist yet); (2) else does `which-units.mts --pending --unit .` find bumping commits since the last release tag? → skip, and say so in the job summary; (3) else → deploy. A **missing tag fails the job** on purpose — neither deploying nor silently blocking. Gated checkouts therefore use `fetch-depth: 0` with `filter: blob:none`.
 
 - **Override the gate manually:** dispatch the workflow with its `force` input set to `true` (`gh workflow run <workflow>.yml -f force=true`). Dispatch respects the gate by default; `force` is unavailable to automatic triggers.
 

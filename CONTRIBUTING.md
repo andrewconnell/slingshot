@@ -22,11 +22,13 @@ Every change that adds or alters behavior ships with tests. Tests gate pull requ
 npm install
 npm run typecheck          # workspace packages
 npm test                   # workspace package tests
-npm run typecheck:scripts  # scripts/**/*.mts
+npm run typecheck:scripts  # scripts/**/*.mts and site/scripts/**/*.mts
 npm run test:scripts       # guard tests and tooling tests
 npm run lint:workflows     # actionlint
 npm run lint:workflows:security  # zizmor
 ```
+
+The product site in `site/` is its own npm package with its own checks. See [`docs/site.md`](docs/site.md).
 
 ## Repo guards
 

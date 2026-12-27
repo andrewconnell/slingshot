@@ -14,7 +14,7 @@ import { SITE_ROOT } from "./helpers.ts";
 const REPO_ROOT = join(SITE_ROOT, "..");
 const repoFile = (path: string) => readFileSync(join(REPO_ROOT, path), "utf8");
 
-// analytics off: its footer note links docs/site.md
+// analytics off, as in every build but the Pages deploy
 const site = loadSite({ root: SITE_ROOT });
 const { content, meta, llms } = site;
 const page = renderMarkdown(site);
@@ -151,8 +151,6 @@ const ALLOWED_HOSTS = [
 const NOT_HOSTS = [
   // written by the site's build, or by a command in the runbook
   "index.html", "index.md", "robots.txt", "sitemap.xml", "links.csv",
-  // site.yml already links docs/site.md; drop this once git tracks it
-  "site.md",
   "Node.js",
   // fields of a Cloudflare rule and keys of site.yml
   "http.host", "http.request.uri.path",
@@ -180,6 +178,14 @@ describe("the site agrees with the repository", () => {
       expect(links.length, name).toBeGreaterThan(0);
       expect(brokenLinks(links), name).toEqual([]);
     }
+  });
+
+  it("the analytics note's link resolves", () => {
+    // only a build with analytics on shows the note
+    const { analytics } = loadSite({ root: SITE_ROOT, analytics: { on: true } }).content;
+    const links = linksIn(analytics?.privacyNote ?? "");
+    expect(links).toContain(`${REPO_URL}/blob/main/docs/site.md#analytics`);
+    expect(brokenLinks(links)).toEqual([]);
   });
 
   it("tells a broken link from a good one", () => {
