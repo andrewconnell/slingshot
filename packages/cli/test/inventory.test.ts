@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { inventory } from '../src/commands/inventory.ts';
 import { COMMANDS, USAGE, main } from '../src/main.ts';
 import { SHORTIO_API_ORIGIN } from '../src/shortio/client.ts';
+import { TRACKING_WARNING } from '../src/shortio/types.ts';
 import { testDeps, type TestDeps } from './helpers/deps.ts';
 import { fakeFetch, jsonReply } from './helpers/fetch.ts';
 import { shortioDomain, shortioLink } from './fixtures/shortio.ts';
@@ -148,6 +149,20 @@ describe('inventory', () => {
     expect(await inventory([], deps)).toBe(1);
     expect(deps.stdout[1]).toBe('  g  lnk_g  geo-country');
     expect(deps.stdout[2]).toBe('  (no slug)  lnk_n  invalid-slug');
+  });
+
+  it('names the verify workaround for a domain with a tracking integration', async () => {
+    const run = async (domain: Record<string, unknown>) => {
+      const { deps } = setup({ domains: [domain], links: { 101: [shortioLink()] } });
+      await inventory([], deps);
+      return deps.stdout;
+    };
+    const lines = await run(shortioDomain({ integrationGA: 'G-1' }));
+    expect(lines[1]).toBe('  domain features: domain-tracking-integration');
+    expect(lines[2]).toBe(`  ${TRACKING_WARNING}`);
+    expect((await run(shortioDomain({ caseSensitive: false }))).join('\n')).not.toContain(
+      TRACKING_WARNING,
+    );
   });
 
   it('treats a case-insensitive domain as a finding', async () => {
