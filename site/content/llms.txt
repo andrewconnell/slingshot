@@ -116,7 +116,7 @@ gh variable list --repo <owner>/slingshot
 If the list shows `CI_DEPLOY_ENABLED` with the value `true`, deploys are on, and a push of a newer release to the fork deploys both Workers. In that case do not run the next block. Run the four commands after it, and compare the two tags:
 
 - The tags are the same: nothing has to move. Go to the check.
-- The tags differ: tell the human that moving the fork to the latest release deploys both Workers now, and ask for a yes. On a yes, run the first block of "Update" under "Update or remove it later", then run the four commands again. On a no, stop.
+- The tags differ: tell the human that moving the fork to the latest release deploys both Workers now, and ask for a yes. On a yes, run the first block of "Update" under "Update or remove it later". Its push starts both deploys. Repeat the two `gh run list` commands of "Update" until both runs that the push started are `completed`, whatever their result: "Deploy" runs both again and checks them. If no new run appears after a minute, there is nothing to wait for. Then run the four commands again. On a no, stop.
 
 If the fork is new, or the list does not show that value, run this block in the clone directory:
 
@@ -306,6 +306,8 @@ Run this in the clone directory. Start the second deploy only after the check be
 
 If no new run appears after a minute, go back to "Enable Actions on the fork".
 
+When the log shows error `10089`, the human opens the Analytics Engine page and enables it, because the page needs the human's dashboard sign-in. Wait until the human says that it is enabled, then start that workflow again.
+
 A step's name can have an emoji in front of it. If `Deploy the Worker` shows `skipped`, the fork's `main` is not at a release: repeat the check of "Fork the repository at the latest release".
 
 Check: for each of the two runs that you started, `gh run view` must show `success` on the line of the `Deploy the Worker` step. The word `success` in the run list is not enough. Otherwise, stop and report the failed step and its log.
@@ -367,7 +369,7 @@ If the browser shows "Sign-in refused", the account is not on the allow-list. Th
 - GitHub: the human signed in with another GitHub account than the one `gh` uses. Ask the human to sign in again with the right account.
 - Microsoft: this always happens at the first sign-in, because the allow-list holds the placeholder. Ask the human for the identity key on the page. It starts with `microsoft:`. Run the Microsoft allow-list command of "Set the ids and the allow-list" again, with this key in place of the placeholder. Deploy the admin Worker again, with the same commands and the same check as in "Deploy". Then the human signs in again.
 
-If the browser shows "Sign-in unavailable", the allow-list is not valid, for example because the number after `github:` is missing. Set it again as in "Set the ids and the allow-list". Deploy the admin Worker again, with the same commands and the same check as in "Deploy". Then the human signs in again.
+If the browser shows "Sign-in unavailable", the allow-list is not valid, for example because the number after `github:` is missing. Set it again as in "Set the ids and the allow-list". With Microsoft, when the human does not know the identity key, set the placeholder, even though the name is already in the list. Deploy the admin Worker again, with the same commands and the same check as in "Deploy". Then the human signs in again. After the placeholder, that sign-in ends at "Sign-in refused", and the page shows the key: go on with the Microsoft item above.
 
 Check: the address of `<server name>` must be exactly `https://links.example.com/mcp`, with the real admin hostname, and its `whoami` tool must return an `accountId`. The tool does not say which Slingshot it belongs to, so look at the address again, as above. Your client can show the tool's name with a prefix. This is not the `whoami` command of `wrangler`. Otherwise, stop and report the error.
 

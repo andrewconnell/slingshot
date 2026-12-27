@@ -482,7 +482,7 @@ slingshot domain attach go.example.com
 unset CLOUDFLARE_API_TOKEN
 ```
 
-It must print `Attached go.example.com to slingshot-redirect` or `go.example.com is already attached to slingshot-redirect`. It then creates three DNS records that let agents discover Slingshot from the domain. It prints `Created` for each one that was missing, or `Agent discovery records for go.example.com are already published`. If it says that the discovery records were not published, the domain is attached but its certificate is not ready. Enter the token again and run the same `slingshot domain attach` command after a few minutes.
+It must print `Attached go.example.com to slingshot-redirect` or `go.example.com is already attached to slingshot-redirect`. It then creates three DNS records that let agents discover Slingshot from the domain. It prints `Created` for each one that was missing, or `Agent discovery records for go.example.com are already published`. If it says that the discovery records were not published, the domain is attached but its certificate is not ready. Wait a few minutes, enter the token again, run the same `slingshot domain attach` command, then run `unset CLOUDFLARE_API_TOKEN` again.
 <!-- include:end attach-domain -->
 
 A warning that DNSSEC is not active does not stop the attach. Agents treat the discovery records as unvalidated until you turn DNSSEC on for the zone, see [Agent discovery records](../packages/cli/README.md#agent-discovery-records). The admin hostname can carry the same kind of records, which you add yourself, see [Agent discovery](../packages/admin/README.md#agent-discovery).
