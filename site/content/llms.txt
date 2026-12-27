@@ -51,6 +51,8 @@ If `dig` is not installed, use another DNS lookup tool. Any output means that th
 
 An existing DNS record, or a hostname in use, is a stop. Tell the human which record you found. Go on only when the human explicitly approves giving up that record, or chooses another hostname. After the approval, the human deletes the record in the dashboard. You never delete or replace a DNS record. Records from an earlier run of this runbook are fine.
 
+A Cloudflare redirect rule runs before a Worker, so a rule that matches either hostname breaks sign-in or every shortlink. A DNS lookup does not show one. Ask the human to look in the Cloudflare dashboard, under **Rules** > **Overview** of each zone and under **Bulk Redirects** of the account, for a rule that matches either hostname. A rule for all requests to the zone matches both. Such a rule is a stop: the human limits it to the hostnames it is meant for, or chooses another hostname. You never change a rule.
+
 If the shortlink domain already serves shortlinks from another service, this runbook is the wrong one, because its links would break. Stop, and send the human to the [cutover runbook]({{repo}}/blob/main/packages/cli/README.md#cutover-runbook).
 
 Get an explicit yes from the human before each of these. Say first what will change:
@@ -149,14 +151,16 @@ Check: the second command must show `active` for both `deploy-slingshot-admin.ym
 
 ### Sign in
 
-Run `npx wrangler whoami` in the clone directory. If it says that you are not authenticated, the human signs in. Ask the human to run this in their own terminal, which opens a browser:
+These steps use `cf`, the Cloudflare CLI. It keeps its own sign-in, so a Wrangler sign-in does not count and does not change.
+
+Run `npx -y cf@1 auth whoami --json` in the clone directory. If `authenticated` is `false`, the human signs in. `cf` may then suggest a temporary account. Never use one: it is not the human's account, and it expires. Ask the human to run this in their own terminal, which opens a browser:
 
 ```shell
 cd <clone directory>
-npx wrangler login
+npx -y cf@1 auth login
 ```
 
-`whoami` lists the accounts that the human can use, with their ids. Write down the id of the account that the human chose. From here on, put this line in every call that runs `wrangler`, before the command. An export in an earlier call has no effect:
+Then run the first command again. `accounts` lists the accounts that the human can use, with their ids. If the account that the human chose is not in the list, the human signs in again with `--force` added and allows that account in the browser. Write down its id. From here on, put this line in every call that runs `cf`, before the command. An export in an earlier call has no effect:
 
 ```shell
 export CLOUDFLARE_ACCOUNT_ID=<account id>
@@ -167,15 +171,20 @@ export CLOUDFLARE_ACCOUNT_ID=<account id>
 These commands only read. Run each one, and note whether it finds something named `slingshot`, `slingshot-links`, `slingshot-oauth`, `slingshot-admin` or `slingshot-redirect`:
 
 ```shell
-npx wrangler d1 list
-npx wrangler kv namespace list
-npx wrangler versions list --name slingshot-admin
-npx wrangler versions list --name slingshot-redirect
+npx -y cf@1 d1 list
+npx -y cf@1 kv namespaces list --per-page 100
+npx -y cf@1 workers list --per-page 100
 ```
 
-For the last two, an error with the code `10007` means that this Worker does not exist. If none of the five exists, go to "Create what is missing".
+If a list has 100 entries, run its command again with `--page 2`, and so on, until a page has fewer. If none of the five exists, go to "Create what is missing".
 
-If something exists, find out where it comes from. It is either an earlier run of this runbook for the same fork, which you may resume, or another install, which you must not touch. Read when the fork was created, and when its deploys ran:
+If something exists, find out where it comes from. It is either an earlier run of this runbook for the same fork, which you may resume, or another install, which you must not touch. For each Worker that exists, list its versions, with its own name in the command:
+
+```shell
+npx -y cf@1 workers versions list --worker slingshot-admin --per-page 100
+```
+
+Then read when the fork was created, and when its deploys ran:
 
 ```shell
 gh repo view <owner>/slingshot --json createdAt
@@ -187,7 +196,7 @@ All times are in UTC. Use the first rule that fits:
 
 1. A Worker exists, and the fork has no successful run of that Worker's deploy workflow: this is another install. Stop.
 1. The `created_at` of the database `slingshot` is earlier than the fork's `createdAt`: this is another install. Stop.
-1. A Worker exists, and for each Worker that exists, the `Created` time of its newest version falls between the `createdAt` and the `updatedAt` of a successful run of its own deploy workflow: this is an earlier run. Tell the human, and resume.
+1. A Worker exists, and for each Worker that exists, the `created_on` time of its newest version falls between the `createdAt` and the `updatedAt` of a successful run of its own deploy workflow: this is an earlier run. Tell the human, and resume.
 1. Anything else, such as a database or a namespace without a Worker: you cannot tell. Show the human what you found, and ask whether an earlier run of this runbook created it. Resume only on a clear yes. Otherwise, stop.
 
 When you stop for another install, change nothing. The human can choose another Cloudflare account.
@@ -202,9 +211,9 @@ You have already run the first two blocks of the copied text below. After the hu
 
 The human opens the Analytics Engine page, because it needs the human's dashboard sign-in. Ask the human to tell you when the page asks for nothing more.
 
-Check: `npx wrangler d1 list` must show one database `slingshot`, `npx wrangler kv namespace list` must show one `slingshot-links` and one `slingshot-oauth`, and `git status --short` must print nothing. Otherwise, stop and report the difference.
+Check: `npx -y cf@1 d1 list` must show one database `slingshot`, `npx -y cf@1 kv namespaces list --per-page 100` must show one `slingshot-links` and one `slingshot-oauth`, and `git status --short` must print nothing. Otherwise, stop and report the difference.
 
-Write down the database id and both namespace ids.
+Write down the database id (`uuid`) and both namespace ids (`id`).
 
 ## Stop: the human creates the sign-in app
 
