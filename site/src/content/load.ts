@@ -1,16 +1,18 @@
 // Builds the SiteData object from site/content/ at build time: site.yml
 // (metadata, links, hero), sections/*.md (prose sections), llms.txt (the
-// agent runbook) and images/. It runs in Node only — the Vite plugin in
+// agent runbook) and images/, plus the document `includesFrom` names, whose
+// blocks fill llms.txt. It runs in Node only — the Vite plugin in
 // vite.config.mts serves the result to the app as a virtual module, and
 // scripts/prerender.mts uses it for the generated files — so the browser
 // never parses YAML.
 //
 // Validation is strict: a missing field, a wrong type, an unknown key, an
-// unknown placeholder or a missing image fails the build with the file
-// and the path of the bad value.
+// unknown placeholder, a missing image or a bad include fails the build
+// with the file and the path of the bad value.
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parse as parseYaml } from "yaml";
+import { fillIncludes, readIncludes } from "../../../scripts/doc-includes.mts";
 import { imageSize } from "./image-size.ts";
 import { ContentError, parseBlocks, parseFrontMatter, parseSteps } from "./parse-markdown.ts";
 import {
@@ -233,6 +235,7 @@ export function loadSite({ root, version: versionOverride, analytics: analyticsO
     "usedOn",
     "footer",
     "analytics",
+    "includesFrom",
   ]);
   const url = r.url(top0, "url", "");
   if (!url.endsWith("/")) r.fail("url", "must end with /");
@@ -373,10 +376,21 @@ export function loadSite({ root, version: versionOverride, analytics: analyticsO
   const llmsFile = "content/llms.txt";
   const llmsPath = join(root, llmsFile);
   if (!existsSync(llmsPath)) throw new ContentError(`${llmsFile}: not found`);
-  const llms = fillPlaceholders(readFileSync(llmsPath, "utf8"), values, llmsFile);
+  const from = r.optStr(top, "includesFrom", "");
+  const includesFile = from === undefined ? undefined : resolve(root, from);
+  if (includesFile !== undefined && !existsSync(includesFile)) r.fail("includesFrom:", `${from} does not exist`);
+  // placeholders first, so included text is copied as written
+  let llms = fillPlaceholders(readFileSync(llmsPath, "utf8"), values, llmsFile);
   if (!llms.startsWith("# ")) throw new ContentError(`${llmsFile}: must start with a "# " title (llmstxt.org)`);
+  try {
+    // without includesFrom there are no blocks, so any reference fails
+    const blocks = includesFile === undefined ? new Map<string, string>() : readIncludes(readFileSync(includesFile, "utf8"), from!);
+    llms = fillIncludes(llms, llmsFile, blocks);
+  } catch (err) {
+    throw new ContentError((err as Error).message);
+  }
 
-  return { content, meta, llms };
+  return { content, meta, llms, ...(includesFile ? { includesFile } : {}) };
 }
 
 function loadSections(root: string, values: Record<string, string | undefined>): Partial<SiteContent> {

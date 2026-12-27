@@ -10,8 +10,13 @@
 #   {{version}}      the version, such as v0.1.0 (product.versionFrom)
 #
 # Inline text accepts `code`, **bold** and [links](https://example.com).
+#
+# llms.txt may also copy a marked block of the `includesFrom` document
+# with {{> name}} alone on a line. It must name every block.
 
 url: https://slingshot.andrewconnell.com/
+# the document whose marked blocks llms.txt copies, relative to site/
+includesFrom: ../docs/setup.md
 language: en-US
 title: "Slingshot: self-hosted shortlinks on Cloudflare, run by your agents"
 description: >-

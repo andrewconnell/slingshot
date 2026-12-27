@@ -17,3 +17,37 @@ Never ask for a token or a client secret in the chat, and never print, log or co
 ## Follow the setup guide
 
 Follow the [setup guide]({{repo}}/blob/main/docs/setup.md) in order. It uses `links.example.com` for the admin hostname and `go.example.com` for the shortlink domain. Stop for the person to sign in, to create the sign-in app and the tokens, and to enter secrets.
+
+{{> prerequisites}}
+
+{{> fork}}
+
+{{> start-at-release}}
+
+{{> enable-actions}}
+
+{{> cloudflare-resources}}
+
+{{> github-app}}
+
+{{> microsoft-app}}
+
+{{> tokens}}
+
+{{> secrets}}
+
+{{> set-ids}}
+
+{{> set-secrets}}
+
+{{> deploy}}
+
+{{> rate-limit}}
+
+{{> connect}}
+
+{{> attach-domain}}
+
+{{> check-link}}
+
+{{> update}}

@@ -1,4 +1,4 @@
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach } from "vitest";
@@ -43,8 +43,9 @@ afterEach(() => {
 });
 
 /**
- * A throwaway copy of content/ and public/ (and a package.json for
- * versionFrom), so a test can break one file and load the rest.
+ * A throwaway copy of content/ and public/ (and, beside it, a package.json
+ * for versionFrom and docs/setup.md for includesFrom), so a test can break
+ * one file and load the rest.
  */
 export function contentCopy(): { root: string; read: (rel: string) => string; write: (rel: string, text: string) => void; edit: (rel: string, from: string | RegExp, to: string) => void } {
   const base = mkdtempSync(join(tmpdir(), "site-content-"));
@@ -53,6 +54,8 @@ export function contentCopy(): { root: string; read: (rel: string) => string; wr
   cpSync(join(SITE_ROOT, "content"), join(root, "content"), { recursive: true });
   cpSync(join(SITE_ROOT, "public"), join(root, "public"), { recursive: true });
   writeFileSync(join(base, "package.json"), JSON.stringify({ version: "1.2.3" }));
+  mkdirSync(join(base, "docs"));
+  cpSync(join(SITE_ROOT, "..", "docs", "setup.md"), join(base, "docs", "setup.md"));
   const read = (rel: string) => readFileSync(join(root, rel), "utf8");
   const write = (rel: string, text: string) => writeFileSync(join(root, rel), text);
   const edit = (rel: string, from: string | RegExp, to: string) => {

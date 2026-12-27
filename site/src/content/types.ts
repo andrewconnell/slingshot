@@ -214,8 +214,13 @@ export type IconName = (typeof ICON_NAMES)[number];
 export interface SiteData {
   content: SiteContent;
   meta: SiteMeta;
-  /** The agent runbook, served as /llms.txt. Placeholders already filled in. */
+  /**
+   * The agent runbook, served as /llms.txt. Placeholders and includes
+   * are already filled in.
+   */
   llms: string;
+  /** Absolute path of the `includesFrom` document, for the dev server to watch. */
+  includesFile?: string;
 }
 
 export interface SiteMeta {

@@ -8,7 +8,13 @@ import { agentLinks, renderHead } from "./src/generate/head.ts";
 import { MARKERS } from "./src/generate/page.ts";
 
 const root = import.meta.dirname;
-const load = () => loadSite({ root, version: process.env.SITE_VERSION || undefined, analytics: analyticsEnv(process.env) });
+// The `includesFrom` document of the last good load, outside content/.
+let includesFile: string | undefined;
+const load = () => {
+  const data = loadSite({ root, version: process.env.SITE_VERSION || undefined, analytics: analyticsEnv(process.env) });
+  includesFile = data.includesFile;
+  return data;
+};
 const VIRTUAL_ID = "virtual:site-content";
 const RESOLVED_ID = `\0${VIRTUAL_ID}`;
 
@@ -29,14 +35,14 @@ function siteContent(): Plugin {
     resolveId: (id) => (id === VIRTUAL_ID ? RESOLVED_ID : undefined),
     load(id) {
       if (id !== RESOLVED_ID) return undefined;
-      this.addWatchFile(join(root, "content"));
       const { content } = load();
+      if (includesFile) this.addWatchFile(includesFile);
       return `export default ${JSON.stringify(content)};`;
     },
     configureServer(server) {
       server.watcher.add(join(root, "content"));
       server.watcher.on("change", (file) => {
-        if (!file.startsWith(join(root, "content"))) return;
+        if (!file.startsWith(join(root, "content")) && file !== includesFile) return;
         const mod = server.moduleGraph.getModuleById(RESOLVED_ID);
         if (mod) server.moduleGraph.invalidateModule(mod);
         server.ws.send({ type: "full-reload" });

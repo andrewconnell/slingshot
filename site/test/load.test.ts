@@ -1,4 +1,7 @@
+import { readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { readIncludes } from "../../scripts/doc-includes.mts";
 import { ContentError, fillPlaceholders, imageFile, loadSite } from "../src/content/load.ts";
 import { addScreenshot, contentCopy, realSite, SITE_ROOT } from "./helpers.ts";
 
@@ -172,6 +175,70 @@ describe("loadSite rejects bad content with a clear message", () => {
     const { rmSync } = await import("node:fs");
     rmSync(`${c.root}/content/llms.txt`);
     expect(() => loadSite({ root: c.root })).toThrow(/content\/llms.txt: not found/);
+  });
+});
+
+describe("loadSite includes", () => {
+  const guide = "../docs/setup.md";
+  const fork = readIncludes(readFileSync(join(SITE_ROOT, guide), "utf8"), guide).get("fork")!;
+
+  it("fills includes in llms.txt", () => {
+    const { llms } = realSite();
+    expect(llms).toContain(fork);
+    expect(llms).not.toContain("{{>");
+  });
+
+  it("fails on an unknown include", () => {
+    const c = contentCopy();
+    c.write("content/llms.txt", `${c.read("content/llms.txt")}\n{{> nope}}\n`);
+    expect(() => loadSite({ root: c.root })).toThrow(ContentError);
+    expect(() => loadSite({ root: c.root })).toThrow(/^content\/llms.txt: block "nope"/);
+  });
+
+  it("fails on an unused block", () => {
+    const c = contentCopy();
+    c.edit("content/llms.txt", "{{> fork}}\n", "");
+    expect(() => loadSite({ root: c.root })).toThrow(ContentError);
+    expect(() => loadSite({ root: c.root })).toThrow(/block "fork": is never referenced/);
+  });
+
+  it("leaves included text alone", () => {
+    const c = contentCopy();
+    const literal = "Keep {{version}}, {{nope}}, {{> fork}} and $& as written.";
+    c.write(guide, c.read(guide).replace("<!-- include:start fork -->\n", (marker) => `${marker}\`\`\`text\n${literal}\n\`\`\`\n`));
+    expect(loadSite({ root: c.root }).llms).toContain(literal);
+  });
+
+  it("works without includesFrom", () => {
+    const c = contentCopy();
+    c.edit("content/site.yml", /^includesFrom: .*\n/m, "");
+    c.write("content/llms.txt", "# Title\n\nNothing to include.\n");
+    expect(loadSite({ root: c.root }).llms).toBe("# Title\n\nNothing to include.\n");
+  });
+
+  it("fails on a reference without includesFrom", () => {
+    const c = contentCopy();
+    c.edit("content/site.yml", /^includesFrom: .*\n/m, "");
+    expect(() => loadSite({ root: c.root })).toThrow(ContentError);
+    expect(() => loadSite({ root: c.root })).toThrow(/content\/llms.txt: block "prerequisites": is not defined/);
+  });
+
+  it("fails on an includesFrom file that is missing", () => {
+    const c = contentCopy();
+    rmSync(join(c.root, guide));
+    expect(() => loadSite({ root: c.root })).toThrow(ContentError);
+    expect(() => loadSite({ root: c.root })).toThrow("content/site.yml: includesFrom: ../docs/setup.md does not exist");
+  });
+
+  it("reports a broken marker in the included file as a content error", () => {
+    const c = contentCopy();
+    c.edit(guide, "<!-- include:end fork -->", "");
+    expect(() => loadSite({ root: c.root })).toThrow(ContentError);
+    expect(() => loadSite({ root: c.root })).toThrow(/^..\/docs\/setup.md: block /);
+  });
+
+  it("names the included file, so the dev server can watch it", () => {
+    expect(realSite().includesFile).toBe(join(SITE_ROOT, guide));
   });
 });
 
