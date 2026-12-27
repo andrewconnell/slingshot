@@ -994,3 +994,33 @@ describe('compareObserved', () => {
     expect(compareObserved(ok(301, '/a%20b'), ok(301, '/a%20c')).hint).toBeNull();
   });
 });
+
+describe('verify --via with root and catch-all links', () => {
+  // Slingshot answers both from the domain's settings, always with 302
+  const covered = (status: number) => ({
+    shortio: onShortio('a', 'b', 'c', '', '*'),
+    routes: Object.fromEntries(
+      ['', '*'].flatMap((slug) => [
+        [shortio(slug), () => redirect(status, DEST)],
+        [viaUrl(slug), () => redirect(302, DEST)],
+      ]),
+    ),
+  });
+
+  it('passes them when the answers match', async () => {
+    const { deps } = setup(covered(302));
+    expect(await verify(via, deps)).toBe(0);
+    expect(deps.stdout).toEqual(['aconn.me: 5 slugs checked, 0 mismatches.']);
+  });
+
+  it('reports them when the answers differ', async () => {
+    const { deps } = setup(covered(301));
+    expect(await verify(via, deps)).toBe(1);
+    expect(deps.stdout).toContain(
+      `MISMATCH *: short.io 301 ${DEST} | slingshot 302 ${DEST}`,
+    );
+    expect(deps.stdout).toContain(
+      `MISMATCH (root): short.io 301 ${DEST} | slingshot 302 ${DEST}`,
+    );
+  });
+});

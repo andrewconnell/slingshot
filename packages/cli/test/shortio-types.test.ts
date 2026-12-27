@@ -1,6 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { parseShortioDomain, parseShortioLink } from '../src/shortio/types.ts';
+import { isCoveredSlug, parseShortioDomain, parseShortioLink } from '../src/shortio/types.ts';
 import { shortioDomain, shortioLink } from './fixtures/shortio.ts';
+
+describe('isCoveredSlug', () => {
+  it('covers only the root and catch-all slugs', () => {
+    expect(['', '*'].map(isCoveredSlug)).toEqual([true, true]);
+    expect([null, 'a', '**', '/'].map(isCoveredSlug)).toEqual([
+      false,
+      false,
+      false,
+      false,
+    ]);
+  });
+});
 
 describe('unparsable-date', () => {
   it.each([

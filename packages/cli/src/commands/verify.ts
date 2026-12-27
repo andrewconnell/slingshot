@@ -13,7 +13,7 @@ import type { Deps } from '../deps.ts';
 import { Pacer, RateLimitedError } from '../http.ts';
 import { isObj } from '../json.ts';
 import { noShortioDomain, shortioFromEnv } from '../shortio/client.ts';
-import { TRACKING_WARNING } from '../shortio/types.ts';
+import { isCoveredSlug, TRACKING_WARNING } from '../shortio/types.ts';
 import { slingshotFromEnv } from '../slingshot/client.ts';
 import { verifyDiscovery } from '../discovery/verify.ts';
 import {
@@ -198,8 +198,10 @@ function readExpected(
  * every slug imported from short.io, asking short.io on the domain and
  * Slingshot through the redirect Worker's verify hostname (before DNS
  * moves), and records short.io's answers; a short.io slug without an
- * imported Slingshot link is always a mismatch. Answers that are mostly
- * errors are not recorded. `--live` re-checks the live domain against
+ * imported Slingshot link is always a mismatch, except the root and
+ * catch-all links, which the domain's settings serve and which are
+ * compared like any other. Answers that are mostly errors are not
+ * recorded. `--live` re-checks the live domain against
  * that record after cutover. Any mismatch, failed request or short.io
  * link that cannot be checked exits 1; a host that keeps answering 429
  * stops the run with a RateLimitedError and nothing is written.
@@ -334,7 +336,7 @@ export async function verify(args: string[], deps: Deps): Promise<number> {
       limitedInARow = 0;
     }
     const { match, hint, accepted } = compareObserved(expected, actual);
-    if (recorded === null && !imported.has(slug)) {
+    if (recorded === null && !imported.has(slug) && !isCoveredSlug(slug)) {
       mismatches.push({ slug, expected, actual, hint: NOT_IMPORTED });
     } else if (!match) {
       mismatches.push({ slug, expected, actual, hint });
@@ -386,15 +388,16 @@ export async function verify(args: string[], deps: Deps): Promise<number> {
   await archive.writeJson([host, reportFile(report.mode)], report);
 
   for (const m of mismatches) {
+    const name = m.slug === '' ? '(root)' : m.slug;
     if (m.expected === null || m.actual === null) {
       deps.out(
-        `MISMATCH ${m.slug}: ${NOT_RECORDED_NOTE}`,
+        `MISMATCH ${name}: ${NOT_RECORDED_NOTE}`,
       );
       continue;
     }
     const hint = m.hint === null ? '' : ` (${m.hint})`;
     deps.out(
-      `MISMATCH ${m.slug}: short.io ${show(m.expected)} | slingshot ${show(m.actual)}${hint}`,
+      `MISMATCH ${name}: short.io ${show(m.expected)} | slingshot ${show(m.actual)}${hint}`,
     );
   }
   const kept = (n: number) => plural(n, 'link', 'links');

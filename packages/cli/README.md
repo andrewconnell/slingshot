@@ -54,7 +54,7 @@ Every command exits with a code from the [exit codes](#exit-codes) table. Migrat
 | `login [--api-url <url>] [--no-browser]` | Signs in through the browser. See [Sign in](#sign-in) | the credentials file |
 | `logout [--api-url <url>]` | Ends the sign-in and removes it from this computer. Exit `1` when the Worker could not be told; the stored sign-in is removed all the same | the credentials file |
 | `whoami [--api-url <url>]` | Checks the sign-in or API token and prints the account | nothing |
-| `inventory [--domain <host>]...` | Read-only. Lists slugs the routing rules would misread and short.io features Slingshot lacks. Exit `1` on any finding | the archive only |
+| `inventory [--domain <host>]...` | Read-only. Lists slugs the routing rules would misread and short.io features Slingshot lacks. Prints progress on stderr. Exit `1` on any finding | the archive only |
 | `import-links --domain <host> [--og fetch\|skip] [--dry-run]` | Creates or updates Slingshot links, keyed by short.io id. A second run writes only what changed | Slingshot links, the archive |
 | `probe-history --link <idString>` | Fetches one link's short.io statistics and checks they hold a daily series | the archive only |
 | `import-history --domain <host> [--breakdowns-only] [--refresh] [--interval-ms <n>]` | Imports click history for imported links. Needs a passing probe, unless `--breakdowns-only`. Resumable | Slingshot history, the archive |
@@ -154,6 +154,9 @@ Each record has TTL 3600, is not proxied, and carries the comment `Slingshot age
 
 `slingshot verify --domain <host> --discovery` checks what an agent finds. It resolves the three records through Cloudflare's DNS-over-HTTPS resolver (`https://cloudflare-dns.com/dns-query`, with DNSSEC data requested) and requires each to exist, to equal the record `domain attach` writes, and to be DNSSEC-validated (`AD` set). Then it runs the document checks above once. It needs `SLINGSHOT_API_URL` or `--api-url` (the same `https://<hostname>` rule, otherwise exit `2`) and no token or sign-in, reads nothing from short.io, and writes no file. It prints one `PASS` or `FAIL` line per check and a count, and exits `1` on any failure.
 
+> [!WARNING]
+> Do not run `--discovery` before `domain attach` has written the records. An early run makes public resolvers such as `1.1.1.1` cache a negative answer for the `_agents` names, for up to the zone's SOA minimum (30 minutes on Cloudflare). Until it expires, `--discovery` keeps failing although the records exist.
+
 ```console
 $ slingshot verify --domain b.example.test --discovery
 PASS SVCB _index._agents.b.example.test: 1 links.example.com. alpn="h2,h3" port=443 (DNSSEC validated)
@@ -176,7 +179,7 @@ b.example.test: 7 checks, 0 failures.
 | Code | Meaning |
 | --- | --- |
 | `0` | The command finished and found nothing to report |
-| `1` | The command ran and found problems: findings, mismatches, skipped or failed links, CSV rows with errors or refused, DNS-AID records not published or failed discovery checks, or a failed request |
+| `1` | The command ran and found problems: findings, mismatches, skipped links (other than short.io's root and catch-all links) or failed links, CSV rows with errors or refused, DNS-AID records not published or failed discovery checks, or a failed request |
 | `2` | Usage or configuration error: a bad flag, a missing secret or sign-in, a bad hostname |
 | `3` | Stopped by rate limiting. Run the same command again later to resume. `verify` starts again from the first slug |
 
@@ -201,13 +204,14 @@ Everything the CLI keeps from a migration goes in one directory, `./slingshot-ar
 
 ## Cutover runbook
 
-Run this once per domain, except the steps marked "once for all domains". Run `inventory` for every domain first.
+Run this once per domain, except the steps marked "once for all domains". Run `inventory` for every domain you are cutting over first.
 
 1. `slingshot whoami` confirms the API URL and the sign-in or token.
-1. `slingshot inventory` (all domains). It exits `1` when anything is reported. Work through every finding before you import:
+1. `slingshot inventory --domain b.example.test`, with `--domain` repeated for each domain you are cutting over. Without `--domain` it reads every short.io domain. It makes two short.io calls per link, one after the other, so several thousand links can take half an hour or more; it prints a running count on stderr. It exits `1` when anything is reported. Work through every finding before you import:
    - A slug finding (a slug the routing rules would misread): fix the routing first, or accept that the slug stops working at cutover.
    - A feature finding (a short.io feature Slingshot lacks): change the link on short.io, or accept that it imports as a plain redirect with a warning. An accepted feature keeps `inventory` at exit `1`.
    - A link the import will skip (see [what the import skips](#what-the-import-skips)): plan to handle it by hand before cutover.
+   - short.io's root link (empty slug) and catch-all link (`*`) are always listed as slug findings and keep `inventory` at exit `1`. They need no routing fix: set the domain's `rootDestination` and a redirect `fallback` to their destinations in the next step.
 
    Check the first real inventory for `unparsable-date`: an empty-string date from short.io counts as unparsable.
 1. Create the Slingshot domain. `curl` cannot use a stored sign-in, so this needs `SLINGSHOT_API_TOKEN`:
@@ -227,12 +231,12 @@ Run this once per domain, except the steps marked "once for all domains". Run `i
    1. Set the GitHub secret `CLOUDFLARE_WORKER_REDIRECT_VERIFY_HOSTNAME` to a hostname you control that is not a shortlink domain, for example `verify.example.test`: `gh secret set CLOUDFLARE_WORKER_REDIRECT_VERIFY_HOSTNAME --repo <owner>/slingshot`. `<owner>` is the GitHub account that holds the repo.
    1. Run a redirect deploy on `main`: `gh workflow run deploy-slingshot-redirect.yml -f force=true`. The secret reaches the Worker only through a deploy. `force=true` bypasses the release gate (ADR [0003](../../docs/adrs/0003-release-gated-deploys.md)) and deploys whatever is on `main`, unreleased commits included: make sure `main` holds nothing you do not want live, or cut a release first.
    1. `slingshot domain attach verify.example.test --verification-host`. It refuses a hostname that is a Slingshot domain when it can call the API: with `--api-url` or `SLINGSHOT_API_URL` set, and either `SLINGSHOT_API_TOKEN` or a stored sign-in. A stored sign-in is not found without the URL, and with neither the URL nor a token the check is skipped.
-1. `slingshot verify --domain b.example.test --via verify.example.test` until it reports no mismatch. If `inventory` lists `domain-tracking-integration` for the domain, clear its tracking fields in short.io first (see [verify](#verify)). Run `--via` only before DNS moves. It sends one `GET` per slug to short.io, which short.io may count as a click, so these probes can appear in short.io's counts and in the history a later `--refresh` imports.
-1. Right before cutover, run `import-links` again, then `import-history --refresh` to top up counts, then `verify --via` once more. The top-up runs first so the final probes do not land in the imported counts. The last `--via` refreshes `verify-expected.json` with the newest links. Cut over only when `import-links` exits `0`, or after you have handled every skipped and failed link by hand: `verify --via` reports each of them as a mismatch.
-1. `slingshot domain attach b.example.test --replace-records`. This is the cutover. It saves the address records it deletes and restores them itself if the attach fails. After `Attached`, it creates the domain's [agent discovery records](#agent-discovery-records) once the documents they name answer `200`. Right after a cutover the old CNAME's TTL and the new certificate often outlast its two-minute wait, so `Agent discovery records for b.example.test were not published` after `Attached` is expected: the attach succeeded. Run `slingshot domain attach b.example.test` again after a few minutes, until it prints `Created …` for the records or `already published`.
+1. `slingshot verify --domain b.example.test --via verify.example.test` until it reports no mismatch, or only ones you accept (see [verify](#verify)). If `inventory` lists `domain-tracking-integration` for the domain, clear its tracking fields in short.io first (see [verify](#verify)). Run `--via` only before DNS moves. It sends one `GET` per slug to short.io, which short.io may count as a click, so these probes can appear in short.io's counts and in the history a later `--refresh` imports.
+1. Right before cutover, run `import-links` again, then `import-history --refresh` to top up counts, then `verify --via` once more. The top-up runs first so the final probes do not land in the imported counts. The last `--via` refreshes `verify-expected.json` with the newest links. Cut over only when `import-links` exits `0` without a warning about the root or catch-all link (see [what the import skips](#what-the-import-skips)), or after you have handled every skipped and failed link by hand, and when `verify --via` reports no mismatch you have not accepted. `verify --via` reports each skipped or failed link as a mismatch, except a root or catch-all link whose answers match.
+1. `slingshot domain attach b.example.test --replace-records`. This is the cutover. It saves the address records it deletes and restores them itself if the attach fails. After `Attached`, it creates the domain's [agent discovery records](#agent-discovery-records) once the documents they name answer `200`. Right after a cutover the old CNAME's TTL and the new certificate often outlast its two-minute wait, so `Agent discovery records for b.example.test were not published` after `Attached` is expected: the attach succeeded. Run `slingshot domain attach b.example.test` again after a few minutes, until it prints `Created …` for the records or `already published`. A local resolver, such as a home router, can keep the old short.io CNAME for its full TTL, so the wait can time out on your machine although the domain is already cut over. If it keeps timing out, wait out that TTL and run the command again.
 1. Confirm DNS has moved before `--live`: the Custom Domain shows Active on the `slingshot-redirect` Worker's Domains & Routes in the Cloudflare dashboard, and both `dig +short b.example.test @1.1.1.1` and `dig +short b.example.test` (your own resolver, which `--live` uses) return Cloudflare addresses, not short.io's CNAME or the addresses in the `dns-records-before-attach-<timestamp>.json` snapshot. If your resolver still answers with short.io, wait out the old records' TTL.
 1. `slingshot verify --domain b.example.test --live`. Its probes reach the redirect Worker and are recorded as bot events. A `--live` run before DNS moves compares short.io with itself and passes, or fails on every link recorded from a tracking page. Either way it writes the live report, which then blocks `--via` and `import-links`.
-1. `slingshot verify --domain b.example.test --discovery`. Every check must pass. A `DNSSEC not validated` failure clears once DNSSEC is active on the zone.
+1. `slingshot verify --domain b.example.test --discovery`, but only after `domain attach` has printed `Created …` for the records or `already published` (see [check the records](#check-the-records) for why). Every check must pass. A `DNSSEC not validated` failure clears once DNSSEC is active on the zone.
 1. After the first cutover only, check [ADR 0011](../../docs/adrs/0011-shortlink-hostnames-are-custom-domains-outside-wrangler-config.md)'s assumption: run a redirect deploy, then `slingshot domain attach b.example.test` must print `already attached` and `Agent discovery records for b.example.test are already published.`, and `verify --live` must stay clean. The second line, with a passing `verify --discovery`, also confirms what the CLI's tests could not check against the real Cloudflare API: that the DNS record list returns the SVCB records' `content` as a string the CLI can compare, and that Cloudflare stored the SVCB `data.value` `alpn="h2,h3" port=443` as sent. If it reports a conflict on the `_index` or `_mcp` record it wrote, or an answer in an unexpected shape, open an issue: the CLI's record compare needs a fix, and the records themselves are fine when `verify --discovery` passes.
 1. After the last domain, delete the secret (`gh secret delete CLOUDFLARE_WORKER_REDIRECT_VERIFY_HOSTNAME --repo <owner>/slingshot`), run a redirect deploy, and delete the verify hostname's Custom Domain in the dashboard.
 
@@ -242,6 +246,15 @@ Run this once per domain, except the steps marked "once for all domains". Run `i
 ### What the import skips
 
 `import-links` skips a link and exits `1` when it has no slug, an invalid slug, a non-http destination, an unparsable date (`unparsable-date`), a password, or a special page. A skipped link is not on Slingshot and answers `404` after cutover unless you handle it by hand first. A skipped link that an earlier import created stays served by Slingshot, and the console says so.
+
+Two short.io links are skipped without causing exit `1`, because the Slingshot domain's settings serve them:
+
+| short.io link | Slug | Served by |
+| --- | --- | --- |
+| Root link | empty | `rootDestination`, or a redirect `fallback` when it is not set |
+| Catch-all link | `*` | a redirect `fallback` |
+
+They still count as skipped in the summary and in `import-report.json`. If the domain has no setting that serves one of them, `import-links` prints a warning on stderr. Set it to the link's destination on short.io before cutover. The exit code is still `1` when Slingshot serves an earlier import of the same short.io link under another slug.
 
 A link with a `redirectType` Slingshot does not support (`redirect-type-unsupported`) imports as `302` with a warning, and `inventory` flags it. Other features Slingshot lacks import as a plain redirect and show as warnings in `import-report.json`.
 
@@ -258,7 +271,7 @@ A link with a `redirectType` Slingshot does not support (`redirect-type-unsuppor
 ### Verify
 
 - `verify --via` refuses once a live report exists, because after cutover the domain answers from Slingshot and a new recording would hold Slingshot's own answers. Delete `<host>/verify-report-live.json` to record again on purpose.
-- `--via` checks every slug short.io lists for the domain as well as every imported slug. A short.io slug without an imported Slingshot link (skipped, failed, created on short.io after the import, or held by a link created in Slingshot) is a mismatch with the hint `no imported Slingshot link`, even when both answers agree. A short.io link that cannot be parsed or has no slug is reported and exits `1`. The recording holds every slug checked, so `--live` checks them too.
+- `--via` checks every slug short.io lists for the domain as well as every imported slug. A short.io slug without an imported Slingshot link (skipped, failed, created on short.io after the import, or held by a link created in Slingshot) is a mismatch with the hint `no imported Slingshot link`, even when both answers agree. The exceptions are short.io's root link (printed as `(root)`) and catch-all link (`*`), which the domain's `rootDestination` and `fallback` serve: they match when the answers match. Slingshot answers both with `302`, so a short.io `301`, `307` or `308` is a mismatch: change the link's redirect type on short.io, or accept the mismatch. A short.io link that cannot be parsed or has no slug is reported and exits `1`. The recording holds every slug checked, so `--live` checks them too.
 - The compare is strict: status and the raw `Location`, with two accepted differences, query order and tracking pages. Each has its own count in the output and its own slug list in the report. A mismatch that differs only in percent-encoding gets a hint and still counts.
 - **Query order.** Parameters with different keys may be in a different order, because the redirect Worker appends a link's UTM parameters in a fixed order. Repeated keys must keep their order, and each parameter's text must be equal.
 - **Tracking pages.** When a short.io domain has a tracking integration on (Google Analytics, Google Tag Manager, Facebook Pixel, AdRoll, TikTok), short.io answers each link with a `200` HTML page that redirects with `<meta http-equiv="refresh">`. `--via` records that URL, and any `301`, `302`, `307` or `308` from Slingshot to the same URL matches. The page hides short.io's redirect status, so `verify` cannot check it. To check it, clear the domain's tracking fields in short.io before `--via`. The migration loses the integration in any case. `inventory` and `verify --via` warn about such a domain.

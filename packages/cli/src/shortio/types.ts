@@ -50,6 +50,15 @@ export interface ShortioLink {
   features: LinkFeature[];
 }
 
+/**
+ * short.io's root link (`""`) and catch-all link (`*`). They never
+ * import: the Slingshot domain's `rootDestination` and `fallback` serve
+ * those requests.
+ */
+export function isCoveredSlug(slug: string | null): boolean {
+  return slug === '' || slug === '*';
+}
+
 function nonEmpty(x: unknown): x is string {
   return typeof x === 'string' && x !== '';
 }

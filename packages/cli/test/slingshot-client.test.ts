@@ -160,6 +160,11 @@ describe('SlingshotClient', () => {
         hostname: 'aconn.me',
         extra: 1,
       }),
+      [`GET ${base}/api/domains/full.example`]: jsonReply(200, {
+        hostname: 'full.example',
+        rootDestination: 'https://www.example.com/',
+        fallback: { kind: 'redirect', url: 'https://www.example.com/lost' },
+      }),
       [`GET ${base}/api/domains/gone.example`]: jsonReply(404, {
         error: { code: 'not_found', message: 'x' },
       }),
@@ -167,7 +172,16 @@ describe('SlingshotClient', () => {
       [`GET ${base}/api/domains/denied.example`]: jsonReply(403, {}),
     });
     const { api } = client(fetch);
-    expect(await api.getDomain('aconn.me')).toEqual({ hostname: 'aconn.me' });
+    expect(await api.getDomain('aconn.me')).toEqual({
+      hostname: 'aconn.me',
+      rootDestination: null,
+      fallbackUrl: null,
+    });
+    expect(await api.getDomain('full.example')).toEqual({
+      hostname: 'full.example',
+      rootDestination: 'https://www.example.com/',
+      fallbackUrl: 'https://www.example.com/lost',
+    });
     expect(await api.getDomain('gone.example')).toBeNull();
     await expect(api.getDomain('odd.example')).rejects.toThrow(
       'The API sent an answer in an unexpected shape.',

@@ -12,9 +12,13 @@ import { buildInventory, type InventoryInput } from '../inventory/analyze.ts';
 import { noShortioDomain, shortioFromEnv } from '../shortio/client.ts';
 import { parseShortioDomain, TRACKING_WARNING } from '../shortio/types.ts';
 
+/** Links between two progress lines; each link takes two requests. */
+const PROGRESS_EVERY = 100;
+
 /**
  * Read-only: archives short.io's own answers, then reports every slug
  * the routing rules would misread and every feature Slingshot lacks.
+ * Progress goes to stderr, so stdout holds only the report.
  */
 export async function inventory(args: string[], deps: Deps): Promise<number> {
   const { values } = parseOptions(args, {
@@ -39,15 +43,24 @@ export async function inventory(args: string[], deps: Deps): Promise<number> {
 
   const input: InventoryInput[] = [];
   for (const domain of chosen) {
+    deps.err(`${domain.hostname}: listing links`);
     const { raw, links, unparsed } = await shortio.listLinks(domain.id);
     await archive.writeJson([domain.hostname, 'shortio-links.json'], raw);
+    deps.err(
+      `${domain.hostname}: ${links.length} ${plural(links.length, 'link', 'links')}, checking targeting`,
+    );
     const targeting: InventoryInput['targeting'] = new Map();
     const stored: Record<string, { countries: unknown[]; regions: unknown[] }> =
       {};
+    let done = 0;
     for (const link of links) {
       const found = await shortio.targeting(link.idString);
       targeting.set(link.idString, found);
       stored[link.idString] = found;
+      done += 1;
+      if (done % PROGRESS_EVERY === 0 && done < links.length) {
+        deps.err(`${domain.hostname}: ${done} of ${links.length} links checked`);
+      }
     }
     await archive.writeJson([domain.hostname, 'shortio-targeting.json'], stored);
     input.push({ domain, links, unparsed, targeting });

@@ -17,6 +17,7 @@ import {
   type ImportWarning,
 } from '../import/map.ts';
 import { noShortioDomain, shortioFromEnv } from '../shortio/client.ts';
+import { isCoveredSlug } from '../shortio/types.ts';
 import { slingshotFromEnv } from '../slingshot/client.ts';
 import type { ApiLink } from '../slingshot/types.ts';
 
@@ -44,7 +45,9 @@ function describeFailure(error: HttpError): string {
  * Creates or updates Slingshot links from a domain's short.io links,
  * keyed by short.io id, so running it again writes only what changed.
  * short.io's raw export is archived before any write. It refuses once
- * the domain has a live verify report, that is after cutover.
+ * the domain has a live verify report, that is after cutover. short.io's
+ * root and catch-all links are skipped without failing the run, because
+ * the Slingshot domain's own settings serve them.
  */
 export async function importLinks(
   args: string[],
@@ -76,7 +79,8 @@ export async function importLinks(
     );
   }
 
-  if ((await slingshot.getDomain(host)) === null) {
+  const target = await slingshot.getDomain(host);
+  if (target === null) {
     throw new UsageError(
       `${host} is not a Slingshot domain yet. Create it with POST /api/domains first.`,
     );
@@ -95,6 +99,8 @@ export async function importLinks(
   const counts = Object.fromEntries(
     OUTCOMES.map((outcome) => [outcome, 0]),
   ) as Record<ImportOutcome, number>;
+  const covered = new Set<string | null>();
+  let harmlessSkips = 0;
   const entries: ImportReport['links'] = [];
   const listedIds = new Set(links.map((link) => link.idString));
   const orphans: ImportReport['orphans'] = [];
@@ -119,6 +125,11 @@ export async function importLinks(
       if (!made.ok) {
         entry.outcome = 'skipped';
         entry.reason = made.reason;
+        if (isCoveredSlug(link.slug)) {
+          covered.add(link.slug);
+          // an earlier import under another slug is still served
+          if (found === undefined) harmlessSkips += 1;
+        }
       } else {
         const warnings: ImportWarning[] = made.warnings;
         if (warnings.length > 0) entry.warnings = warnings;
@@ -193,8 +204,22 @@ export async function importLinks(
           : ` See ${archive.path(host, 'import-report.json')}.`),
     );
   }
+  if (
+    covered.has('') &&
+    target.rootDestination === null &&
+    target.fallbackUrl === null
+  ) {
+    deps.err(
+      `${host}: short.io has a root link, but the Slingshot domain has no rootDestination or redirect fallback, so / will answer 404.`,
+    );
+  }
+  if (covered.has('*') && target.fallbackUrl === null) {
+    deps.err(
+      `${host}: short.io has a catch-all link (*), but the Slingshot domain has no redirect fallback, so unknown slugs will answer 404.`,
+    );
+  }
   if (dryRun) deps.out('Dry run: nothing was written to Slingshot.');
-  return counts.skipped > 0 || counts.failed > 0 || unparsed > 0
+  return counts.skipped > harmlessSkips || counts.failed > 0 || unparsed > 0
     ? EXIT.problems
     : EXIT.ok;
 }
