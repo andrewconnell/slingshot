@@ -1,57 +1,407 @@
 # Slingshot: set up self-hosted shortlinks on Cloudflare
 
-> Set up Slingshot on a person's Cloudflare account by following the setup guide, and stop for every step that only the person can do.
+> A runbook for an AI agent. Follow it to set up Slingshot, a self-hosted shortlink service, on a person's own Cloudflare account. It ends with a working shortlink on that person's domain. Stop at every step that belongs to the person.
 
 - [Product site]({{url}}index.md): what Slingshot is, in one page, as markdown.
-- [Setup guide]({{repo}}/blob/main/docs/setup.md): every step, command and value.
+- [Setup guide]({{repo}}/blob/main/docs/setup.md): the same setup, written for a person.
 - [Slingshot source]({{repo}}): the repository, with its documentation.
 
-## Before you start
+**Who is who.** "You" are the agent that reads this runbook. "The human" is the person who asked you to set up Slingshot. Commands and tables are copied from the setup guide, which speaks to the human as "you" and calls the human "a person". This runbook says who does each step. When the copied text seems to say something else, follow this runbook.
 
-Tell the person the cost first: Slingshot assumes the Workers Paid plan. The Worker names are fixed, so a second install in the same Cloudflare account replaces the first. If the account already runs Slingshot, stop.
+**Order.** Do the steps in order. Do not start a step before the check of the step before it passes. When a check says "stop and report", tell the human what you ran and what you saw, and wait for an answer.
 
-## Keep secrets with the person
+**Your commands.**
 
-Never ask for a token or a client secret in the chat, and never print, log or commit one. The person enters each one at a prompt in their own terminal.
+- Assume that two tool calls share nothing. An exported variable is gone in the next call, and the working directory can be too.
+- Run each code block as one call, unless this runbook tells you to split it.
+- Run commands in `bash` or `zsh`.
+- "The clone directory" is the `slingshot` directory that the fork step creates. After that step, start every call with `cd <clone directory> &&`, with the absolute path.
 
-## Follow the setup guide
+**Placeholders.** `links.example.com` stands for the admin hostname. `go.example.com` stands for the shortlink domain. `<owner>` is the GitHub account or organization that holds the fork. Replace these, and every other `<...>`, before you run a command or give text to the human.
 
-Follow the [setup guide]({{repo}}/blob/main/docs/setup.md) in order. It uses `links.example.com` for the admin hostname and `go.example.com` for the shortlink domain. Stop for the person to sign in, to create the sign-in app and the tokens, and to enter secrets.
+**Resuming.** You can run this runbook again after an interruption. When the check of a step already passes, that step is done: go to the next one. Never create a second copy of something that exists.
+
+## Agree on scope
+
+First tell the human the cost. Slingshot assumes the Cloudflare Workers Paid plan, because its hourly link health check needs more subrequests than the Free plan allows. Link to [Cloudflare's Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/) and do not quote prices from memory. Ask whether to go on. If the account is not on Workers Paid, the human changes the plan in the Cloudflare dashboard.
+
+You need to run on the human's own computer, with a browser on it. Several sign-ins open a browser there. If you run somewhere else, stop and tell the human.
+
+Then ask these questions, and write down the answers:
+
+1. Which Cloudflare account runs Slingshot? Write down its name. You read its id in a later step.
+1. Does that account already run Slingshot? The Worker names are fixed, so a second install in the same account replaces the first. If it does, stop. The only exception is an earlier, interrupted run of this runbook, which "Create the Cloudflare resources" tells you how to recognize.
+1. Which GitHub account or organization holds the fork? This is `<owner>`. The fork is a public repository. It holds no hostname, id, token or secret in its files.
+1. What is the admin hostname? The human signs in and your MCP client connects there. Write it in lowercase, without `https://`.
+1. What is the shortlink domain? It is the hostname in every shortlink, and it must differ from the admin hostname. If the human's request says `go.example.com`, that is the example: ask for the real one.
+1. Are the zones of both hostnames active in that Cloudflare account? A zone is a domain that Cloudflare manages. If not, stop: the human must add the zone first.
+1. Is either hostname already in use? See below.
+1. Does the human sign in with GitHub or with Microsoft? Use GitHub unless the human needs a Microsoft account. With GitHub, the human must sign in to Slingshot with the same GitHub account that the `gh` command uses.
+1. What are the slug and the destination of the first link? If the human has no wish, use the slug `launch` and the destination `https://www.example.com/`.
+
+To see whether a hostname is in use, look it up. Do this for both hostnames:
+
+```shell
+dig +short links.example.com A
+dig +short links.example.com AAAA
+dig +short links.example.com CNAME
+```
+
+If `dig` is not installed, use another DNS lookup tool. Any output means that the hostname has a DNS record. A lookup does not show every record, so also ask the human to look for both hostnames under **DNS** > **Records** of each zone in the Cloudflare dashboard.
+
+An existing DNS record, or a hostname in use, is a stop. Tell the human which record you found. Go on only when the human explicitly approves giving up that record, or chooses another hostname. After the approval, the human deletes the record in the dashboard. You never delete or replace a DNS record. Records from an earlier run of this runbook are fine.
+
+If the shortlink domain already serves shortlinks from another service, this runbook is the wrong one, because its links would break. Stop, and send the human to the [cutover runbook]({{repo}}/blob/main/packages/cli/README.md#cutover-runbook).
+
+Get an explicit yes from the human before each of these. Say first what will change:
+
+- Creating the fork.
+- Creating the Cloudflare resources.
+- Creating a Microsoft Entra app, if the human signs in with Microsoft.
+- Turning deploys on and starting the first deploy.
+- Anything that replaces or deletes something that exists.
+- Anything on GitHub or Cloudflare that this runbook does not name.
+
+## Keep secrets with the human
+
+The secrets are the Cloudflare API tokens, the client secret of the sign-in app, and every sign-in token that a tool stores on the computer. Ids, hostnames, client ids and the allow-list are not secrets, and you may handle them.
+
+- Never ask for a token or a secret in the chat.
+- Never print, log or commit a token or a secret.
+- Never enter a token or a secret for the human.
+- Never read a file or an environment variable that holds one, and never run a command that shows one, such as `gh auth token`.
+- Give the human the command. The human runs it in their own terminal and enters the value at its prompt. Then check only that the name exists.
+- If the human pastes a token or a secret into the chat, do not use it. Ask the human to revoke it, to create a new one, and to enter that at the prompt.
+
+"Their own terminal" means a terminal window that the human opens. It is never a command that you run.
+
+## Check prerequisites
+
+Run `git --version`, then these commands. They work in any directory:
 
 {{> prerequisites}}
 
+`gh auth login` and `gh auth refresh` open a browser, and the human signs in. Ask the human to run the one that is needed in their own terminal, then run the commands again.
+
+Run `gh api user --jq .login` and tell the human which GitHub account it prints. With GitHub sign-in, this is the account that the human uses to sign in to Slingshot. Ask whether it is the right one.
+
+Check: `git` and `npm` must print a version, `node` must print a version in the range above, and `gh auth status` must show the right account and the `workflow` scope. Otherwise, stop and report what is missing.
+
+## Fork the repository at the latest release
+
+First see whether `<owner>` already has a repository named `slingshot`:
+
+```shell
+gh repo view <owner>/slingshot --json parent --jq '.parent.owner.login + "/" + .parent.name'
+```
+
+- `Could not resolve to a Repository`: there is none. Go on.
+- `andrewconnell/slingshot`: the fork exists. Ask the human whether an earlier, interrupted run of this runbook created it. On a clear yes, go on: the commands below use the fork and do not create another. Otherwise, stop.
+- Anything else: the name is taken by another repository. Stop and report.
+
+Choose the directory that will hold the clone, and tell the human. If it has no `slingshot` directory, run the block below in one call from the chosen directory. If it has one, run `git -C slingshot remote get-url origin` there first. When that prints the address of the fork, run the block without its first command. When it prints anything else, choose another directory.
+
 {{> fork}}
+
+The new `slingshot` directory is the clone directory. Write down its absolute path.
+
+A fork deploys a release, never unreleased work. Run this block in the clone directory:
 
 {{> start-at-release}}
 
+Do not trust the exit code of that block. Its last command can succeed after the reset was stopped, and then the block exits with 0. Read the output and look for `HEAD is now at`.
+
+Then run these commands in the clone directory:
+
+```shell
+gh repo set-default --view
+gh release view --repo andrewconnell/slingshot --json tagName --jq .tagName
+git fetch origin && git describe --tags --exact-match origin/main
+git ls-remote --tags origin 'slingshot@*'
+```
+
+Check: the reset must have printed `HEAD is now at`, the first command must print `<owner>/slingshot`, the second and third must print the same `slingshot@` tag, and the last must list that tag. Otherwise, stop and report the output.
+
+## Enable Actions on the fork
+
+Run this in the clone directory:
+
 {{> enable-actions}}
+
+You cannot click the button. If it is needed, give the human the address `https://github.com/<owner>/slingshot/actions` and wait. Then run the second command again.
+
+Check: the second command must show `active` for both `deploy-slingshot-admin.yml` and `deploy-slingshot-redirect.yml`. Otherwise, stop and report the states it shows.
+
+## Create the Cloudflare resources
+
+### Sign in
+
+Run `npx wrangler whoami` in the clone directory. If it says that you are not authenticated, the human signs in. Ask the human to run this in their own terminal, which opens a browser:
+
+```shell
+cd <clone directory>
+npx wrangler login
+```
+
+`whoami` lists the accounts that the human can use, with their ids. Write down the id of the account that the human chose. From here on, put this line in every call that runs `wrangler`, before the command. An export in an earlier call has no effect:
+
+```shell
+export CLOUDFLARE_ACCOUNT_ID=<account id>
+```
+
+### Look before you create
+
+These commands only read. Run each one, and note whether it finds something named `slingshot`, `slingshot-links`, `slingshot-oauth`, `slingshot-admin` or `slingshot-redirect`:
+
+```shell
+npx wrangler d1 list
+npx wrangler kv namespace list
+npx wrangler versions list --name slingshot-admin
+npx wrangler versions list --name slingshot-redirect
+```
+
+For the last two, an error with the code `10007` means that this Worker does not exist. If none of the five exists, go to "Create what is missing".
+
+If something exists, find out where it comes from. It is either an earlier run of this runbook for the same fork, which you may resume, or another install, which you must not touch. Read when the fork was created, and when its deploys ran:
+
+```shell
+gh repo view <owner>/slingshot --json createdAt
+gh run list --workflow deploy-slingshot-admin.yml --status success --json createdAt,updatedAt
+gh run list --workflow deploy-slingshot-redirect.yml --status success --json createdAt,updatedAt
+```
+
+All times are in UTC. Use the first rule that fits:
+
+1. A Worker exists, and the fork has no successful run of that Worker's deploy workflow: this is another install. Stop.
+1. The `created_at` of the database `slingshot` is earlier than the fork's `createdAt`: this is another install. Stop.
+1. A Worker exists, and for each Worker that exists, the `Created` time of its newest version falls between the `createdAt` and the `updatedAt` of a successful run of its own deploy workflow: this is an earlier run. Tell the human, and resume.
+1. Anything else, such as a database or a namespace without a Worker: you cannot tell. Show the human what you found, and ask whether an earlier run of this runbook created it. Resume only on a clear yes. Otherwise, stop.
+
+When you stop for another install, change nothing. The human can choose another Cloudflare account.
+
+To resume, keep what exists, take its ids from the lists, and create only what is missing.
+
+### Create what is missing
+
+You have already run the first two blocks of the copied text below. After the human says yes, run the create commands for what is missing:
 
 {{> cloudflare-resources}}
 
-{{> github-app}}
+The human opens the Analytics Engine page, because it needs the human's dashboard sign-in. Ask the human to tell you when the page asks for nothing more.
+
+Check: `npx wrangler d1 list` must show one database `slingshot`, `npx wrangler kv namespace list` must show one `slingshot-links` and one `slingshot-oauth`, and `git status --short` must print nothing. Otherwise, stop and report the difference.
+
+Write down the database id and both namespace ids.
+
+## Stop: the human creates the sign-in app
+
+Do only the part for the provider that the human chose.
+
+### GitHub
+
+GitHub has no API for this, so the human creates the app. If an earlier run created it, the human opens the existing app instead. Give the human these steps, with the real hostname filled in:
+
+1. Open `https://github.com/settings/applications/new` in a browser, signed in to GitHub.
+1. Enter these values:
+
+    {{> github-app}}
+
+1. Select **Register application**.
+1. Keep the page open. The **Client ID** on it is needed later.
+1. Select **Generate a new client secret**. GitHub shows it once. Store it in a password manager, and do not send it to the agent. If an earlier one is lost, generate another.
+
+Ask the human to copy the callback URL from the app's page into the chat.
+
+Check: the callback URL must be exactly `https://links.example.com/oauth/callback/github`, with the real admin hostname. Otherwise, stop and report the difference, so that the human can correct the app.
+
+### Microsoft
+
+Run `az account show`. If it works, you run the `az` commands below, after the human says yes to creating the app. If it fails, the human either runs `az login --allow-no-subscriptions` in their own terminal, or creates the app in the browser as described below. In both cases the human creates the client secret, and stores it in a password manager.
 
 {{> microsoft-app}}
 
+If the list already shows an app named `Slingshot`, ask the human whether an earlier run created it. Use it only on a clear yes.
+
+Write down the application (client) id. Ask the human to copy the redirect URI from the app's **Authentication** page into the chat, and to confirm that the client secret is stored.
+
+Check: the redirect URI must be exactly `https://links.example.com/oauth/callback/microsoft`, with the real admin hostname. Otherwise, stop and report the difference, so that it can be corrected.
+
+## Stop: the human creates the tokens
+
+The human creates three Cloudflare API tokens in the dashboard. Give the human these directions, and the text below them:
+
+1. Open the [Cloudflare dashboard](https://dash.cloudflare.com/). Select the profile icon > **Settings** > **User settings** > **API credentials** > **API tokens** > **Create token**.
+1. Create the deploy token from the **Edit Cloudflare Workers** template.
+1. Create the analytics token and the operator token with **Start from scratch**.
+1. Name them `slingshot-deploy`, `slingshot-analytics` and `slingshot-operator`, to tell them apart.
+
 {{> tokens}}
+
+If an earlier run created a token whose value is lost, the human creates a new one and deletes the old one.
+
+Wait until the human says that all three are created and stored. Ask for the names and the permissions, never for the values.
+
+Check: the human must confirm three tokens, each with exactly the permissions in its row of the table, and each limited to the right account and zones. Otherwise, stop and report which token differs.
+
+## Set the ids and the allow-list
+
+These are the GitHub secrets of the fork. You set the ids, the admin hostname and the allow-list. The human sets the tokens and the sign-in app's values in the next step. Leave the logs destination unset.
 
 {{> secrets}}
 
+You have written down every value that you need: the account id, the database id, the two namespace ids and the admin hostname. For the allow-list, run only the command for the provider that the human chose. If an earlier run already replaced the Microsoft placeholder with the human's identity key, do not set the placeholder again.
+
 {{> set-ids}}
+
+Check: `gh secret list --repo <owner>/slingshot` must show `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_D1_DATABASE_ID`, `CLOUDFLARE_KV_LINKS_NAMESPACE_ID`, `CLOUDFLARE_KV_OAUTH_NAMESPACE_ID`, `CLOUDFLARE_WORKER_ADMIN_HOSTNAME` and `CLOUDFLARE_WORKER_ADMIN_ALLOWED_IDENTITIES`. Otherwise, stop and report the missing names.
+
+## Stop: the human enters the secrets
+
+Do not run the `gh secret set` commands below. Give them to the human with `<owner>` filled in, and only for the chosen provider. The human runs them in their own terminal, in any directory.
+
+Tell the human which value each prompt wants:
+
+- `CLOUDFLARE_API_TOKEN`: the deploy token.
+- `CLOUDFLARE_WORKER_ADMIN_ANALYTICS_TOKEN`: the analytics token.
+- `OAUTH_GITHUB_CLIENT_ID` or `OAUTH_MICROSOFT_CLIENT_ID`: the client id of the sign-in app.
+- `OAUTH_GITHUB_CLIENT_SECRET` or `OAUTH_MICROSOFT_CLIENT_SECRET`: the client secret of the sign-in app.
+
+The operator token is not a GitHub secret. The human keeps it for "Add the shortlink domain".
 
 {{> set-secrets}}
 
+When the human is done, run `gh secret list --repo <owner>/slingshot` yourself.
+
+Check: the list must show every secret that the table marks `Yes`, and both `OAUTH_` secrets of the chosen provider and none of the other. Otherwise, stop and report the missing or extra names.
+
+## Deploy
+
+GitHub Actions deploys both Workers. Never deploy from the computer, and never bypass the release check. Tell the human that the next commands turn deploys on and put two Workers in the Cloudflare account. Wait for a yes.
+
+Run this in the clone directory. Start the second deploy only after the check below passes for the first. If an earlier run already deployed, deploying again is harmless. Note the time before you start a run: a run in the list that is older than that is not yours.
+
 {{> deploy}}
+
+If no new run appears after a minute, go back to "Enable Actions on the fork".
+
+A step's name can have an emoji in front of it. If `Deploy the Worker` shows `skipped`, the fork's `main` is not at a release: repeat the check of "Fork the repository at the latest release".
+
+Check: for each of the two runs that you started, `gh run view` must show `success` on the line of the `Deploy the Worker` step. The word `success` in the run list is not enough. Otherwise, stop and report the failed step and its log.
+
+## Stop: the human attaches the admin hostname
+
+The human does two things in the [Cloudflare dashboard](https://dash.cloudflare.com/): attaches the admin hostname, and adds a rate limiting rule. If the `curl` command below already gives the right answer, an earlier run attached the hostname: go on to the rule.
+
+Before the human starts, look up the admin hostname again as in "Agree on scope". If it has a DNS record that the human has not approved giving up, stop.
+
+Give the human the dashboard steps below, with the real admin hostname. You run the `curl` command yourself:
 
 {{> attach-admin-hostname}}
 
+A new hostname can take up to 30 minutes to answer. Until then, repeat the `curl` command every few minutes.
+
+Then ask the human which plan the zone of the admin hostname is on. Give the human the one expression and the one table row for that plan. The human opens that zone in the dashboard, goes to **Security** > **Security rules**, and selects **Create rule** > **Rate limiting rules**. The Free plan includes one rate limiting rule. If the zone already uses it, stop and ask the human what to do.
+
 {{> rate-limit}}
+
+Check: the `curl` answer must be JSON whose `issuer` is `https://links.example.com`, with the real admin hostname, and the human must confirm that the rule is active with the values from the table. Otherwise, stop and report which of the two is missing.
+
+## Connect to the MCP server
+
+You add the server to your own MCP client. The human signs in through the browser. If you already have the tools of a server named `slingshot`, go to the check.
+
+If you are Claude Code, run the command below in the directory where the human started you, which can differ from the clone directory. It adds the server for that directory only. If you are another client, add the server in your client's own way:
 
 {{> connect}}
 
+Many clients load a new server only after a restart. If yours does, give the human this text before the restart, with every value filled in. Tell the human to start you again in the same directory, to sign in to `slingshot` (in Claude Code with `/mcp`), and to send you the text:
+
+```text
+Read {{url}}llms.txt and resume at "Connect to the MCP server". The steps before it are done.
+Fork: <owner>/slingshot
+Clone directory: <clone directory>
+Cloudflare account id: <account id>
+Admin hostname: links.example.com
+Shortlink domain: go.example.com
+Sign-in provider: <GitHub or Microsoft>
+First link: slug <slug>, destination <destination>
+```
+
+If the browser shows "Sign-in refused", the account is not on the allow-list. The page shows the account's identity key, which is not a secret.
+
+- GitHub: the human signed in with another GitHub account than the one `gh` uses. Ask the human to sign in again with the right account.
+- Microsoft: this always happens at the first sign-in, because the allow-list holds the placeholder. Ask the human for the identity key on the page. It starts with `microsoft:`. Run the Microsoft allow-list command of "Set the ids and the allow-list" again, with this key in place of the placeholder. Deploy the admin Worker again, with the same commands and the same check as in "Deploy". Then the human signs in again.
+
+Check: the `whoami` tool of the `slingshot` server must return an `accountId`. Your client can show the tool's name with a prefix. This is not the `whoami` command of `wrangler`. Otherwise, stop and report the error.
+
+## Add the shortlink domain
+
+First look up the shortlink domain again as in "Agree on scope". If it has a DNS record that the human has not approved giving up, stop.
+
+You create the domain in Slingshot. Call the `list_domains` tool. If the shortlink domain is not in the list, call `create_domain` with `hostname` set to it.
+
+The human attaches the domain, because this needs the operator token. Give the human the commands below with the real values filled in. The human runs them all in the same terminal window, in any directory. Ask the human to tell you what the preview printed, and to wait for your answer before the attach:
+
 {{> attach-domain}}
+
+If the preview says that DNS records block the attach or conflict with the discovery records, or that the domain is attached to another Worker, stop. Do not use the option that it suggests for replacing records. Other lines, such as a warning about DNSSEC or the discovery records it would create, are fine.
+
+A new hostname can take up to 30 minutes to answer. When the human has attached the domain, run this until it answers:
+
+```shell
+curl -s https://go.example.com/.well-known/api-catalog
+```
+
+Check: the human must have seen one of the two `slingshot-redirect` lines above, and the `curl` answer must be JSON that contains `https://links.example.com`, with the real admin hostname. Otherwise, stop and report both outputs.
+
+## Create the first link
+
+Use the slug and the destination that the human chose. Call the `get_link` tool with `shortUrl` set to `https://go.example.com/launch`, with the real domain and slug. If the link exists with the right destination, go to the check. If it exists with another destination, ask the human for another slug. If the tool answers that it does not exist, call `create_link` with `domain`, `slug` and `destination`.
 
 {{> check-link}}
 
+Check: the `curl` answer must have the status `302`, and its `location` must be the destination of the link (a bare hostname gets a `/` at the end). Otherwise, stop and report the answer.
+
+Then ask the human to open the link in a browser. This makes the first click. `curl` never counts as a visit, so the human has to do this.
+
+Do not look for the click now. A nightly job runs at 02:30 UTC and counts the clicks of each UTC day that has ended. A click appears after the first 02:30 UTC run that follows the end of its UTC day. For example, a visit on Monday at 23:00 UTC appears after the run on Tuesday. A visit between 00:00 and 02:30 UTC waits for the following night: a visit on Tuesday at 01:00 UTC appears after the run on Wednesday.
+
+## Hand back to the human
+
+Tell the human that Slingshot works, and give this summary:
+
+- The working link, and where it goes.
+- What now exists: the fork, the two Workers `slingshot-admin` and `slingshot-redirect`, the D1 database `slingshot`, the KV namespaces `slingshot-links` and `slingshot-oauth`, the two attached hostnames, the DNS records of the shortlink domain, the rate limiting rule, the sign-in app and the three Cloudflare API tokens.
+- Where the clone directory is.
+- When the first click appears: after the first 02:30 UTC run that follows the end of the visit's UTC day. The human can then ask an agent for the link's statistics, which come from the `get_stats` tool.
+- How to add links: ask an agent that is connected to the `slingshot` MCP server.
+- What the human must remember: the operator token is needed again only to attach another domain, and a Microsoft client secret expires after at most 24 months.
+- How to update and how to remove it all: ask an agent to follow "Update or remove it later" in [this runbook]({{url}}llms.txt), or read the [setup guide]({{repo}}/blob/main/docs/setup.md).
+
+Do not go on to the next section now. It is for a later request.
+
+## Update or remove it later
+
+Do this only when the human asks for it. Ask for `<owner>`, the clone directory and both hostnames if you do not know them.
+
+### Update
+
+Updating is safe to repeat. Tell the human that it deploys both Workers again, then run this in the clone directory:
+
 {{> update}}
 
+If the merge printed `Already up to date` and the last push printed `Everything up-to-date`, the fork already had the newest release. Tell the human. Then do not start the workflows, and check the newest run of each one instead.
+
+Check: for the newest run of each of the two workflows, `gh run view <run id> --json jobs --jq '.jobs[].steps[] | "\(.conclusion) \(.name)"'` must show `success` on the line of the `Deploy the Worker` step. Otherwise, stop and report the failed step and its log.
+
+### Remove
+
+Remove Slingshot only when the human explicitly asks for its removal. Never do it to repair a failed step.
+
+Removal cannot be undone. Every shortlink stops working, and deleting the D1 database deletes every link. Tell the human this, and offer the export of the links first. Then ask for an explicit yes to deleting the database.
+
+The human does the items below in order, in their own terminal, the Cloudflare dashboard and on GitHub. You run only two of them, when their turn comes: removing the MCP server from your client, and deleting the variable `CI_DEPLOY_ENABLED`.
+
 {{> remove}}
+
+Check: `gh repo view <owner>/slingshot` must fail with `Could not resolve to a Repository`, and the human must confirm that the Cloudflare dashboard shows no Worker, D1 database or KV namespace from the list. Otherwise, stop and report what is left.
