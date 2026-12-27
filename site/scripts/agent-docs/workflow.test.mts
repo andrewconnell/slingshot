@@ -1,11 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { load as yamlLoad } from 'js-yaml';
 
-// Guards for the four site workflows. js-yaml comes from the repo's
-// root, whose `npm run test:scripts` runs this file.
+// Guards for the four site workflows, and for who may write to Pages in
+// any workflow. js-yaml comes from the repo's root, whose
+// `npm run test:scripts` runs this file.
 
 const WORKFLOWS = resolve(import.meta.dirname, '../../../.github/workflows');
 
@@ -14,7 +15,7 @@ interface Step {
   run?: unknown;
   shell?: string;
 }
-type Permissions = Record<string, string>;
+type Permissions = Record<string, string> | 'read-all' | 'write-all';
 interface Job {
   if?: unknown;
   uses?: string;
@@ -48,6 +49,15 @@ const CONDITIONS = {
   [MONITOR]: SWITCH,
 };
 
+const workflowFiles = () => readdirSync(WORKFLOWS).filter((file) => /\.ya?ml$/.test(file));
+
+// A new site workflow must come here, with its condition, or it could
+// publish or scan with the switch off.
+test('every site-*.yml workflow is covered here', () => {
+  const site = workflowFiles().filter((file) => file.startsWith('site-'));
+  assert.deepEqual(site.sort(), Object.keys(CONDITIONS).sort());
+});
+
 for (const [file, condition] of Object.entries(CONDITIONS)) {
   test(`${file}: every job waits for the publishing switch`, () => {
     const jobs = Object.entries(load(file).jobs);
@@ -78,6 +88,20 @@ test('only the deploy and monitor jobs can write', () => {
   });
 });
 
+// A job without its own permissions gets the workflow's.
+test('no other job in any workflow can write to Pages', () => {
+  const writers = workflowFiles().flatMap((file) => {
+    const workflow = load(file);
+    return Object.entries(workflow.jobs)
+      .filter(([, job]) => {
+        const granted = job.permissions ?? workflow.permissions;
+        return granted === 'write-all' || (typeof granted === 'object' && granted?.pages === 'write');
+      })
+      .map(([name]) => `${file} ${name}`);
+  });
+  assert.deepEqual(writers, [`${PAGES} deploy`]);
+});
+
 test('the live site is scanned after each deploy', () => {
   assert.equal(load(PAGES).jobs['agent-checks']?.uses, `./.github/workflows/${CHECKS}`);
 });
@@ -99,6 +123,8 @@ test('test-site.yml runs when a file the site is checked against changes', () =>
     'CHANGELOG.md',
     'LICENSE',
     'SECURITY.md',
+    '.github/workflows/deploy-slingshot-admin.yml',
+    '.github/workflows/deploy-slingshot-redirect.yml',
     `.github/workflows/${TEST}`,
   ]) {
     assert.ok(paths.includes(path), `pull_request paths miss ${path}`);

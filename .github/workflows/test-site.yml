@@ -38,6 +38,9 @@ on:
       - 'SECURITY.md'
       # the page repeats its claims
       - 'README.md'
+      # the runbook names these two workflows and their deploy step
+      - '.github/workflows/deploy-slingshot-admin.yml'
+      - '.github/workflows/deploy-slingshot-redirect.yml'
       - '.github/workflows/test-site.yml'
   push:
     branches: [main]
@@ -58,6 +61,9 @@ on:
       - 'SECURITY.md'
       # the page repeats its claims
       - 'README.md'
+      # the runbook names these two workflows and their deploy step
+      - '.github/workflows/deploy-slingshot-admin.yml'
+      - '.github/workflows/deploy-slingshot-redirect.yml'
       - '.github/workflows/test-site.yml'
   workflow_dispatch:
     inputs:
