@@ -14,7 +14,7 @@ paths:
 
 1. On Cloudflare, create a D1 database, two KV namespaces and three API tokens: one for deploys, one for analytics and one for your own terminal. Create a sign-in app on GitHub or Microsoft.
 
-1. Save these as GitHub secrets on your fork: the ids, the admin hostname, the allow-list of who may sign in, the deploy and analytics tokens, and the sign-in app's client id and secret. Then run the two deploy workflows.
+1. Save these as GitHub secrets on your fork: the ids, the admin hostname, the allow-list of who may sign in, the deploy and analytics tokens, and the sign-in app's client id and secret. Then turn deploys on, and run the two deploy workflows.
 
 1. In the Cloudflare dashboard, attach your admin hostname, such as `links.example.com`, and add a rate limiting rule for its public endpoints.
 
