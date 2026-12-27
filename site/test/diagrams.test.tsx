@@ -39,6 +39,11 @@ describe("the committed drawings", () => {
     }
   });
 
+  it("has no drawing without a source", () => {
+    const committed = readdirSync(join(SITE_ROOT, "content", "images")).filter((f) => /^diagram-.*\.svg$/.test(f));
+    expect(committed.sort()).toEqual(drawings.map((d) => d.name).sort());
+  });
+
   it("every SVG stands alone", () => {
     for (const { name, svg } of drawings) {
       expect(svg, name).not.toMatch(/<script|<foreignObject|@import/i);

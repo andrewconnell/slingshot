@@ -5,6 +5,10 @@
 // measured in that same font: it is loaded before anything is drawn.
 //
 //   npm run diagrams    (then commit content/images/diagram-*.svg)
+//
+// Run it by hand after a change to the Mermaid version, the font or this
+// tool too: the hash in each SVG covers only the source and the theme,
+// so no test notices that those drawings are stale.
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright-core";

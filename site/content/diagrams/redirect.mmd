@@ -6,7 +6,7 @@ flowchart TD
   save["Copy it to KV in the background"]
   redirect["Redirect to the destination"]
   missing["Domain fallback or 404"]
-  events[("Analytics Engine")]
+  events[("Analytics<br/>Engine")]
 
   visitor --> worker --> kv
   kv -->|"yes"| redirect

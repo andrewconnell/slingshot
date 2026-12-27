@@ -20,7 +20,10 @@ function fence(value: string, language = ""): string {
   return `${ticks}${language}\n${value}\n${ticks}`;
 }
 
-/** The Mermaid source, which agents read and GitHub draws, then its description. */
+/**
+ * The Mermaid source, which agents read and GitHub draws, then its
+ * description.
+ */
 function diagramBlocks({ image, source }: DiagramAsset): string[] {
   return [fence(source, "mermaid"), image.alt];
 }

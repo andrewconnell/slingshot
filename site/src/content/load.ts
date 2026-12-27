@@ -1,10 +1,10 @@
 // Builds the SiteData object from site/content/ at build time: site.yml
 // (metadata, links, hero), sections/*.md (prose sections), llms.txt (the
-// agent runbook), diagrams/ and images/, plus the document `includesFrom` names, whose
-// blocks fill llms.txt. It runs in Node only — the Vite plugin in
-// vite.config.mts serves the result to the app as a virtual module, and
-// scripts/prerender.mts uses it for the generated files — so the browser
-// never parses YAML.
+// agent runbook), diagrams/ and images/, plus the document
+// `includesFrom` names, whose blocks fill llms.txt. It runs in Node
+// only — the Vite plugin in vite.config.mts serves the result to the app
+// as a virtual module, and scripts/prerender.mts uses it for the
+// generated files — so the browser never parses YAML.
 //
 // Validation is strict: a missing field, a wrong type, an unknown key, an
 // unknown placeholder, a missing image or a bad include fails the build
