@@ -100,6 +100,36 @@ describe('inventory', () => {
     ]);
   });
 
+  const many = (n: number) =>
+    Array.from({ length: n }, (_, i) =>
+      shortioLink({ idString: `l${i}`, path: `s${i}` }),
+    );
+
+  it('prints progress per domain on stderr', async () => {
+    const { deps } = setup({
+      domains: [domainA, domainB],
+      links: { 101: many(201), 202: many(1) },
+    });
+    await inventory([], deps);
+    expect(deps.stderr).toEqual([
+      'aconn.me: listing links',
+      'aconn.me: 201 links, checking targeting',
+      'aconn.me: 100 of 201 links checked',
+      'aconn.me: 200 of 201 links checked',
+      'other.example: listing links',
+      'other.example: 1 link, checking targeting',
+    ]);
+  });
+
+  it('prints no running count after the last link', async () => {
+    const { deps } = setup({ domains: [domainA], links: { 101: many(100) } });
+    await inventory([], deps);
+    expect(deps.stderr).toEqual([
+      'aconn.me: listing links',
+      'aconn.me: 100 links, checking targeting',
+    ]);
+  });
+
   it('keeps every archive file private', async () => {
     const { deps } = setup();
     await inventory([], deps);

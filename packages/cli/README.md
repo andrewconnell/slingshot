@@ -54,7 +54,7 @@ Every command exits with a code from the [exit codes](#exit-codes) table. Migrat
 | `login [--api-url <url>] [--no-browser]` | Signs in through the browser. See [Sign in](#sign-in) | the credentials file |
 | `logout [--api-url <url>]` | Ends the sign-in and removes it from this computer. Exit `1` when the Worker could not be told; the stored sign-in is removed all the same | the credentials file |
 | `whoami [--api-url <url>]` | Checks the sign-in or API token and prints the account | nothing |
-| `inventory [--domain <host>]...` | Read-only. Lists slugs the routing rules would misread and short.io features Slingshot lacks. Exit `1` on any finding | the archive only |
+| `inventory [--domain <host>]...` | Read-only. Lists slugs the routing rules would misread and short.io features Slingshot lacks. Prints progress on stderr. Exit `1` on any finding | the archive only |
 | `import-links --domain <host> [--og fetch\|skip] [--dry-run]` | Creates or updates Slingshot links, keyed by short.io id. A second run writes only what changed | Slingshot links, the archive |
 | `probe-history --link <idString>` | Fetches one link's short.io statistics and checks they hold a daily series | the archive only |
 | `import-history --domain <host> [--breakdowns-only] [--refresh] [--interval-ms <n>]` | Imports click history for imported links. Needs a passing probe, unless `--breakdowns-only`. Resumable | Slingshot history, the archive |
@@ -201,10 +201,10 @@ Everything the CLI keeps from a migration goes in one directory, `./slingshot-ar
 
 ## Cutover runbook
 
-Run this once per domain, except the steps marked "once for all domains". Run `inventory` for every domain first.
+Run this once per domain, except the steps marked "once for all domains". Run `inventory` for every domain you are cutting over first.
 
 1. `slingshot whoami` confirms the API URL and the sign-in or token.
-1. `slingshot inventory` (all domains). It exits `1` when anything is reported. Work through every finding before you import:
+1. `slingshot inventory --domain b.example.test`, with `--domain` repeated for each domain you are cutting over. Without `--domain` it reads every short.io domain. It makes two short.io calls per link, one after the other, so several thousand links can take half an hour or more; it prints a running count on stderr. It exits `1` when anything is reported. Work through every finding before you import:
    - A slug finding (a slug the routing rules would misread): fix the routing first, or accept that the slug stops working at cutover.
    - A feature finding (a short.io feature Slingshot lacks): change the link on short.io, or accept that it imports as a plain redirect with a warning. An accepted feature keeps `inventory` at exit `1`.
    - A link the import will skip (see [what the import skips](#what-the-import-skips)): plan to handle it by hand before cutover.
