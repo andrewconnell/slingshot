@@ -246,7 +246,7 @@ REPO=$(gh repo view --json nameWithOwner -q .nameWithOwner)
    > [!NOTE]
    > Required checks match the job's display `name:`, not its job id. If a job in `test-scripts.yml` or `test-packages.yml` is renamed, update the ruleset in the same PR, or the check stays pending and blocks every merge.
 
-1. Install the release-please GitHub App on this repository by hand. Then set the variable `CI_RELEASE_PLEASE_APP_CLIENT_ID` and the secret `CI_RELEASE_PLEASE_APP_PRIVATE_KEY`. The release-please job runs only while the variable is set, so that forks, which have no App, skip it. Deleting the variable turns releases off without an error.
+1. Install the release-please GitHub App on this repository by hand. Then set the variable `CI_RELEASE_PLEASE_APP_CLIENT_ID` and the secret `CI_RELEASE_PLEASE_APP_PRIVATE_KEY`. The release-please job runs only while the variable is set, so that forks, which have no App, skip it (ADR [0029](adrs/0029-forks-run-release-tags-only.md)). Deleting the variable turns releases off without an error.
 
 1. Confirm the ruleset and the merge settings took effect.
 

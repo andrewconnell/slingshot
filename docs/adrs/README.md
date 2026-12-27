@@ -32,6 +32,7 @@ Architecture decisions for Slingshot. Use the [template](0000-adr-template.md) f
 | [0002](0002-one-release-unit-for-the-product.md) | One release unit for the product | Accepted | release-please manifest mode, component `slingshot`, `slingshot@x.y.z`, GitHub App token, not per-package |
 | [0003](0003-release-gated-deploys.md) | Release-gated deploys: nothing pending a version bump reaches production | Accepted | version field changed, pending bump, missing tag, `force` dispatch, release commit |
 | [0006](0006-tests-gate-prs-not-deploys.md) | Tests gate pull requests, not deploys | Accepted | `test-packages.yml`, coverage, required check, release commit |
+| [0029](0029-forks-run-release-tags-only.md) | Forks run release tags only | Accepted | fork, `slingshot@x.y.z` tag, fast-forward, no `force`, `CI_RELEASE_PLEASE_APP_CLIENT_ID`, `docs/setup.md` |
 
 ## Conventions
 
