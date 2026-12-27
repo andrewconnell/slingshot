@@ -51,6 +51,30 @@ function section(heading: string): string {
 /** Every secret name a section sets with `gh secret set`. */
 const secretsSet = (body: string): string[] => [...body.matchAll(/gh secret set\s+(\S+)/g)].map((m) => m[1]);
 
+/** The lines inside a section's code fences, without indentation. */
+function fencedLines(body: string): string[] {
+  const found: string[] = [];
+  let fenced = false;
+  for (const line of body.split("\n")) {
+    if (/^\s*(`{3,}|~{3,})/.test(line)) fenced = !fenced;
+    else if (fenced) found.push(line.trim());
+  }
+  return found;
+}
+
+/** Sentences that ask the human to hand over a token or a secret. */
+function asksForSecret(text: string): string[] {
+  const asks = [
+    /\b(send|give|tell|show|share|type|copy|post|message)\b (it |them )?(to )?(me|us|the agent)\b/i,
+    /\bask the human (for|what)\b/i,
+    /\bwhat (is|are) (your|the)\b/i,
+    /\b(in|into|to) (the|this) chat\b/i,
+  ];
+  return text
+    .split(/(?<=[.!?:])\s+/)
+    .filter((sentence) => /\b(tokens?|secrets?)\b/i.test(sentence) && asks.some((ask) => ask.test(sentence)));
+}
+
 describe("the runbook as an llms.txt", () => {
   it("has a title, then a summary", () => {
     expect(llms).toMatch(/^# [^\n]+\n\n> [^\n]+\n/);
@@ -101,6 +125,25 @@ describe("the runbook's steps", () => {
         "OAUTH_MICROSOFT_CLIENT_SECRET",
       ]),
     );
+    // the agent hands these over, and each value goes in at a prompt
+    expect(section(ENTER_SECRETS)).toMatch(/^Do not run the `gh secret set` commands below\. Give them to the human /m);
+    const commands = fencedLines(section(ENTER_SECRETS));
+    expect(commands.length).toBeGreaterThan(0);
+    expect(commands.filter((line) => /[|<](?!owner>)|\s(--body|-b)\b/.test(line))).toEqual([]);
+  });
+
+  it("sets the values again on a resumed run", () => {
+    // GitHub shows names only, so a name does not prove a current value
+    expect(llms).toMatch(/^\*\*Resuming\.\*\* .*"Set the ids and the allow-list", "Stop: the human enters the secrets" and "Deploy" are never skipped/m);
+    for (const heading of ["Set the ids and the allow-list", ENTER_SECRETS]) {
+      expect(section(heading), heading).toMatch(/^On a resumed run, /m);
+    }
+  });
+
+  it("checks which Slingshot the MCP server is", () => {
+    const check = section("Connect to the MCP server").split("\n").filter((line) => line.startsWith("Check: "));
+    expect(check).toHaveLength(1);
+    expect(check[0]).toContain("`https://links.example.com/mcp`");
   });
 
   it("never asks for a secret in the chat", () => {
@@ -108,8 +151,12 @@ describe("the runbook's steps", () => {
     expect(rules).toMatch(/^- Never ask for a token or a secret in the chat\.$/m);
     expect(rules).toMatch(/^- Never print, log or commit a token or a secret\.$/m);
     expect(rules).toMatch(/^- Never enter a token or a secret for the human\.$/m);
-    const outside = llms.replace(rules, "").split("\n");
-    expect(outside.filter((line) => /paste/i.test(line) && /token|secret/i.test(line))).toEqual([]);
+    const outside = llms.replace(rules, "");
+    expect(asksForSecret(outside)).toEqual([]);
+    // the wordings the filter must catch
+    const asking = ["Send me the API token.", "Ask the human for the client secret.", "What is your deploy token?", "Have the human type the secret into the chat."];
+    expect(asking.flatMap(asksForSecret)).toEqual(asking);
+    expect(outside.split("\n").filter((line) => /paste/i.test(line) && /token|secret/i.test(line))).toEqual([]);
   });
 
   it("never bypasses a guard", () => {
@@ -119,7 +166,9 @@ describe("the runbook's steps", () => {
   });
 
   it("names the fork in every secret and variable command", () => {
-    const commands = [...llms.matchAll(/\bgh (?:secret list|(?:secret|variable) (?:set|delete|get) [A-Z])[^\n`]*/g)].map((m) => m[0]);
+    // Prose may call them "the `gh secret set` commands"; nothing else is bare.
+    const text = llms.replaceAll("the `gh secret set` commands", "");
+    const commands = [...text.matchAll(/\bgh (?:secret|variable) [a-z]+[^\n`]*/g)].map((m) => m[0]);
     expect(commands.length).toBeGreaterThan(0);
     expect(commands.filter((command) => !/ --repo <owner>\/slingshot(\s|$)/.test(command))).toEqual([]);
   });
@@ -133,8 +182,14 @@ describe("the runbook's steps", () => {
       for (const check of checks) {
         expect(check, heading).toMatch(/\bmust\b/);
         expect(check, heading).toContain("Otherwise, stop and report");
+        // a command or an exact value to look at, or what the human sees
+        expect(check, heading).toMatch(/`[^`]+`|\bthe human must confirm\b/);
       }
     }
+    // the parts that end in an outcome of their own
+    const parts = [...llms.matchAll(/^### (GitHub|Microsoft|Update|Remove)\n([^]*?)(?=^##|(?![^]))/gm)];
+    expect(parts.map((m) => m[1])).toEqual(["GitHub", "Microsoft", "Update", "Remove"]);
+    for (const [, part, body] of parts) expect(body, part).toMatch(/^Check: /m);
   });
 
   it("says when clicks appear", () => {

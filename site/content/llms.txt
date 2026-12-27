@@ -19,7 +19,7 @@
 
 **Placeholders.** `links.example.com` stands for the admin hostname. `go.example.com` stands for the shortlink domain. `<owner>` is the GitHub account or organization that holds the fork. Replace these, and every other `<...>`, before you run a command or give text to the human.
 
-**Resuming.** You can run this runbook again after an interruption. When the check of a step already passes, that step is done: go to the next one. Never create a second copy of something that exists.
+**Resuming.** You can run this runbook again after an interruption. When the check of a step already passes, that step is done: go to the next one. "Set the ids and the allow-list", "Stop: the human enters the secrets" and "Deploy" are never skipped on a resumed run: GitHub shows only the names of the secrets, so an old value looks the same as the right one, and a new value reaches the Workers only through a deploy. The one exception is the restart in "Connect to the MCP server", which tells you where to go on. Never create a second copy of something that exists.
 
 ## Agree on scope
 
@@ -99,17 +99,30 @@ gh repo view <owner>/slingshot --json parent --jq '.parent.owner.login + "/" + .
 - `andrewconnell/slingshot`: the fork exists. Ask the human whether an earlier, interrupted run of this runbook created it. On a clear yes, go on: the commands below use the fork and do not create another. Otherwise, stop.
 - Anything else: the name is taken by another repository. Stop and report.
 
-Choose the directory that will hold the clone, and tell the human. If it has no `slingshot` directory, run the block below in one call from the chosen directory. If it has one, run `git -C slingshot remote get-url origin` there first. When that prints the address of the fork, run the block without its first command. When it prints anything else, choose another directory.
+Choose the directory that will hold the clone, and tell the human. If it has no `slingshot` directory, run the block below in one call from the chosen directory. If it has one, run `git -C slingshot remote get-url origin` there first. When that prints the address of the fork, run the block without its first line. When it prints anything else, choose another directory.
 
 {{> fork}}
 
 The new `slingshot` directory is the clone directory. Write down its absolute path.
 
-A fork deploys a release, never unreleased work. Run this block in the clone directory:
+A fork deploys a release, never unreleased work, so its `main` must point at the latest release.
+
+If the fork existed before this run, first run this:
+
+```shell
+gh variable list --repo <owner>/slingshot
+```
+
+If the list shows `CI_DEPLOY_ENABLED` with the value `true`, deploys are on, and a push of a newer release to the fork deploys both Workers. In that case do not run the next block. Run the four commands after it, and compare the two tags:
+
+- The tags are the same: nothing has to move. Go to the check.
+- The tags differ: tell the human that moving the fork to the latest release deploys both Workers now, and ask for a yes. On a yes, run the first block of "Update" under "Update or remove it later", then run the four commands again. On a no, stop.
+
+If the fork is new, or the list does not show that value, run this block in the clone directory:
 
 {{> start-at-release}}
 
-Do not trust the exit code of that block. Its last command can succeed after the reset was stopped, and then the block exits with 0. Read the output and look for `HEAD is now at`.
+Do not trust the exit code of the block above. Its last command can succeed after the reset was stopped, and then the block exits with 0. Read the output and look for `HEAD is now at`.
 
 Then run these commands in the clone directory:
 
@@ -120,7 +133,7 @@ git fetch origin && git describe --tags --exact-match origin/main
 git ls-remote --tags origin 'slingshot@*'
 ```
 
-Check: the reset must have printed `HEAD is now at`, the first command must print `<owner>/slingshot`, the second and third must print the same `slingshot@` tag, and the last must list that tag. Otherwise, stop and report the output.
+Check: if you ran the reset, it must have printed `HEAD is now at`. The first command must print `<owner>/slingshot`, the second and third must print the same `slingshot@` tag, and the last must list that tag. Otherwise, stop and report the output.
 
 ## Enable Actions on the fork
 
@@ -222,7 +235,7 @@ Run `az account show`. If it works, you run the `az` commands below, after the h
 
 If the list already shows an app named `Slingshot`, ask the human whether an earlier run created it. Use it only on a clear yes.
 
-Write down the application (client) id. Ask the human to copy the redirect URI from the app's **Authentication** page into the chat, and to confirm that the client secret is stored.
+Write down the application (client) id. Ask the human to copy the redirect URI from the app's **Authentication** page into the chat. Wait until the human confirms that the client secret is stored.
 
 Check: the redirect URI must be exactly `https://links.example.com/oauth/callback/microsoft`, with the real admin hostname. Otherwise, stop and report the difference, so that it can be corrected.
 
@@ -249,7 +262,12 @@ These are the GitHub secrets of the fork. You set the ids, the admin hostname an
 
 {{> secrets}}
 
-You have written down every value that you need: the account id, the database id, the two namespace ids and the admin hostname. For the allow-list, run only the command for the provider that the human chose. If an earlier run already replaced the Microsoft placeholder with the human's identity key, do not set the placeholder again.
+You have written down every value that you need: the account id, the database id, the two namespace ids and the admin hostname. For the allow-list, run only the commands for the provider that the human chose.
+
+On a resumed run, set all the ids and the admin hostname again, even when their names are in the list. Take the ids from "Create the Cloudflare resources". Setting the allow-list replaces all of it, so first ask the human:
+
+- GitHub: has anyone else been added to the allow-list? If so, put every entry in the value, separated by commas.
+- Microsoft: have you ever signed in to this Slingshot? If the answer is no, set the placeholder. If it is yes or unsure, the placeholder can lock the human out. Ask for the identity key, which starts with `microsoft:`, and set that in place of the placeholder. If the human does not know the key and `CLOUDFLARE_WORKER_ADMIN_ALLOWED_IDENTITIES` is already in the list, leave it as it is.
 
 {{> set-ids}}
 
@@ -268,11 +286,15 @@ Tell the human which value each prompt wants:
 
 The operator token is not a GitHub secret. The human keeps it for "Add the shortlink domain".
 
+Give the human one command at a time. Wait until the human says that `gh` confirmed it, then give the next one. When two commands are copied together, the first prompt can take the second command as its value, and the next value lands in the shell.
+
+On a resumed run, ask the human which of these values were created again since they were last entered. The human enters again every value that was, every value that they are unsure of, and every value whose name is missing from the list.
+
 {{> set-secrets}}
 
 When the human is done, run `gh secret list --repo <owner>/slingshot` yourself.
 
-Check: the list must show every secret that the table marks `Yes`, and both `OAUTH_` secrets of the chosen provider and none of the other. Otherwise, stop and report the missing or extra names.
+Check: the list must show every secret that the table marks `Yes`, and both `OAUTH_` secrets of the chosen provider and none of the other. On a resumed run, the human must also confirm that every value they created again was entered again. Otherwise, stop and report the missing or extra names.
 
 ## Deploy
 
@@ -308,16 +330,29 @@ Check: the `curl` answer must be JSON whose `issuer` is `https://links.example.c
 
 ## Connect to the MCP server
 
-You add the server to your own MCP client. The human signs in through the browser. If you already have the tools of a server named `slingshot`, go to the check.
+You add the server to your own MCP client. The human signs in through the browser. The human can have another Slingshot elsewhere, and a wrong server would make you change that one. So first find out whether your client already has a server named `slingshot`, and what its address is. In Claude Code, run this in the directory where the human started you. It prints only the address:
+
+```shell
+claude mcp get slingshot 2>&1 | grep -E 'URL:|No MCP server'
+```
+
+In another client, look at the address in its list of servers, or ask the human to. Do not open a configuration file, because it can hold a token. If you cannot find out the address, stop and ask the human.
+
+- There is no such server: add it below.
+- The address is exactly `https://links.example.com/mcp`, with the real admin hostname: do not add it again. If you have its tools, go to the check. If not, go to the restart below.
+- The address is anything else: it is another Slingshot, or something else. Do not use, change or remove it. Tell the human, and agree on another name, such as `slingshot-2`. Repeat this look-up with that name, then add the server under it.
+
+The name that you end up with is `<server name>`: `slingshot`, or the other name. From here on, use only the tools of `<server name>`, and put it wherever a copied command or instruction says `slingshot` as the name of the MCP server.
 
 If you are Claude Code, run the command below in the directory where the human started you, which can differ from the clone directory. It adds the server for that directory only. If you are another client, add the server in your client's own way:
 
 {{> connect}}
 
-Many clients load a new server only after a restart. If yours does, give the human this text before the restart, with every value filled in. Tell the human to start you again in the same directory, to sign in to `slingshot` (in Claude Code with `/mcp`), and to send you the text:
+Many clients load a new server only after a restart. If yours does, give the human this text before the restart, with every value filled in. Tell the human to start you again in the same directory, to sign in to `<server name>` (in Claude Code with `/mcp`), and to send you the text:
 
 ```text
-Read {{url}}llms.txt and resume at "Connect to the MCP server". The steps before it are done.
+Read {{url}}llms.txt and resume at "Connect to the MCP server". The steps before it are done, so do not repeat them.
+MCP server name: <server name>
 Fork: <owner>/slingshot
 Clone directory: <clone directory>
 Cloudflare account id: <account id>
@@ -332,19 +367,21 @@ If the browser shows "Sign-in refused", the account is not on the allow-list. Th
 - GitHub: the human signed in with another GitHub account than the one `gh` uses. Ask the human to sign in again with the right account.
 - Microsoft: this always happens at the first sign-in, because the allow-list holds the placeholder. Ask the human for the identity key on the page. It starts with `microsoft:`. Run the Microsoft allow-list command of "Set the ids and the allow-list" again, with this key in place of the placeholder. Deploy the admin Worker again, with the same commands and the same check as in "Deploy". Then the human signs in again.
 
-Check: the `whoami` tool of the `slingshot` server must return an `accountId`. Your client can show the tool's name with a prefix. This is not the `whoami` command of `wrangler`. Otherwise, stop and report the error.
+If the browser shows "Sign-in unavailable", the allow-list is not valid, for example because the number after `github:` is missing. Set it again as in "Set the ids and the allow-list". Deploy the admin Worker again, with the same commands and the same check as in "Deploy". Then the human signs in again.
+
+Check: the address of `<server name>` must be exactly `https://links.example.com/mcp`, with the real admin hostname, and its `whoami` tool must return an `accountId`. The tool does not say which Slingshot it belongs to, so look at the address again, as above. Your client can show the tool's name with a prefix. This is not the `whoami` command of `wrangler`. Otherwise, stop and report the error.
 
 ## Add the shortlink domain
 
 First look up the shortlink domain again as in "Agree on scope". If it has a DNS record that the human has not approved giving up, stop.
 
-You create the domain in Slingshot. Call the `list_domains` tool. If the shortlink domain is not in the list, call `create_domain` with `hostname` set to it.
+You create the domain in Slingshot, with the tools of `<server name>`. Call the `list_domains` tool. If the shortlink domain is not in the list, call `create_domain` with `hostname` set to it.
 
-The human attaches the domain, because this needs the operator token. Give the human the commands below with the real values filled in. The human runs them all in the same terminal window, in any directory. Ask the human to tell you what the preview printed, and to wait for your answer before the attach:
+The human attaches the domain, because this needs the operator token. Give the human the commands below with the real values filled in. The human runs them all in the same terminal window, in any directory. Tell the human to run the `read` command alone, and to wait for the shell prompt before copying the next command. Ask the human to tell you what the preview printed, and to wait for your answer before the attach:
 
 {{> attach-domain}}
 
-If the preview says that DNS records block the attach or conflict with the discovery records, or that the domain is attached to another Worker, stop. Do not use the option that it suggests for replacing records. Other lines, such as a warning about DNSSEC or the discovery records it would create, are fine.
+If the preview says that DNS records block the attach or conflict with the discovery records, or that the domain is attached to another Worker, stop. Tell the human to run `unset CLOUDFLARE_API_TOKEN` in that terminal, because the operator token is still set there. Do the same whenever you stop between the `read` command and the attach. Do not use the option that the preview suggests for replacing records. Other lines of the preview, such as a warning about DNSSEC or the discovery records it would create, are fine.
 
 A new hostname can take up to 30 minutes to answer. When the human has attached the domain, run this until it answers:
 
@@ -356,7 +393,7 @@ Check: the human must have seen one of the two `slingshot-redirect` lines above,
 
 ## Create the first link
 
-Use the slug and the destination that the human chose. Call the `get_link` tool with `shortUrl` set to `https://go.example.com/launch`, with the real domain and slug. If the link exists with the right destination, go to the check. If it exists with another destination, ask the human for another slug. If the tool answers that it does not exist, call `create_link` with `domain`, `slug` and `destination`.
+Use the slug and the destination that the human chose. With the tools of `<server name>`, call the `get_link` tool with `shortUrl` set to `https://go.example.com/launch`, with the real domain and slug. If the link exists with the right destination, go to the check. If it exists with another destination, ask the human for another slug. If the tool answers that it does not exist, call `create_link` with `domain`, `slug` and `destination`.
 
 {{> check-link}}
 
@@ -374,7 +411,7 @@ Tell the human that Slingshot works, and give this summary:
 - What now exists: the fork, the two Workers `slingshot-admin` and `slingshot-redirect`, the D1 database `slingshot`, the KV namespaces `slingshot-links` and `slingshot-oauth`, the two attached hostnames, the DNS records of the shortlink domain, the rate limiting rule, the sign-in app and the three Cloudflare API tokens.
 - Where the clone directory is.
 - When the first click appears: after the first 02:30 UTC run that follows the end of the visit's UTC day. The human can then ask an agent for the link's statistics, which come from the `get_stats` tool.
-- How to add links: ask an agent that is connected to the `slingshot` MCP server.
+- How to add links: ask an agent that is connected to the MCP server `<server name>`.
 - What the human must remember: the operator token is needed again only to attach another domain, and a Microsoft client secret expires after at most 24 months.
 - How to update and how to remove it all: ask an agent to follow "Update or remove it later" in [this runbook]({{url}}llms.txt), or read the [setup guide]({{repo}}/blob/main/docs/setup.md).
 
@@ -382,7 +419,7 @@ Do not go on to the next section now. It is for a later request.
 
 ## Update or remove it later
 
-Do this only when the human asks for it. Ask for `<owner>`, the clone directory and both hostnames if you do not know them.
+Do this only when the human asks for it. Ask for `<owner>`, the clone directory, both hostnames and the name of the MCP server if you do not know them.
 
 ### Update
 
@@ -400,7 +437,7 @@ Remove Slingshot only when the human explicitly asks for its removal. Never do i
 
 Removal cannot be undone. Every shortlink stops working, and deleting the D1 database deletes every link. Tell the human this, and offer the export of the links first. Then ask for an explicit yes to deleting the database.
 
-The human does the items below in order, in their own terminal, the Cloudflare dashboard and on GitHub. You run only two of them, when their turn comes: removing the MCP server from your client, and deleting the variable `CI_DEPLOY_ENABLED`.
+The human does the items below in order, in their own terminal, the Cloudflare dashboard and on GitHub. You run only two of them, when their turn comes: removing the MCP server `<server name>` from your client, after you have checked its address as in "Connect to the MCP server", and deleting the variable `CI_DEPLOY_ENABLED`.
 
 {{> remove}}
 
