@@ -83,6 +83,36 @@ test('treats markers inside code as code', () => {
   );
 });
 
+test('closes a fence opened on a list marker line', () => {
+  for (const [marker, indent] of [
+    ['1. ', '    '],
+    ['10. ', '    '],
+    ['1.  ', '    '],
+  ]) {
+    const list = [`${marker}\`\`\`bash`, `${indent}ls`, `${indent}\`\`\``];
+    const markdown = doc(...list, block('a', 'x'), '```bash', '```');
+    assert.deepEqual([...read(markdown)], [['a', 'x']], marker);
+    assert.equal(read(doc(...list)).size, 0, marker);
+  }
+});
+
+test('refuses a relative link after a list marker fence', () => {
+  refuses(
+    () =>
+      read(
+        block(
+          'a',
+          '1. ```bash',
+          '    ```',
+          'See [the guide](../x.md).',
+          '```bash',
+          '```',
+        ),
+      ),
+    /^setup\.md: block "a": .*https:\/\//,
+  );
+});
+
 test('does not read ``` inline code as a fence', () => {
   assert.equal(read(doc('``` x ``` y', block('a', 'z'))).get('a'), 'z');
 });

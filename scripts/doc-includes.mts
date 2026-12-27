@@ -17,7 +17,7 @@ interface Line {
 }
 
 function scan(text: string): { lines: Line[]; openFence: number | null } {
-  let fence: { run: string; indent: number; line: number } | null = null;
+  let fence: { run: string; column: number; line: number } | null = null;
   const lines: Line[] = [];
   for (const line of text.split(/\r?\n/)) {
     const match = FENCE.exec(line);
@@ -26,12 +26,13 @@ function scan(text: string): { lines: Line[]; openFence: number | null } {
       const closes =
         match !== null &&
         match[2].startsWith(fence.run) &&
-        match[1].length <= fence.indent + 3 &&
+        match[1].length <= fence.column + 3 &&
         line.trim() === match[2];
       if (closes) fence = null;
     } else if (match) {
-      const indent = match[1].length;
-      fence = { run: match[2], indent, line: lines.length + 1 };
+      // The column of the backticks, past any list marker.
+      const column = match[0].length - match[2].length;
+      fence = { run: match[2], column, line: lines.length + 1 };
     } else {
       prose = line.replace(CODE_SPAN, 'code');
     }
