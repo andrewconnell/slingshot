@@ -18,6 +18,9 @@ permissions:
 jobs:
   release-please:
     name: Reconcile release PRs and cut releases
+    # Forks have no release-please App, so the job skips there instead of
+    # failing on every push.
+    if: vars.CI_RELEASE_PLEASE_APP_CLIENT_ID != ''
     runs-on: ubuntu-latest
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}
