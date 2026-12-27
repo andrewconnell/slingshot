@@ -11,7 +11,7 @@ Every file this repo maintains is TypeScript. Git may track no `.js`, `.mjs`, `.
 - Relative imports name the real file: `import { x } from './lib/foo.mts'`.
 - Erasable syntax only — no `enum`, `namespace`, constructor parameter properties, or anything else Node cannot strip. `erasableSyntaxOnly` rejects them at type-check time; at run time they fail.
 - New tests are `*.test.mts` on `node --test`.
-- Type-check: `npm run typecheck:scripts` (`tsconfig.scripts.json`) for `scripts/`; `npm run typecheck` for the workspace packages.
+- Type-check: `npm run typecheck:scripts` (`tsconfig.scripts.json`) for `scripts/` and `site/scripts/`; `npm run typecheck` for the workspace packages, and the same command in `site/` for the product site.
 
 ## Workers and library packages: `tsc --noEmit`
 

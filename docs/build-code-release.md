@@ -6,7 +6,7 @@ Related docs: [`CLAUDE.md`](../CLAUDE.md) for architecture and commands, [`docs/
 
 ## The whole flow
 
-Every push to `main` starts two independent things: release-please works out whether a version should be cut, and the deploy workflows ask whether they are allowed to deploy. The **release gate** keeps those two in step, so nothing reaches production ahead of the version that describes it.
+Every push to `main` starts two independent things: release-please works out whether a version should be cut, and the Worker deploy workflows ask whether they are allowed to deploy. The **release gate** keeps those two in step, so nothing reaches production ahead of the version that describes it.
 
 ```mermaid
 flowchart TD
@@ -51,7 +51,7 @@ The whole product is one release unit (ADR [0002](adrs/0002-one-release-unit-for
 
 A commit set containing only non-bumping types produces **no release at all**, not a patch.
 
-**What counts toward the release** is decided by path, then filtered by commit type. `exclude-paths` removes `docs/`, `.claude/` and `.superpowers/` from the release. The commit type decides the bump, and `exclude-paths` only subtracts: a path being listed is not what causes a bump, and a `docs:` change under a listed path still bumps nothing.
+**What counts toward the release** is decided by path, then filtered by commit type. `exclude-paths` removes `docs/`, `site/`, `.claude/` and `.superpowers/` from the release. The commit type decides the bump, and `exclude-paths` only subtracts: a path being listed is not what causes a bump, and a `docs:` change under a listed path still bumps nothing.
 
 Exclusion is **directory-prefix only**. release-please matches `<path>/`, never file equality, so a root-level file like `README.md` cannot be path-excluded. What keeps a docs-only edit to it from cutting a release is the commit type.
 
@@ -66,7 +66,7 @@ Use `origin/main`, not a local `main`. A stale local ref moves the merge-base an
 
 ## 3. The release gate
 
-Every deploy workflow runs the [`check-pending-release`](../.github/actions/check-pending-release/action.yml) composite action after checkout (ADR [0003](adrs/0003-release-gated-deploys.md)).
+Every Worker deploy workflow runs the [`check-pending-release`](../.github/actions/check-pending-release/action.yml) composite action after checkout (ADR [0003](adrs/0003-release-gated-deploys.md)).
 
 ```mermaid
 flowchart TD
@@ -99,14 +99,17 @@ The redirect and admin deploys and the CLI publish exist. The deploys run the ga
 | `admin` | `deploy-slingshot-admin.yml` | Cloudflare Worker `slingshot-admin`, REST API, MCP, OAuth (+ D1 migrations) | yes | active |
 | `cli` | `publish-slingshot-cli.yml` | npm publish of `@andrewconnell/slingshot-cli` | yes (release event) | active |
 
+The product site in `site/` is not part of the release unit. `site-pages.yml` publishes it to GitHub Pages from `main`, with no release gate, and only while `CI_SITE_DEPLOY_ENABLED` is `true`. See [The product site](site.md).
+
 The CLI publish runs only for a published `slingshot@` release whose tag is on `main`, with `CI_NPM_PUBLISH_ENABLED=true`. It installs with `npm ci --ignore-scripts`, so no dependency's install script runs while the job can mint the OIDC token. It stamps the tag's version into `packages/cli/package.json` (the repo copy stays `0.0.0`) and publishes with npm trusted publishing and provenance: no npm token exists. It needs the one-time trusted-publisher setup on `npmjs.com`: package `@andrewconnell/slingshot-cli`, repository `andrewconnell/slingshot`, workflow `publish-slingshot-cli.yml`. A new configuration must complete its first publish within 2 days, so set it up just before the first release. Afterwards, set the package to "Require two-factor authentication and disallow tokens". First publish: how the first version reaches npm under trusted publishing is an open decision in ADR [0018](adrs/0018-cli-ships-as-an-esbuild-bundle-published-by-oidc-on-release.md) (Follow-Up Actions). Claude never runs `npm publish`. The deny rules in `.claude/settings.json` guard against an agent publishing by accident, but they are not a guarantee: npm trusted publishing, with the package set to disallow tokens, is the real control.
 
 The redirect deploy never applies D1 migrations: `deploy-slingshot-admin.yml` owns them, so the redirect Worker answers 503 on D1 misses until the schema exists. The job skips unless the variable `CI_DEPLOY_ENABLED` is `true`, so forks and an instance that is not bootstrapped yet do not fail. Neither deploy attaches hostnames: the CLI adds them as Custom Domains, and the operator attaches the admin hostname. The admin deploy applies D1 migrations first, then deploys, so new admin code never meets an old schema. Every migration is expand/contract, because the redirect Worker deploys from the same release with no ordering (`.claude/rules/WORKERS.md`). Each deploy fills the D1 and KV ids into `wrangler.toml` at deploy time with `scripts/fill-instance-ids.mts`, because the committed file keeps placeholders. Each deploy then runs `scripts/fill-otel-destination.mts`, which names the OpenTelemetry logs destination under `[observability.logs]` when `CLOUDFLARE_OBSERVABILITY_LOGS_DESTINATION` is set, and leaves log export off when it is not (ADR [0012](adrs/0012-no-invocation-logs-on-either-worker.md)).
 
 | Setting | Kind | What it is |
 | --- | --- | --- |
-| `CI_DEPLOY_ENABLED` | variable | Set to `true` to let the deploy workflows run. Optional: unset skips the deploy job. |
+| `CI_DEPLOY_ENABLED` | variable | Set to `true` to let the Worker deploy workflows run. Optional: unset skips the deploy job. |
 | `CI_NPM_PUBLISH_ENABLED` | variable | Set to `true` to let the CLI publish workflow run. Optional: unset skips the publish job. Set it once the npm trusted publisher is configured. |
+| `CI_SITE_DEPLOY_ENABLED` | variable | Set to `true` to let the product site's deploy, scan and monitor workflows run. Optional: unset skips every job in them ([`site.md`](site.md#publishing-switch)). |
 | `CLOUDFLARE_ACCOUNT_ID` | secret | The Cloudflare account that hosts the Workers. Wrangler reads it in both deploys, and the admin deploy also passes it to the admin Worker with `wrangler deploy --var`, for the Analytics Engine SQL API. |
 | `CLOUDFLARE_API_TOKEN` | secret | API token from the Edit Cloudflare Workers template, scoped to the instance account. The admin deploy also needs D1 Edit. If a deploy with a logs destination fails on the destination with an authorization error, add the Workers Observability permission. |
 | `CLOUDFLARE_D1_DATABASE_ID` | secret | The id of the D1 database, filled into `wrangler.toml` at deploy time. |
@@ -124,9 +127,9 @@ The redirect deploy never applies D1 migrations: `deploy-slingshot-admin.yml` ow
 
 The admin deploy needs at least one sign-in provider with both its client id and its client secret, and fails when a provider has only one of the two.
 
-Instance values are secrets even though they only name resources, because GitHub shows variable values in plain text in the step headers of public logs, while secrets show as `***`. `CI_DEPLOY_ENABLED` stays a variable: it is a feature switch, not an instance value.
+Instance values are secrets even though they only name resources, because GitHub shows variable values in plain text in the step headers of public logs, while secrets show as `***`. `CI_DEPLOY_ENABLED` and the other `_ENABLED` settings stay variables: they are feature switches, not instance values.
 
-Deploy workflows are path-gated to their package and `core`, the root `package.json`, `package-lock.json` and `tsconfig.base.json` (the release commit changes only the first two, so leaving them out would mean a release never deploys), and the workflow file itself, with a `!**/*.md` negation, so documentation edits alone do not redeploy. The tests and builds are **never** gated. Only the deploy step and the jobs downstream of it wait, so `main` stays validated even while a deploy is held. Tests gate pull requests, never deploys (ADR [0006](adrs/0006-tests-gate-prs-not-deploys.md)).
+The Worker deploy workflows are path-gated to their package and `core`, the root `package.json`, `package-lock.json` and `tsconfig.base.json` (the release commit changes only the first two, so leaving them out would mean a release never deploys), and the workflow file itself, with a `!**/*.md` negation, so documentation edits alone do not redeploy. The tests and builds are **never** gated. Only the deploy step and the jobs downstream of it wait, so `main` stays validated even while a deploy is held. Tests gate pull requests, never deploys (ADR [0006](adrs/0006-tests-gate-prs-not-deploys.md)).
 
 ## 5. Skip markers
 
@@ -280,6 +283,7 @@ REPO=$(gh repo view --json nameWithOwner -q .nameWithOwner)
 | PR version advisor | [`.github/workflows/version-advisor.yml`](../.github/workflows/version-advisor.yml) |
 | scripts/ tests | [`.github/workflows/test-scripts.yml`](../.github/workflows/test-scripts.yml) (PRs and pushes to `main`) |
 | package tests | [`.github/workflows/test-packages.yml`](../.github/workflows/test-packages.yml) (PRs and pushes to `main`; never gates a deploy) |
+| product site | [`site.md`](site.md): its tests, Pages deploy, scans and monitor |
 | Run the script tests | `npm run test:scripts` |
 | Run the package tests | `npm test` |
 | Lint the workflows | `npm run lint:workflows` (needs `brew install actionlint`) |

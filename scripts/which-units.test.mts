@@ -38,7 +38,7 @@ test('reads exactly one component, slingshot, at the root', () => {
 });
 
 test('loadUnits reads the exclude-paths from the config', () => {
-  assert.deepEqual([...units[0]!.excludePaths].sort(), ['.claude', '.superpowers', 'docs']);
+  assert.deepEqual([...units[0]!.excludePaths].sort(), ['.claude', '.superpowers', 'docs', 'site']);
 });
 
 test('isExcluded matches a directory prefix but not a partial name', () => {
@@ -65,8 +65,8 @@ test('package sources and root build files are owned by slingshot', () => {
   }
 });
 
-test('docs, .claude and .superpowers changes own nothing', () => {
-  for (const f of ['docs/build-code-release.md', '.claude/settings.json', '.superpowers/x.md']) {
+test('docs, .claude, .superpowers and site changes own nothing', () => {
+  for (const f of ['docs/build-code-release.md', '.claude/settings.json', '.superpowers/x.md', 'site/src/main.tsx']) {
     assert.equal(pickOwner(f, units), null, f);
   }
 });

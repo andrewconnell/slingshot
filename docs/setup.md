@@ -38,11 +38,11 @@ Never paste a token or a client secret into a chat, a file in the repo or a comm
 Fork the repo, clone the fork and install its dependencies, which include `wrangler`. To fork into an organization, add `--org <owner>` to the first command.
 
 ```shell
-gh repo fork andrewconnell/slingshot --clone
-cd slingshot
-gh repo set-default <owner>/slingshot
-gh repo set-default --view
-npm ci
+gh repo fork andrewconnell/slingshot --clone &&
+  cd slingshot &&
+  gh repo set-default <owner>/slingshot &&
+  gh repo set-default --view &&
+  npm ci
 ```
 
 `gh repo set-default --view` must print `<owner>/slingshot`, the fork. `gh workflow` and `gh run` use that default. `gh secret` and `gh variable` do not: in a clone with an `upstream` remote, `gh variable` targets `upstream` and `gh secret` refuses to choose. Always give those two `--repo <owner>/slingshot`.
@@ -112,7 +112,9 @@ npx wrangler kv namespace create slingshot-links
 npx wrangler kv namespace create slingshot-oauth
 ```
 
-Keep the account id, the database id and the two namespace ids for the GitHub secrets. Each command also prints a configuration snippet. Do not paste it into a file: the deploy fills in the ids, and a changed `wrangler.toml` blocks later updates.
+Keep the account id, the database id and the two namespace ids for the GitHub secrets.
+
+Each command also prints a configuration snippet. Do not paste it into a file: the deploy fills in the ids, and a changed `wrangler.toml` blocks later updates.
 
 Both Workers also use Workers Analytics Engine, which some accounts must enable first. Open the [Analytics Engine page](https://dash.cloudflare.com/?to=/:account/workers/analytics-engine) in the Cloudflare dashboard, and enable it if the page asks you to. If it does not ask, there is nothing to do. Do not create a dataset: Cloudflare creates it when the first click is recorded.
 <!-- include:end cloudflare-resources -->
@@ -240,10 +242,16 @@ printf %s '<oauth namespace id>' | gh secret set CLOUDFLARE_KV_OAUTH_NAMESPACE_I
 printf %s 'links.example.com' | gh secret set CLOUDFLARE_WORKER_ADMIN_HOSTNAME --repo <owner>/slingshot
 ```
 
-The allow-list names who may sign in. For GitHub sign-in, set it to the numeric id of the account `gh` is signed in to. Sign in to Slingshot with that same account:
+The allow-list names who may sign in. For GitHub sign-in, it holds the numeric id of the account `gh` is signed in to. Read the id first:
 
 ```shell
-printf %s "github:$(gh api user --jq .id)" | gh secret set CLOUDFLARE_WORKER_ADMIN_ALLOWED_IDENTITIES --repo <owner>/slingshot
+gh api user --jq .id
+```
+
+It must print a number. If it does not, stop. Put the number in place of `<numeric user id>`, and sign in to Slingshot with that same account:
+
+```shell
+printf %s 'github:<numeric user id>' | gh secret set CLOUDFLARE_WORKER_ADMIN_ALLOWED_IDENTITIES --repo <owner>/slingshot
 ```
 
 For Microsoft sign-in, you do not know your identity key yet. Set this placeholder instead, which admits nobody, and replace it after your first sign-in attempt:
@@ -267,8 +275,13 @@ Copy the Microsoft placeholder exactly:
 <!-- include:start set-secrets -->
 A person runs these commands in their own terminal. Each one prompts for the value, so it reaches neither the shell history nor a chat. Paste the value and press Enter. Never pass a value with a flag or on the command line.
 
+Run one command at a time: copy it, wait for its prompt, enter the value, and wait for the confirmation before you copy the next one. If you copy two commands together, the first prompt can take the second command as its value.
+
 ```shell
 gh secret set CLOUDFLARE_API_TOKEN --repo <owner>/slingshot
+```
+
+```shell
 gh secret set CLOUDFLARE_WORKER_ADMIN_ANALYTICS_TOKEN --repo <owner>/slingshot
 ```
 
@@ -276,6 +289,9 @@ For GitHub sign-in:
 
 ```shell
 gh secret set OAUTH_GITHUB_CLIENT_ID --repo <owner>/slingshot
+```
+
+```shell
 gh secret set OAUTH_GITHUB_CLIENT_SECRET --repo <owner>/slingshot
 ```
 
@@ -283,6 +299,9 @@ For Microsoft sign-in:
 
 ```shell
 gh secret set OAUTH_MICROSOFT_CLIENT_ID --repo <owner>/slingshot
+```
+
+```shell
 gh secret set OAUTH_MICROSOFT_CLIENT_SECRET --repo <owner>/slingshot
 ```
 
@@ -332,6 +351,7 @@ Do both in the Cloudflare dashboard. The deploy never attaches hostnames.
 
 ### Attach the hostname
 
+<!-- include:start attach-admin-hostname -->
 1. Go to **Workers & Pages** and select `slingshot-admin`.
 1. Go to **Settings** > **Domains & Routes** > **Add** > **Custom Domain**.
 1. Enter your admin hostname, such as `links.example.com`, and select **Add Custom Domain**. Cloudflare refuses a hostname that has a CNAME record. Check what uses that record before you delete it.
@@ -342,6 +362,7 @@ Do both in the Cloudflare dashboard. The deploy never attaches hostnames.
     ```
 
     The answer is a JSON document whose `issuer` is `https://links.example.com`.
+<!-- include:end attach-admin-hostname -->
 
 ### Rate-limit the public endpoints
 
@@ -439,7 +460,9 @@ slingshot login --api-url https://links.example.com
 
 The sign-in must end with `Signed in to https://links.example.com`. If `SLINGSHOT_API_TOKEN` is set in the terminal, the CLI uses it instead of the sign-in, so run `unset SLINGSHOT_API_TOKEN` first.
 
-Enter your own Cloudflare token at the `read` prompt, which shows nothing as you paste and keeps the token out of the shell history. Use the operator token, never the deploy token. It needs Account > Workers Scripts > Edit, Zone > Zone > Read, Zone > DNS > Edit and Zone > Workers Routes > Edit.
+Enter your own Cloudflare token at the `read` prompt, which shows nothing as you type and keeps the token out of the shell history. Use the operator token, never the deploy token. It needs Account > Workers Scripts > Edit, Zone > Zone > Read, Zone > DNS > Edit and Zone > Workers Routes > Edit.
+
+Run this command alone. Enter the value, press Enter, and wait for the shell prompt before you copy the next command:
 
 ```shell
 read -rs CLOUDFLARE_API_TOKEN && export CLOUDFLARE_API_TOKEN
@@ -452,14 +475,14 @@ export CLOUDFLARE_ACCOUNT_ID=<account id> SLINGSHOT_API_URL=https://links.exampl
 slingshot domain attach go.example.com --dry-run
 ```
 
-It must print `Would attach go.example.com to slingshot-redirect`, or `go.example.com is already attached to slingshot-redirect` when an earlier run attached it. Both are fine. If it lists DNS records that block the attach, stop: the hostname is already in use. If the preview is right, attach the domain, then remove the token from the terminal:
+It must print `Would attach go.example.com to slingshot-redirect`, or `go.example.com is already attached to slingshot-redirect` when an earlier run attached it. Both are fine. If it prints neither, stop, and run `unset CLOUDFLARE_API_TOKEN`. If it lists DNS records that block the attach, the hostname is already in use. If the preview is right, attach the domain, then remove the token from the terminal:
 
 ```shell
 slingshot domain attach go.example.com
 unset CLOUDFLARE_API_TOKEN
 ```
 
-It must print `Attached go.example.com to slingshot-redirect` or `go.example.com is already attached to slingshot-redirect`. It then creates three DNS records that let agents discover Slingshot from the domain. It prints `Created` for each one that was missing, or `Agent discovery records for go.example.com are already published`. If it says that the discovery records were not published, the domain is attached but its certificate is not ready. Enter the token again and run the same `slingshot domain attach` command after a few minutes.
+It must print `Attached go.example.com to slingshot-redirect` or `go.example.com is already attached to slingshot-redirect`. It then creates three DNS records that let agents discover Slingshot from the domain. It prints `Created` for each one that was missing, or `Agent discovery records for go.example.com are already published`. If it says that the discovery records were not published, the domain is attached but its certificate is not ready. Wait a few minutes, enter the token again, run the same `slingshot domain attach` command, then run `unset CLOUDFLARE_API_TOKEN` again.
 <!-- include:end attach-domain -->
 
 A warning that DNSSEC is not active does not stop the attach. Agents treat the discovery records as unvalidated until you turn DNSSEC on for the zone, see [Agent discovery records](../packages/cli/README.md#agent-discovery-records). The admin hostname can carry the same kind of records, which you add yourself, see [Agent discovery](../packages/admin/README.md#agent-discovery).
@@ -552,6 +575,7 @@ Azure Monitor cannot be the destination directly, because its OTLP ingestion acc
 
 ## Remove it all
 
+<!-- include:start remove -->
 > [!CAUTION]
 > Deleting the D1 database deletes every link and its statistics. To keep the links, run `slingshot csv export --out links.csv --api-url https://links.example.com` first. One export holds at most 1000 links: use `--domain` or `--tag` to split a larger set.
 
@@ -570,3 +594,4 @@ Delete these, in this order:
 1. The three Cloudflare API tokens.
 1. The GitHub OAuth app or the Microsoft Entra app registration.
 1. The fork, which also deletes its secrets.
+<!-- include:end remove -->

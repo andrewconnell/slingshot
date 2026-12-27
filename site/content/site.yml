@@ -1,0 +1,136 @@
+# The product site's metadata, links and hero, read at build time by
+# src/content/load.ts. Prose sections live in sections/*.md, images in
+# images/. Every string may use these placeholders, which the loader
+# fills in (an unknown one fails the build):
+#
+#   {{url}}          the canonical URL below, with its trailing slash
+#   {{repo}}         product.repoUrl
+#   {{npm}}          software.npmUrl
+#   {{marketplace}}  software.marketplaceUrl
+#   {{version}}      the version, such as v0.1.0 (product.versionFrom)
+#
+# Inline text accepts `code`, **bold** and [links](https://example.com).
+#
+# llms.txt may also copy a marked block of the `includesFrom` document
+# with {{> name}} alone on a line. It must name every block.
+
+url: https://slingshot.andrewconnell.com/
+# the document whose marked blocks llms.txt copies, relative to site/
+includesFrom: ../docs/setup.md
+language: en-US
+title: "Slingshot: self-hosted shortlinks on Cloudflare, run by your agents"
+description: >-
+  A self-hosted shortlink service on Cloudflare Workers, D1 and KV. Your
+  AI agent manages links through its MCP server, and your links and
+  their data stay in your account.
+keywords: [shortlinks, url-shortener, cloudflare-workers, self-hosted, mcp]
+
+# robots.txt Content-Signal for every crawler. Flip a value here, for
+# example ai-train=yes, and every generated file follows.
+contentSignal: "search=yes, ai-input=yes, ai-train=no"
+
+# public/social.png is drawn by `npm run social-image` from this file.
+socialImage:
+  src: social.png
+  alt: "Slingshot: shortlinks you own, run by your agents"
+
+themeColor:
+  light: "#EFEBE0"
+  dark: "#04070F"
+
+product:
+  name: Slingshot
+  tagline: Shortlinks you own, run by your agents.
+  description: >-
+    A self-hosted shortlink service on Cloudflare Workers, D1 and KV.
+    Your AI agent manages links through its MCP server, and your links
+    and their data stay in your account.
+  # the version shown in the header; read from this package.json
+  versionFrom: ../package.json
+  repoUrl: https://github.com/andrewconnell/slingshot
+
+software:
+  applicationCategory: DeveloperApplication
+  operatingSystem: Cloudflare Workers
+  npmUrl: https://www.npmjs.com/package/@andrewconnell/slingshot-cli
+  license:
+    label: MIT
+    href: "{{repo}}/blob/main/LICENSE"
+
+author:
+  name: Andrew Connell
+  url: https://www.andrewconnell.com/
+  id: https://www.andrewconnell.com/#person
+  twitter: "@andrewconnell_"
+
+hero:
+  announcement:
+    label: "{{version}} is out. Read the changelog"
+    href: "{{repo}}/blob/main/CHANGELOG.md"
+  actions:
+    - label: Read the setup guide
+      href: "{{repo}}/blob/main/docs/setup.md"
+    - label: Agent runbook
+      href: llms.txt
+      icon: bot
+    - label: View on GitHub
+      href: "{{repo}}"
+      icon: github
+
+agent:
+  # required, but not shown: the setup section has two paths, and
+  # paths.agent in sections/quick-start.md heads the card instead
+  title: Using an agent?
+  text: >-
+    Follow the docs step by step, or hand your agent one prompt and let
+    it do everything. It stops only for what has to be you: signing in,
+    creating the sign-in app and tokens, entering secrets, and a few
+    steps in the Cloudflare dashboard and your terminal.
+  prompt: >-
+    Read {{url}}llms.txt and follow it to set up Slingshot on my
+    Cloudflare account, with go.example.com as my shortlink domain.
+  runbook:
+    label: Read the agent runbook (llms.txt)
+    href: llms.txt
+
+# drawn from made-up data by `npm run screenshot`; the alt text states
+# numbers from it
+screenshot:
+  image:
+    src: images/stats-light.png
+    srcDark: images/stats-dark.png
+    alt: >-
+      The Slingshot stats chart for https://go.example.com/launch. It
+      shows 1453 clicks from November 3 to December 2, 2026, as one bar
+      per day, highest on the first day. A table below counts clicks by
+      country, with the US first at 702.
+  caption: >-
+    Ask your agent how a link is doing. In a client that supports MCP
+    Apps, the `get_stats` tool opens this chart. The data here is an
+    example.
+
+footer:
+  links:
+    - "Slingshot on [GitHub]({{repo}})"
+    - "[Setup guide]({{repo}}/blob/main/docs/setup.md)"
+    - "[Agent runbook: llms.txt](llms.txt)"
+    - "[Security policy]({{repo}}/blob/main/SECURITY.md)"
+    - "[License]({{repo}}/blob/main/LICENSE)"
+
+# Cookieless analytics, emitted only when the build runs with
+# SITE_ANALYTICS=on (the Pages deploy sets it) and only for the sinks
+# with a value. Every other build, the tests and the visual baselines
+# carry none, and the footer note below appears only with them. See
+# docs/site.md, "Analytics".
+analytics:
+  # Ahrefs Web Analytics data key. Ahrefs keys web analytics by
+  # registrable domain, so this is the andrewconnell.com key; reports
+  # tell the sites apart by hostname.
+  ahrefsKey: aDWE4nl0R5UehB//S89OJA
+  privacyNote: >-
+    This page counts visits without cookies: Ahrefs Web Analytics
+    records the page, the referrer, country, browser and device, and
+    clicks on the copy buttons, the theme switch (and the theme picked),
+    and links to GitHub and `llms.txt`. The analytics store nothing on
+    your device; only a theme you pick is saved, in local storage.
+    [What runs and why]({{repo}}/blob/main/docs/site.md#analytics).

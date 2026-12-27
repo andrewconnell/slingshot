@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <style>
+    .bg { fill: #0E1F43; }
+    .fork, .band { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+    .fork { stroke: #ED944B; stroke-width: 3.4; }
+    .band { stroke: #EFEBE0; stroke-width: 1.8; }
+    .stone { fill: #EFEBE0; }
+    @media (prefers-color-scheme: dark) { .bg { fill: #EFEBE0; } .fork { stroke: #D96200; } .band { stroke: #0E1F43; } .stone { fill: #0E1F43; } }
+  </style>
+  <rect class="bg" width="32" height="32" rx="8" />
+  <path class="band" d="M7.8 9 L16 13 L24.2 9" />
+  <circle class="stone" cx="16" cy="12.5" r="2.6" />
+  <path class="fork" d="M16 27.5 V20.5 M7.5 7 C8 14.5 10.5 18.5 16 20.5 C21.5 18.5 24 14.5 24.5 7" />
+</svg>

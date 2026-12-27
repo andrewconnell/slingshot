@@ -1,0 +1,74 @@
+@import "tailwindcss";
+
+/* Dark mode is a `dark` class on <html>, set before first paint by index.html. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  /* light: cream */
+  --bg: #EFEBE0; --surface: #F4F1EA; --card: #FFFFFF; --chip: #EFEBE0;
+  --border: #E3DECF; --border-strong: #D7D1BF;
+  --content: #0E1F43; --muted: #55617A; --faint: #8A8675;
+  --accent: #D96200; --accent-hover: #B85200; --accent-contrast: #FFFFFF;
+  /* primary button fill: white on #D96200 is 3.69:1, under AA for 15px text */
+  --button: #B85200; --button-hover: #9A4400;
+  --status-green: #1F8A5B; --status-red: #C0392B;
+  --shadow-frame: 0 30px 60px -30px rgb(14 31 67 / 0.28);
+  color-scheme: light;
+}
+
+.dark {
+  /* dark: midnight */
+  --bg: #04070F; --surface: #070E22; --card: #0D1730; --chip: #11203F;
+  --border: rgba(255,255,255,.09); --border-strong: rgba(255,255,255,.16);
+  --content: #E6EBF6; --muted: #9AA6C0; --faint: #69768F;
+  --accent: #ED944B; --accent-hover: #F2A968; --accent-contrast: #0B1226;
+  --button: #ED944B; --button-hover: #F2A968;
+  --status-green: #1F8A5B; --status-red: #F87171;
+  --shadow-frame: 0 30px 60px -30px rgb(0 0 0 / 0.8);
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-page: var(--bg);
+  --color-surface: var(--surface);
+  --color-card: var(--card);
+  --color-chip: var(--chip);
+  --color-border-subtle: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-content: var(--content);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-contrast: var(--accent-contrast);
+  --color-button: var(--button);
+  --color-button-hover: var(--button-hover);
+  --color-status-green: var(--status-green);
+  --color-status-red: var(--status-red);
+  --shadow-frame: var(--shadow-frame);
+  --font-sans: "Sora", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+}
+
+@layer base {
+  html {
+    scroll-padding-top: 6rem;
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    @apply bg-page font-sans text-content antialiased;
+    overflow-x: clip;
+  }
+  /* One focus style everywhere: a 2px accent ring with a gap. */
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+    border-radius: 6px;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    html { scroll-behavior: smooth; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
+}

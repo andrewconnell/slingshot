@@ -1,0 +1,120 @@
+name: Deploy site to Pages
+
+# Builds the product site in site/ and publishes site/dist to GitHub
+# Pages, served at https://slingshot.andrewconnell.com/. The custom
+# domain is a repository Pages setting, so the build carries no CNAME
+# file. Then it scans the live site for agent readiness, through the
+# reusable site-agent-checks.yml.
+#
+# Off by default: every job skips unless the repository variable
+# CI_SITE_DEPLOY_ENABLED is `true`, so forks never publish the site
+# (docs/site.md, "Publishing switch").
+#
+# No release gate: the site ships in no Worker and not in the CLI, and
+# release-please excludes site/.
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'site/**'
+      # a release bumps the version in the root package.json, which the
+      # page shows, so a release redeploys the site
+      - 'package.json'
+      # llms.txt copies marked blocks of the setup guide
+      - 'docs/setup.md'
+      - 'scripts/doc-includes.mts'
+      - '.github/workflows/site-pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deployment at a time, and never cancel one in progress: a
+# cancelled Pages deployment can leave the site half-published. A
+# queued run replaces any older queued run, so the newest main wins.
+# The ref keeps a dispatch from a branch, which only skips, from
+# replacing a queued deployment of main.
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build the site
+    # main only, so a dispatch from another branch cannot publish it
+    if: vars.CI_SITE_DEPLOY_ENABLED == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - name: Checkout repo codebase
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # no dependency cache in a job whose output is published: a
+      # poisoned cache would ship in the site
+      - name: 🔧  Setup Node v24
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.x'
+          package-manager-cache: false
+
+      - name: ⬇️  Install dependencies
+        run: npm ci
+
+      # the same gate as test-site.yml, so nothing reaches Pages
+      # untested even though that workflow is not a required check
+      - name: 🔎  Type-check
+        run: npm run typecheck
+
+      - name: 🧪  Run unit tests
+        run: npm test
+
+      # the only build that emits analytics (docs/site.md, "Analytics")
+      - name: 🏗️  Build
+        env:
+          SITE_ANALYTICS: 'on'
+        run: npm run build
+
+      - name: 📦  Upload the Pages artifact
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: site/dist
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    if: vars.CI_SITE_DEPLOY_ENABLED == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # only this job writes: Pages deploys through an OIDC token
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: 🚀  Deploy
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  # A job in this workflow rather than a `workflow_run` trigger on
+  # site-agent-checks.yml: zizmor's dangerous-triggers audit flags
+  # every `workflow_run` workflow, and this way the scan runs only
+  # after a deployment this run made, with read-only permissions.
+  agent-checks:
+    name: Scan the live site
+    needs: deploy
+    if: vars.CI_SITE_DEPLOY_ENABLED == 'true' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/site-agent-checks.yml
