@@ -42,7 +42,7 @@ describe("the analytics block", () => {
 
   it("names in the privacy note who gets the data and what is sent", () => {
     const note = loadSite({ root: SITE_ROOT, analytics: ON }).content.analytics?.privacyNote ?? "";
-    for (const named of ["Ahrefs Web Analytics", "page", "referrer", "country", "browser", "device", "copy buttons", "theme switch", "GitHub", "`llms.txt`"]) {
+    for (const named of ["Ahrefs Web Analytics", "page", "referrer", "country", "city", "language", "browser", "operating system", "device", "screen size", "IP address", "clicks on links", "copy buttons", "theme switch", "GitHub", "`llms.txt`"]) {
       // "your device" is where nothing is stored, not what is sent
       expect(note.replace("your device", ""), named).toContain(named);
     }

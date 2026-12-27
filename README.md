@@ -4,7 +4,7 @@ Slingshot is a self-hosted shortlink service that runs on Cloudflare Workers, D1
 
 ## Status
 
-Pre-release. The redirect Worker (`packages/redirect`) and the admin Worker (`packages/admin`, with GitHub and Microsoft sign-in, API tokens, and the REST API for domains, templates, tags and links) exist and each has a deploy workflow. The admin Worker runs the nightly click roll-up from Analytics Engine and the hourly link health check, and both Workers can export their logs over OpenTelemetry. The deploy guide is in [`docs/setup.md`](docs/setup.md), and no instance is bootstrapped yet. The CLI (`packages/cli`, `@andrewconnell/slingshot-cli`) migrates domains from short.io; its runbook is in [`packages/cli/README.md`](packages/cli/README.md).
+Slingshot is released and serves live shortlink domains. The product site is [slingshot.andrewconnell.com](https://slingshot.andrewconnell.com/). The redirect Worker (`packages/redirect`) serves the links, and the admin Worker (`packages/admin`) has GitHub and Microsoft sign-in, API tokens, and the REST API for domains, templates, tags and links. Each has a deploy workflow. The admin Worker runs the nightly click roll-up from Analytics Engine and the hourly link health check, and both Workers can export their logs over OpenTelemetry. To run your own, follow the setup guide in [`docs/setup.md`](docs/setup.md), or give your agent the [runbook](https://slingshot.andrewconnell.com/llms.txt). The CLI (`packages/cli`, `@andrewconnell/slingshot-cli`) migrates domains from short.io; its runbook is in [`packages/cli/README.md`](packages/cli/README.md).
 
 ## Prerequisites
 

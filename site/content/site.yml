@@ -129,8 +129,11 @@ analytics:
   ahrefsKey: aDWE4nl0R5UehB//S89OJA
   privacyNote: >-
     This page counts visits without cookies: Ahrefs Web Analytics
-    records the page, the referrer, country, browser and device, and
-    clicks on the copy buttons, the theme switch (and the theme picked),
-    and links to GitHub and `llms.txt`. The analytics store nothing on
-    your device; only a theme you pick is saved, in local storage.
+    records the page, the referrer, country, city, language, browser,
+    operating system, device and screen size, and clicks on links, such
+    as those to GitHub and `llms.txt`, on the copy buttons and on the
+    theme switch (and the theme picked). It counts visitors with an ID
+    made from the IP address and browser, which changes every day, and
+    says it does not store the IP address. The analytics store nothing
+    on your device; only a theme you pick is saved, in local storage.
     [What runs and why]({{repo}}/blob/main/docs/site.md#analytics).
