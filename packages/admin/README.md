@@ -199,7 +199,7 @@ The resources carry `_meta.ui.prefersBorder: true` and no `csp`, so the host app
 Some hosts' iframe sandboxes block form submission, so a view runs a form's action on the click of its submit button, not on the `submit` event.
 
 - **Link editor.** A new link is saved without `template`, so the domain's default template applies, as with `POST /api/links`. Redirect status and passthrough start at **Default** and are sent only when you pick a value. An edit sends `update_link` with only the fields you changed, and no `updated_at` guard: another writer's change to a field you did not touch is kept.
-- **Bulk diff.** A confirm can take about two minutes (up to 100 links, 25 of them fetching OpenGraph data), so the view waits up to 180 s. If it gives up, or the confirm fails with `internal_error` or a JSON-RPC error, the view says some changes may have been applied, warns that CSV rows that create a link with an empty slug are not protected from a second create, and shows no Confirm button. Run the dry run again to see what changed.
+- **Bulk diff.** A confirm can take about two minutes (up to 100 links, 25 of them fetching OpenGraph data), so the view waits up to 180 s. If it gives up, or the confirm fails with `internal_error` or a JSON-RPC error, the view says some changes may have been applied and shows no Confirm button. Run the dry run again to see what changed: a CSV row that already created a link is refused as `slug_taken` or `possible_duplicate`.
 - **Not-found report.** **Create link** is two steps, not the one click the design asked for, because a link needs a destination. A path is offered only when it is a valid slug after one leading `/` is removed, with its case kept; any other path shows "Not a valid slug". Paths may come with or without the leading `/`. The redirect Worker records the URL path without it, case kept, at most 256 characters, and the [nightly roll-up](#scheduled-jobs) writes `not_found_daily.path` in that same form.
 
 #### Developing the views
@@ -355,6 +355,7 @@ A refused row never enters the plan; the other rows do.
 | `stale` | `updated_at` | The link changed after the export, or a spreadsheet rewrote the cell. Export again |
 | `unknown_domain` | `null` | The `domain` is not one of the account's |
 | `slug_taken` | `null` | The slug is already a link on that domain, or an earlier row of the file takes it. Swapping two links' slugs takes two applies |
+| `possible_duplicate` | `null` | A new link with an empty `slug`, when the domain already has a link with the same destination and the same five UTM values. The message names the newest such link. Remove the row, or give it a slug to create another link |
 | `destination_loops` | `null` | The destination or expired destination would be the link's own short URL |
 | `invalid_schedule` | `null` | `expires_at` is not after `starts_at`, or `expired_destination` is set without `expires_at` |
 
@@ -364,9 +365,16 @@ The plan checks are the [bulk confirm](#bulk-changes)'s (`404 not_found`, `400 d
 
 - A change applies only if the link's `updatedAt` is still the one the dry run read. A link edited since is refused as `changed`, a deleted one as `gone`.
 - A new link is created through the same write path as `POST /api/links`, with the plan id in its `change_log` row. A refusal keeps the write's own code, for example `slug_taken` when another writer took the slug after the dry run, or `unknown_domain` when the domain was deleted.
+- A new link with an empty `slug` is checked for `possible_duplicate` again, because an earlier confirm that was cut off may have created it after the dry run. Links this confirm created or changed don't count, so two identical new rows in one file create two links.
 - `applied` and `refused` rows carry `row`. A refused new link has `linkId: null`, and `shortUrl: null` when its slug was to be random. An applied new link has its new id and short URL.
 
-A confirm can take about two minutes. The CLI waits 180 s, and so does the bulk diff view. When the client stops waiting, some rows may have been applied. To see what it did, look for `change_log.batch_id = <planId>`, or dry-run the same file again: a row whose change applied now shows as `stale` (its link changed after the export; without the `updated_at` column it shows as unchanged), and a new link with an explicit slug now shows as `slug_taken`. A new link with an empty slug has no such guard and shows as new again, so remove those rows from the CSV before you confirm a new plan.
+A confirm can take about two minutes. The CLI waits 180 s, and so does the bulk diff view. When the client stops waiting, some rows may have been applied. To see what it did, look for `change_log.batch_id = <planId>`, or dry-run the same file again: a row whose change applied now shows as `stale` (its link changed after the export; without the `updated_at` column it shows as unchanged), and a new link with an explicit slug now shows as `slug_taken`. A new link with an empty slug now shows as `possible_duplicate`.
+
+The `possible_duplicate` check has three limits:
+
+- If the earlier confirm is still running and creates its link between the new confirm's check and its own create of the same row (at most an OpenGraph fetch, about 5 s), both links are created.
+- A row whose domain, destination or UTM cells you edited between the two dry runs no longer matches, and neither does one whose link was changed since.
+- When a file has identical new rows and the confirm is cut off between them, the rows not yet created are refused too. Give them slugs.
 
 ## REST API
 

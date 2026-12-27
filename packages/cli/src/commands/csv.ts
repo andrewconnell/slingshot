@@ -14,9 +14,6 @@ const USAGE_LINE = 'Usage: slingshot csv export|dry-run|confirm';
 const MAYBE_APPLIED =
   'Some rows may have been applied. Run slingshot csv dry-run on the same file again to see what is left.';
 
-const EMPTY_SLUG_WARNING =
-  'Rows that create a link with an empty slug are not protected from a second create: remove them from the CSV before you confirm a new plan.';
-
 // Characters that could break a line of output or move the cursor:
 // C0 and C1 controls (CR, LF, tab, escape), DEL and the Unicode line
 // and paragraph separators.
@@ -188,7 +185,6 @@ async function confirmCommand(args: string[], deps: Deps): Promise<number> {
     }
     deps.err(error.message);
     deps.err(MAYBE_APPLIED);
-    deps.err(EMPTY_SLUG_WARNING);
     return EXIT.problems;
   }
   for (const line of confirmLines(result)) deps.out(line);

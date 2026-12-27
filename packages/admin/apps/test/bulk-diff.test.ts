@@ -659,6 +659,19 @@ describe('bulk diff view', () => {
     expect(text()).not.toContain('Nothing has been written.');
   });
 
+  it('shows a row refused as a possible duplicate with its message', async () => {
+    const message =
+      'https://aconn.me/Xy12abc already has this destination and these UTM values. Remove the row, or give it a slug to create another link.';
+    await shown(
+      ok(
+        csvPlan({
+          errors: [{ row: 2, linkId: null, column: null, code: 'possible_duplicate', message }],
+        }),
+      ),
+    );
+    expect(text()).toContain(`${message} (possible_duplicate)`);
+  });
+
   it('says a confirm that timed out may have applied changes, with no Confirm', async () => {
     const { bridge, view } = await shown();
     bridge.callTool.mockResolvedValue(failed('timeout', 'The host did not answer.'));
@@ -666,7 +679,7 @@ describe('bulk diff view', () => {
     await flush();
     expect(view.state().status).toBe('error');
     expect(app().querySelector('.error')?.textContent).toBe(
-      'The confirm did not answer in time, and some changes may have been applied. Run the dry run again to check. CSV rows that create a link with an empty slug are not protected from a second create: remove them from the CSV before you confirm a new plan.',
+      'The confirm did not answer in time, and some changes may have been applied. Run the dry run again to check.',
     );
     expect(confirmButton()).toBeNull();
   });
@@ -681,7 +694,7 @@ describe('bulk diff view', () => {
     await flush();
     expect(view.state().status).toBe('error');
     expect(app().querySelector('.error')?.textContent).toBe(
-      'The confirm failed, and some changes may have been applied. Run the dry run again to check. CSV rows that create a link with an empty slug are not protected from a second create: remove them from the CSV before you confirm a new plan.',
+      'The confirm failed, and some changes may have been applied. Run the dry run again to check.',
     );
     expect(confirmButton()).toBeNull();
     expect(text()).not.toContain('Nothing has been written.');

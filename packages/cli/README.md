@@ -127,7 +127,7 @@ Applied 2, refused 0.
 
 `export`, `dry-run` and `confirm` all take `--api-url` like the other commands. An API refusal of the whole request (`invalid_csv`, `too_many_rows`, `too_many_changes`, `too_many_fetches`, `plan_expired`, `plan_applied`, `digest_mismatch`) prints its message on stderr and exits `1`.
 
-A confirm can take about two minutes, and `csv confirm` sends it once and waits up to 180 s. If it stops waiting (`could not reach <host>`), or the API answers with a server error, some rows may have been applied. `csv confirm` then prints the error, says so, and exits `1`. Run `csv dry-run` on the same file to see what it did: a row whose change applied now shows as `stale`, and a new link with a slug now shows as `slug_taken`. A new link with an empty slug shows as new again and is not protected from a second create, so remove those rows from the CSV before you confirm a new plan.
+A confirm can take about two minutes, and `csv confirm` sends it once and waits up to 180 s. If it stops waiting (`could not reach <host>`), or the API answers with a server error, some rows may have been applied. `csv confirm` then prints the error, says so, and exits `1`. Run `csv dry-run` on the same file to see what it did: a row whose change applied now shows as `stale`, and a new link with a slug now shows as `slug_taken`. A new link with an empty slug now shows as `possible_duplicate`, because the domain has a link with the same destination and UTM values. To create another such link on purpose, give the row a slug.
 
 ## Agent discovery records
 
