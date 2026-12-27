@@ -42,6 +42,8 @@ Follow the [setup guide]({{repo}}/blob/main/docs/setup.md) in order. It uses `li
 
 {{> deploy}}
 
+{{> attach-admin-hostname}}
+
 {{> rate-limit}}
 
 {{> connect}}
@@ -51,3 +53,5 @@ Follow the [setup guide]({{repo}}/blob/main/docs/setup.md) in order. It uses `li
 {{> check-link}}
 
 {{> update}}
+
+{{> remove}}

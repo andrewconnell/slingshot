@@ -112,7 +112,9 @@ npx wrangler kv namespace create slingshot-links
 npx wrangler kv namespace create slingshot-oauth
 ```
 
-Keep the account id, the database id and the two namespace ids for the GitHub secrets. Each command also prints a configuration snippet. Do not paste it into a file: the deploy fills in the ids, and a changed `wrangler.toml` blocks later updates.
+Keep the account id, the database id and the two namespace ids for the GitHub secrets.
+
+Each command also prints a configuration snippet. Do not paste it into a file: the deploy fills in the ids, and a changed `wrangler.toml` blocks later updates.
 
 Both Workers also use Workers Analytics Engine, which some accounts must enable first. Open the [Analytics Engine page](https://dash.cloudflare.com/?to=/:account/workers/analytics-engine) in the Cloudflare dashboard, and enable it if the page asks you to. If it does not ask, there is nothing to do. Do not create a dataset: Cloudflare creates it when the first click is recorded.
 <!-- include:end cloudflare-resources -->
@@ -332,6 +334,7 @@ Do both in the Cloudflare dashboard. The deploy never attaches hostnames.
 
 ### Attach the hostname
 
+<!-- include:start attach-admin-hostname -->
 1. Go to **Workers & Pages** and select `slingshot-admin`.
 1. Go to **Settings** > **Domains & Routes** > **Add** > **Custom Domain**.
 1. Enter your admin hostname, such as `links.example.com`, and select **Add Custom Domain**. Cloudflare refuses a hostname that has a CNAME record. Check what uses that record before you delete it.
@@ -342,6 +345,7 @@ Do both in the Cloudflare dashboard. The deploy never attaches hostnames.
     ```
 
     The answer is a JSON document whose `issuer` is `https://links.example.com`.
+<!-- include:end attach-admin-hostname -->
 
 ### Rate-limit the public endpoints
 
@@ -439,7 +443,7 @@ slingshot login --api-url https://links.example.com
 
 The sign-in must end with `Signed in to https://links.example.com`. If `SLINGSHOT_API_TOKEN` is set in the terminal, the CLI uses it instead of the sign-in, so run `unset SLINGSHOT_API_TOKEN` first.
 
-Enter your own Cloudflare token at the `read` prompt, which shows nothing as you paste and keeps the token out of the shell history. Use the operator token, never the deploy token. It needs Account > Workers Scripts > Edit, Zone > Zone > Read, Zone > DNS > Edit and Zone > Workers Routes > Edit.
+Enter your own Cloudflare token at the `read` prompt, which shows nothing as you type and keeps the token out of the shell history. Use the operator token, never the deploy token. It needs Account > Workers Scripts > Edit, Zone > Zone > Read, Zone > DNS > Edit and Zone > Workers Routes > Edit.
 
 ```shell
 read -rs CLOUDFLARE_API_TOKEN && export CLOUDFLARE_API_TOKEN
@@ -552,6 +556,7 @@ Azure Monitor cannot be the destination directly, because its OTLP ingestion acc
 
 ## Remove it all
 
+<!-- include:start remove -->
 > [!CAUTION]
 > Deleting the D1 database deletes every link and its statistics. To keep the links, run `slingshot csv export --out links.csv --api-url https://links.example.com` first. One export holds at most 1000 links: use `--domain` or `--tag` to split a larger set.
 
@@ -570,3 +575,4 @@ Delete these, in this order:
 1. The three Cloudflare API tokens.
 1. The GitHub OAuth app or the Microsoft Entra app registration.
 1. The fork, which also deletes its secrets.
+<!-- include:end remove -->

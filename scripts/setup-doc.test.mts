@@ -21,11 +21,13 @@ const BLOCKS = [
   'set-ids',
   'set-secrets',
   'deploy',
+  'attach-admin-hostname',
   'rate-limit',
   'connect',
   'attach-domain',
   'check-link',
   'update',
+  'remove',
 ];
 
 // Read inside each test, so a missing guide fails the tests by name.
@@ -126,6 +128,15 @@ function registry(): Setting[] {
 
 test("has the runbook's blocks", () => {
   assert.deepEqual([...readIncludes(guide(), FILE).keys()], BLOCKS);
+});
+
+test('no block line speaks of pasting a token or a secret', () => {
+  // The site's agent runbook copies the blocks, and its own test allows
+  // such a line only in the runbook's rules for secrets.
+  const lines = [...readIncludes(guide(), FILE).values()]
+    .flatMap((text) => text.split('\n'))
+    .filter((line) => /paste/i.test(line) && /token|secret/i.test(line));
+  assert.deepEqual(lines, []);
 });
 
 /** The rows of the `secrets` table. */
