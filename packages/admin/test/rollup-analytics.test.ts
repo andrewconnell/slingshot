@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   AnalyticsError,
   analyticsSqlUrl,
+  datasetExists,
   queryAnalytics,
 } from '../src/rollup/analytics';
 import { captureLogs, mockFetch } from './helpers/fetch-mock';
@@ -163,5 +164,25 @@ describe('queryAnalytics', () => {
       expect(err.cause).toBeUndefined();
     }
     expect(logs.text()).toBe('');
+  });
+});
+
+describe('datasetExists', () => {
+  it('finds the dataset in SHOW TABLES', async () => {
+    const { queries } = mockAnalytics(() => [{ dataset: 'other' }, { dataset: 'slingshot_events' }]);
+    expect(await datasetExists(ENV, 'slingshot_events')).toBe(true);
+    expect(queries).toEqual(['SHOW TABLES']);
+  });
+
+  it('is false before the first write', async () => {
+    mockAnalytics(() => []);
+    expect(await datasetExists(ENV, 'slingshot_events')).toBe(false);
+  });
+
+  it('fails like any query', async () => {
+    mockAnalytics(() => new Response('denied', { status: 403 }));
+    const err = await failure(datasetExists(ENV, 'slingshot_events'));
+    expect(err.code).toBe('status');
+    expect(err.status).toBe(403);
   });
 });

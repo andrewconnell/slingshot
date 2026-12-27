@@ -1,6 +1,7 @@
 import { BREAKDOWN_DIMENSIONS } from '../history/service';
-import { AnalyticsError, queryAnalytics } from './analytics';
+import { AnalyticsError, datasetExists, queryAnalytics } from './analytics';
 import {
+  EVENTS_DATASET,
   ROLLUP_MAX_ROWS,
   addDays,
   breakdownSql,
@@ -42,12 +43,17 @@ export class RollupError extends Error {
   }
 }
 
-/** One rolled-up day and the rows inserted into each table. */
+/**
+ * One rolled-up day and the rows inserted into each table. `noEvents`
+ * is set when the events dataset does not exist yet: the redirect
+ * Worker has recorded nothing, so the day was left untouched.
+ */
 export interface RollupResult {
   day: string;
   clicks: number;
   breakdowns: number;
   notFound: number;
+  noEvents?: true;
 }
 
 const DELETES = [
@@ -92,19 +98,8 @@ function chunks<T>(rows: T[]): T[][] {
   return out;
 }
 
-/**
- * Replaces `day`'s edge clicks, edge breakdowns and not-found rows with
- * what Analytics Engine holds for it. Every query runs before the D1
- * batch, so any failure writes nothing. Refuses today, a later day and
- * a day more than ROLLUP_MAX_AGE_DAYS back, where an empty answer would
- * wipe real rows.
- */
-export async function rollupDay(env: Env, day: string, now: Date): Promise<RollupResult> {
-  const today = utcDay(now);
-  if (!isDay(day) || day >= today || day < addDays(today, -ROLLUP_MAX_AGE_DAYS)) {
-    throw new RollupError('out_of_range');
-  }
-
+// Reads every query of `day` before anything is written.
+async function readDay(env: Env, day: string): Promise<Record<Table, unknown[]>> {
   const rows: Record<Table, unknown[]> = { clicks: [], breakdowns: [], notFound: [] };
   rows.clicks = readClickRows(await query(env, clicksSql(day))).map((r) => ({
     l: r.linkId,
@@ -122,6 +117,39 @@ export async function rollupDay(env: Env, day: string, now: Date): Promise<Rollu
     h: r.hits,
     r: r.lastReferrerHost,
   }));
+  return rows;
+}
+
+/**
+ * Replaces `day`'s edge clicks, edge breakdowns and not-found rows with
+ * what Analytics Engine holds for it. Every query runs before the D1
+ * batch, so any failure writes nothing. Refuses today, a later day and
+ * a day more than ROLLUP_MAX_AGE_DAYS back, where an empty answer would
+ * wipe real rows.
+ */
+export async function rollupDay(env: Env, day: string, now: Date): Promise<RollupResult> {
+  const today = utcDay(now);
+  if (!isDay(day) || day >= today || day < addDays(today, -ROLLUP_MAX_AGE_DAYS)) {
+    throw new RollupError('out_of_range');
+  }
+
+  let rows: Record<Table, unknown[]>;
+  try {
+    rows = await readDay(env, day);
+  } catch (err) {
+    // Before the redirect Worker's first event the dataset has no
+    // columns, so every query fails with 422. That day has no events:
+    // write nothing, as a D1 batch could only clear rows.
+    if (
+      err instanceof AnalyticsError &&
+      err.code === 'status' &&
+      err.status === 422 &&
+      !(await datasetExists(env, EVENTS_DATASET))
+    ) {
+      return { day, clicks: 0, breakdowns: 0, notFound: 0, noEvents: true };
+    }
+    throw err;
+  }
 
   const db = env.DB;
   const inserts = (Object.keys(INSERT) as Table[]).flatMap((table) =>
@@ -145,8 +173,8 @@ export async function rollupDay(env: Env, day: string, now: Date): Promise<Rollu
 /**
  * Rolls up the ROLLUP_LOOKBACK_DAYS complete UTC days before `now`,
  * oldest first. A failed day is logged and the others still run; then
- * the run rejects if any day failed. Logs carry the day, counts and a
- * failure code only.
+ * the run rejects if any day failed. Logs carry the day, counts, a
+ * failure code and an HTTP status only.
  */
 export async function rollupRecent(env: Env, now: Date): Promise<RollupResult[]> {
   const today = utcDay(now);
@@ -162,12 +190,19 @@ export async function rollupRecent(env: Env, now: Date): Promise<RollupResult[]>
         clicks: result.clicks,
         breakdowns: result.breakdowns,
         notFound: result.notFound,
+        ...(result.noEvents ? { noEvents: true } : {}),
       });
     } catch (err) {
       failed = true;
       const reason =
         err instanceof AnalyticsError || err instanceof RollupError ? err.code : 'error';
-      console.error('slingshot: rollup failed', { day, reason });
+      // the HTTP status of a non-2xx answer: a number, never a secret
+      const status = err instanceof AnalyticsError ? err.status : null;
+      console.error('slingshot: rollup failed', {
+        day,
+        reason,
+        ...(status === null ? {} : { status }),
+      });
     }
   }
   if (failed) {

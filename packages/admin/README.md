@@ -662,8 +662,8 @@ The jobs log fixed messages with days, counts, job names and failure codes only,
 
 | Log | Fields |
 | --- | --- |
-| `slingshot: rollup done` | `day`, `clicks`, `breakdowns`, `notFound` (rows written) |
-| `slingshot: rollup failed` | `day`, `reason`: `not_configured`, `network`, `timeout`, `status`, `malformed`, `too_many_rows`, `out_of_range` or `error` |
+| `slingshot: rollup done` | `day`, `clicks`, `breakdowns`, `notFound` (rows written); `noEvents: true` when the events dataset does not exist yet, so the day was left untouched |
+| `slingshot: rollup failed` | `day`, `reason`: `not_configured`, `network`, `timeout`, `status`, `malformed`, `too_many_rows`, `out_of_range` or `error`; `status` (the HTTP status) with reason `status` |
 | `slingshot: health check done` | `checked`, `problems` |
 | `slingshot: plans pruned` | `plans` |
 | `slingshot: job failed` | `job`: `health`, `rollup` or `prune-plans` |
