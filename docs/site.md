@@ -55,7 +55,7 @@ The loader validates everything and fails the build with the file and the proble
 
 ### The runbook
 
-`content/llms.txt` copies its setup commands from the setup guide, so the two cannot disagree. [`setup.md`](setup.md) marks named blocks:
+`content/llms.txt` copies its setup commands from the setup guide, so the two cannot disagree (ADR [0030](adrs/0030-the-agent-runbook-is-built-from-the-setup-guide.md)). [`setup.md`](setup.md) marks named blocks:
 
 ```markdown
 <!-- include:start deploy -->
@@ -70,6 +70,8 @@ A line that holds only `{{> deploy}}` in `llms.txt` is replaced with that block.
 - a link inside a block does not start with `https://`, because `llms.txt` is read away from the repository
 
 To change a copied command, edit `setup.md`. The site is built from it, so a change to the guide also tests and deploys the site.
+
+While the site is published, a merged guide change is live at once, but the runbook puts forks on the latest release. When a change describes something that is not released yet, merge the release PR promptly, or hold the guide change until the release (ADR [0031](adrs/0031-the-product-site-publishes-without-a-release-gate.md)).
 
 ### Diagrams
 
@@ -132,8 +134,10 @@ Four workflows test the site, deploy it, scan it and watch it. None of them is a
 
 To publish the site:
 
+1. Check that issues [#10](https://github.com/andrewconnell/slingshot/issues/10), [#11](https://github.com/andrewconnell/slingshot/issues/11) and [#12](https://github.com/andrewconnell/slingshot/issues/12) are closed, and that the trial of the runbook in the [design](superpowers/specs/issue-038-20261226-product-site-design.md#trying-it-once) has passed. Until then, do not publish. The switch does not check this.
 1. In the repository's **Settings** > **Pages**, set the source to **GitHub Actions** and the custom domain to `slingshot.andrewconnell.com`.
 1. Add the DNS record: a `CNAME` from that name to `<owner>.github.io`, not proxied through Cloudflare, so that GitHub can issue and renew the certificate.
+1. Beside the `CNAME`, add the DNS-AID record `_index._agents.slingshot`, which lets an agent find the site from DNS. It is an SVCB record of the form `1 <target>. alpn="<protocols>" port=443`, as in the [CLI's records](../packages/cli/README.md#agent-discovery-records). The [design](superpowers/specs/issue-038-20261226-product-site-design.md#agent-friendly-output) asks for the record but does not give its target or protocols, so settle those first. The CLI's own values are for a shortlink domain, not for this site.
 1. Turn the switch on, then deploy. Setting the variable starts no run by itself.
 
    ```bash
@@ -154,7 +158,7 @@ To stop deploys, scans and the monitor, set the variable to `false` or delete it
 | `site-agent-checks.yml` | Mondays 14:00 UTC, by hand (input `url`), and from `site-pages.yml` after each deploy | yes | `readiness`: the IsItAgentReady scan. `afdocs`: the afdocs scan. Each writes its markdown report to the job summary and uploads its raw JSON as an artifact. |
 | `site-monitor.yml` | daily 13:17 UTC, and by hand | yes | `check`: runs `site/tools/monitor.mts --issue` against the live site ([Site monitor](#site-monitor)). |
 
-`site/scripts/agent-docs/workflow.test.mts` checks the switch, the write permissions and the path filters of these workflows.
+`site/scripts/agent-docs/workflow.test.mts` checks the switch, the write permissions and the path filters of these workflows. It fails on a new `site-*.yml` that it does not cover, and on a job in any workflow, other than `deploy` in `site-pages.yml`, with `pages: write`.
 
 ### Path filters
 
@@ -168,13 +172,14 @@ To stop deploys, scans and the monitor, set the variable to `false` or delete it
 | `docs/site.md` | the analytics note links to a heading in it | yes | no |
 | `CHANGELOG.md`, `LICENSE`, `SECURITY.md` | the page links to them, and `facts.test.ts` checks that they exist | yes | no |
 | `README.md` | the page repeats its claims | yes | no |
+| `.github/workflows/deploy-slingshot-admin.yml`, `.github/workflows/deploy-slingshot-redirect.yml` | the runbook names them and their `Deploy the Worker` step | yes | no |
 
-When the site starts to link to or read another file, add that file to both `paths` lists in `test-site.yml`.
+When the site starts to link to or read another file, add that file to both `paths` lists in `test-site.yml`. When the build reads the file, also add it to `paths` in `site-pages.yml`, or a change to it does not redeploy the site. Add it to the lists in `workflow.test.mts` too.
 
 ### Pages deploy
 
 - Only the `deploy` job can write. It gets `pages: write` and `id-token: write`, and every other job in the workflow keeps `contents: read`.
-- The deploy has no release gate, unlike the Workers' deploys. The site is not part of the released product, so a merge to `main` publishes it at once.
+- The deploy has no release gate, unlike the Workers' deploys. The site is not part of the released product, so a merge to `main` publishes it at once (ADR [0031](adrs/0031-the-product-site-publishes-without-a-release-gate.md)).
 - The `build` job installs without a dependency cache, so a poisoned cache cannot ship in the site.
 - The concurrency group runs one deployment at a time and never cancels one in progress.
 - The custom domain is a repository Pages setting, so `site/dist` carries no `CNAME` file.
@@ -276,4 +281,11 @@ A copy sends its event only when the copy worked. One delegated listener catches
 1. Replace or delete `tools/screenshot.mts`, which draws this product's stats view, and its npm script.
 1. Run `npm run diagrams`, `npm run social-image`, `npm test` and `npm run test:visual:update`, then review the new baselines.
 1. Copy the four workflows and change the URL in them, in `DEFAULT_URL` in `tools/monitor/lib.mts`, and in the two scan scripts in `scripts/`. Update the path filters, and the lists in `scripts/agent-docs/workflow.test.mts` that check them.
+1. Register the site in the project:
+    - the variable `CI_SITE_DEPLOY_ENABLED`, unset until launch, and its entry in `.github/settings-names.json` when the project has that registry
+    - `site` in `exclude-paths` in `release-please-config.json`, so that a site change cuts no release
+    - an npm entry for `/site` in `.github/dependabot.yml`
+    - `site/scripts/agent-readiness/*.test.mts` and `site/scripts/agent-docs/*.test.mts` in the root `test:scripts` script, and `js-yaml` in the root `devDependencies`, which `workflow.test.mts` imports
+    - `site/scripts/**/*.mts` in `include` in `tsconfig.scripts.json`, which the root `typecheck:scripts` script uses
+    - the workflows in `.github/workflows/actions.lock`: run `npm run actions:lock`, and never edit the file by hand
 1. Replace `analytics` in `site.yml` or remove it. The Ahrefs key in it belongs to `andrewconnell.com`: a subdomain of that domain uses the same key, and any other site needs its own, with a `privacyNote` that names what is collected.

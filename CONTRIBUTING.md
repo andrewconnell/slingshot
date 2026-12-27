@@ -32,7 +32,7 @@ The product site in `site/` is its own npm package with its own checks. See [`do
 
 ## Repo guards
 
-`npm run test:scripts` runs the guard scripts in `scripts/`. Each fails the build on a specific mistake:
+`npm run test:scripts` runs the guard scripts in `scripts/`, and the tests of the product site's scans and workflows in `site/scripts/`. Each guard fails the build on a specific mistake:
 
 | Guard | Fails when |
 | --- | --- |
@@ -46,6 +46,7 @@ The product site in `site/` is its own npm package with its own checks. See [`do
 | `which-units.mts` | the release config points at a path that does not exist (`--check-paths`) |
 | `release-title-pattern.test.mts` | the release PR title pattern cannot round-trip through release-please's parser |
 | `package-tests-coverage.test.mts` | a workspace package is missing from the package tests workflow |
+| `workflow.test.mts` (in `site/scripts/agent-docs/`) | a job in a `site-*.yml` workflow does not wait for `CI_SITE_DEPLOY_ENABLED`, a new `site-*.yml` is not covered, a job in any workflow other than the site's `deploy` has `pages: write`, or a site path filter misses a file the site depends on |
 
 After changing any `uses:` line or adding a workflow, run `npm run actions:lock` and commit the lockfile. See `CLAUDE.md` for the action pin and lockfile rules.
 

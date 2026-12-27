@@ -6,7 +6,7 @@ Related docs: [`CLAUDE.md`](../CLAUDE.md) for architecture and commands, [`docs/
 
 ## The whole flow
 
-Every push to `main` starts two independent things: release-please works out whether a version should be cut, and the deploy workflows ask whether they are allowed to deploy. The **release gate** keeps those two in step, so nothing reaches production ahead of the version that describes it.
+Every push to `main` starts two independent things: release-please works out whether a version should be cut, and the Worker deploy workflows ask whether they are allowed to deploy. The **release gate** keeps those two in step, so nothing reaches production ahead of the version that describes it.
 
 ```mermaid
 flowchart TD
@@ -107,7 +107,7 @@ The redirect deploy never applies D1 migrations: `deploy-slingshot-admin.yml` ow
 
 | Setting | Kind | What it is |
 | --- | --- | --- |
-| `CI_DEPLOY_ENABLED` | variable | Set to `true` to let the deploy workflows run. Optional: unset skips the deploy job. |
+| `CI_DEPLOY_ENABLED` | variable | Set to `true` to let the Worker deploy workflows run. Optional: unset skips the deploy job. |
 | `CI_NPM_PUBLISH_ENABLED` | variable | Set to `true` to let the CLI publish workflow run. Optional: unset skips the publish job. Set it once the npm trusted publisher is configured. |
 | `CI_SITE_DEPLOY_ENABLED` | variable | Set to `true` to let the product site's deploy, scan and monitor workflows run. Optional: unset skips every job in them ([`site.md`](site.md#publishing-switch)). |
 | `CLOUDFLARE_ACCOUNT_ID` | secret | The Cloudflare account that hosts the Workers. Wrangler reads it in both deploys, and the admin deploy also passes it to the admin Worker with `wrangler deploy --var`, for the Analytics Engine SQL API. |
