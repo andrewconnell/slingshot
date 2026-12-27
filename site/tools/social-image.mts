@@ -1,8 +1,9 @@
 // Draws public/social.png, the 1200 x 630 Open Graph and Twitter card,
-// from content/site.yml. Deterministic: satori lays the card out with the
-// Sora font files from @fontsource/sora and turns all text into paths,
-// and resvg rasterizes the SVG, so no system font or browser is involved
-// and the same inputs give the same bytes on any machine.
+// from content/site.yml and the favicon. Deterministic: satori lays the
+// card out with the Sora font files from @fontsource/sora and turns all
+// text into paths, and resvg rasterizes the SVG, so no system font or
+// browser is involved and the same inputs give the same bytes on any
+// machine.
 //
 //   npm run social-image    (then commit public/social.png)
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -42,11 +43,10 @@ async function main(): Promise<void> {
   // the card carries no version, so a release does not change it
   const { content, meta } = loadSite({ root, version: "v0.0.0" });
   const host = new URL(meta.url).host;
-  // the favicon's mark, twice its size: three outlined squares, one solid
-  const outline = (x: number, y: number): Node => ({ type: "rect", props: { x, y, width: 18, height: 18, rx: 4.6, fill: "none", stroke: colors.accent, "stroke-width": 5 } });
-  const solid: Node = { type: "rect", props: { x: 34, y: 34, width: 23, height: 23, rx: 6, fill: colors.accent } };
-  const mark = el("svg", { width: 64, height: 64 }, [outline(9, 9), outline(36.5, 9), outline(9, 36.5), solid]);
-  (mark.props as Record<string, unknown>).viewBox = "0 0 64 64";
+  // the mark is the favicon itself, twice its size. resvg ignores the
+  // file's dark-mode media query, so the card gets its light-tab colors.
+  const favicon = readFileSync(join(root, "public", "favicon.svg")).toString("base64");
+  const mark: Node = { type: "img", props: { src: `data:image/svg+xml;base64,${favicon}`, width: 64, height: 64 } };
 
   const card = el(
     "div",

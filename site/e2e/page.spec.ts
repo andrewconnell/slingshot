@@ -2,6 +2,8 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import { openPage, settle } from "./helpers";
 
+const DIAGRAMS = ["redirect", "architecture"];
+
 test.describe("theme", () => {
   test("follows the system scheme before any pick", async ({ page }) => {
     await openPage(page, "dark");
@@ -112,6 +114,43 @@ test.describe("layout", () => {
       expect(overflow).toBeLessThanOrEqual(0);
     }
   });
+
+  test("shows the screenshot for the active theme only", async ({ page }) => {
+    await openPage(page, "light");
+    await expect(page.locator('img[src="images/stats-light.png"]')).toBeVisible();
+    await expect(page.locator('img[src="images/stats-dark.png"]')).toBeHidden();
+    await openPage(page, "dark");
+    await expect(page.locator('img[src="images/stats-dark.png"]')).toBeVisible();
+    await expect(page.locator('img[src="images/stats-light.png"]')).toBeHidden();
+  });
+});
+
+test.describe("diagrams", () => {
+  for (const [scheme, other] of [["light", "dark"], ["dark", "light"]] as const) {
+    test(`load for the active theme only, ${scheme}`, async ({ page }) => {
+      await openPage(page, scheme);
+      for (const name of DIAGRAMS) {
+        const shown = page.locator(`img[src="images/diagram-${name}-${scheme}.svg"]`);
+        await expect(shown).toBeVisible();
+        // a broken image is still visible, but has no natural width
+        expect(await shown.evaluate((img: HTMLImageElement) => img.naturalWidth), name).toBeGreaterThan(0);
+        await expect(page.locator(`img[src="images/diagram-${name}-${other}.svg"]`)).toBeHidden();
+      }
+    });
+  }
+
+  test("stay readable on a phone, with no sideways scroll", async ({ page, isMobile }) => {
+    test.skip(!isMobile, "checks the narrow layout only");
+    for (const scheme of ["light", "dark"] as const) {
+      await openPage(page, scheme);
+      for (const name of DIAGRAMS) {
+        const box = await page.locator(`img[src="images/diagram-${name}-${scheme}.svg"]`).boundingBox();
+        expect(box?.width, `${name}, ${scheme}`).toBeGreaterThanOrEqual(300);
+      }
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expect(overflow).toBeLessThanOrEqual(0);
+    }
+  });
 });
 
 test.describe("static output", () => {
@@ -122,6 +161,11 @@ test.describe("static output", () => {
     await expect(page.getByRole("heading", { level: 1 })).toContainText("Shortlinks you own, run by your agents.");
     await expect(page.locator("#quick-start")).toContainText("Workers Paid plan");
     await expect(page.locator('script[type="application/ld+json"]')).toHaveCount(1);
+    for (const name of DIAGRAMS) {
+      const diagram = page.locator(`img[src="images/diagram-${name}-light.svg"]`);
+      await expect(diagram).toBeVisible();
+      expect(await diagram.evaluate((img: HTMLImageElement) => img.naturalWidth), name).toBeGreaterThan(0);
+    }
     await context.close();
   });
 
