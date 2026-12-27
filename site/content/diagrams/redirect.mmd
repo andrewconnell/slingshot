@@ -1,0 +1,17 @@
+flowchart TD
+  visitor(["A visitor opens go.example.com/launch"])
+  worker["Redirect Worker"]
+  kv{"Link in KV?"}
+  d1{"Link in D1?"}
+  save["Copy it to KV in the background"]
+  redirect["Redirect to the destination"]
+  missing["Domain fallback or 404"]
+  events[("Analytics Engine")]
+
+  visitor --> worker --> kv
+  kv -->|"yes"| redirect
+  kv -->|"no"| d1
+  d1 -->|"yes"| save --> redirect
+  d1 -->|"no"| missing
+  redirect -->|"records the click"| events
+  missing -->|"records a not-found"| events

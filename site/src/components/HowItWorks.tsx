@@ -1,4 +1,5 @@
 import type { HowItWorksSection } from "../content/types";
+import { Diagram } from "./Diagram";
 import { InlineText } from "./InlineText";
 import { Container, SectionHeading } from "./primitives";
 
@@ -14,6 +15,7 @@ export function HowItWorks({ section }: { section: HowItWorksSection }) {
     >
       <Container>
         <SectionHeading id={HOW_IT_WORKS_ID} section={section} />
+        {section.diagram && <Diagram diagram={section.diagram} />}
         <ol className={`mt-14 grid gap-x-8 gap-y-10 sm:grid-cols-2 ${cols}`}>
           {section.steps.map((step, i) => (
             <li key={step.title} className="relative">

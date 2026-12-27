@@ -1,6 +1,6 @@
 // Builds the SiteData object from site/content/ at build time: site.yml
 // (metadata, links, hero), sections/*.md (prose sections), llms.txt (the
-// agent runbook) and images/, plus the document `includesFrom` names, whose
+// agent runbook), diagrams/ and images/, plus the document `includesFrom` names, whose
 // blocks fill llms.txt. It runs in Node only — the Vite plugin in
 // vite.config.mts serves the result to the app as a virtual module, and
 // scripts/prerender.mts uses it for the generated files — so the browser
@@ -19,6 +19,7 @@ import {
   ICON_NAMES,
   type AgentRunbook,
   type Analytics,
+  type DiagramAsset,
   type FeaturesSection,
   type HeroAction,
   type HowItWorksSection,
@@ -158,6 +159,27 @@ function image(r: Reader, root: string, value: unknown, path: string): ImageAsse
     }
   }
   return { src, ...(srcDark ? { srcDark } : {}), alt, ...size };
+}
+
+const DIAGRAM_KEYS = ["diagram", "diagramAlt"] as const;
+
+/**
+ * Reads a section's optional diagram: `diagram` names
+ * content/diagrams/<name>.mmd and its two drawings, and `diagramAlt`
+ * describes the flow. One key without the other is an error.
+ */
+export function diagram(r: Reader, root: string, data: Obj): DiagramAsset | undefined {
+  if (DIAGRAM_KEYS.every((key) => data[key] === undefined)) return undefined;
+  const name = r.str(data, "diagram", "");
+  const alt = r.str(data, "diagramAlt", "");
+  if (!/^[a-z0-9-]+$/.test(name)) r.fail("diagram", `"${name}" must be a name of lowercase letters, digits and dashes`);
+  const file = `content/diagrams/${name}.mmd`;
+  if (!existsSync(join(root, file))) r.fail("diagram", `${file} not found`);
+  const drawing = (theme: string) => `images/diagram-${name}-${theme}.svg`;
+  return {
+    image: image(r, root, { src: drawing("light"), srcDark: drawing("dark"), alt }, "diagram"),
+    source: readFileSync(join(root, file), "utf8").trimEnd(),
+  };
 }
 
 function readSection(root: string, name: string, values: Record<string, string | undefined>) {
@@ -399,12 +421,13 @@ function loadSections(root: string, values: Record<string, string | undefined>):
   const how = readSection(root, "how-it-works", values);
   if (how) {
     const r: Reader = new Reader(how.rel);
-    const o = r.obj(how.data, "front matter", SECTION_KEYS);
+    const o = r.obj(how.data, "front matter", [...SECTION_KEYS, ...DIAGRAM_KEYS]);
+    const drawn = diagram(r, root, o);
     const steps = parseBlocks(how.body, how.rel, how.bodyLine).map((b) => {
       if (Object.keys(b.attrs).length > 0) r.fail("", `"${b.title}" takes no {…} attributes`);
       return { title: b.title, text: b.text };
     });
-    out.howItWorks = { ...intro(r, o), steps } satisfies HowItWorksSection;
+    out.howItWorks = { ...intro(r, o), ...(drawn ? { diagram: drawn } : {}), steps } satisfies HowItWorksSection;
   }
 
   const features = readSection(root, "features", values);

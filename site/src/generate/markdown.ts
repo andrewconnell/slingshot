@@ -3,7 +3,7 @@
 // React page, section by section in page order, so the two cannot drift.
 // Content text is already inline Markdown; only its links are made
 // absolute, because the file is read away from the page.
-import type { SiteData } from "../content/types.ts";
+import type { DiagramAsset, SiteData } from "../content/types.ts";
 import { LLMS_PATH } from "./head.ts";
 import { absolute, absoluteLinks } from "./urls.ts";
 
@@ -18,6 +18,11 @@ function indent(text: string): string {
 function fence(value: string, language = ""): string {
   const ticks = value.includes("```") ? "````" : "```";
   return `${ticks}${language}\n${value}\n${ticks}`;
+}
+
+/** The Mermaid source, which agents read and GitHub draws, then its description. */
+function diagramBlocks({ image, source }: DiagramAsset): string[] {
+  return [fence(source, "mermaid"), image.alt];
 }
 
 export function renderMarkdown({ content, meta }: SiteData): string {
@@ -53,6 +58,7 @@ export function renderMarkdown({ content, meta }: SiteData): string {
   if (howItWorks) {
     out.push(`## ${howItWorks.title}`);
     if (howItWorks.intro) out.push(abs(howItWorks.intro));
+    if (howItWorks.diagram) out.push(...diagramBlocks(howItWorks.diagram));
     out.push(howItWorks.steps.map((s) => `1. **${s.title}.** ${abs(s.text)}`).join("\n"));
   }
 

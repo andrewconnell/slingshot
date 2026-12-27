@@ -104,6 +104,8 @@ export interface SectionIntro {
 }
 
 export interface HowItWorksSection extends SectionIntro {
+  /** Optional diagram above the steps. */
+  diagram?: DiagramAsset;
   /** 3 or 4 steps read best. */
   steps: Step[];
 }
@@ -187,6 +189,14 @@ export interface ImageAsset {
   /** Intrinsic size, so the page reserves the space and does not jump. */
   width: number;
   height: number;
+}
+
+/** A diagram drawn from Mermaid source by `npm run diagrams`. */
+export interface DiagramAsset {
+  /** The drawing for each theme. Its alt text describes the flow. */
+  image: ImageAsset;
+  /** The Mermaid source, for index.md. */
+  source: string;
 }
 
 /** Icons available to feature cards. Add a name here and a drawing in Icon.tsx. */

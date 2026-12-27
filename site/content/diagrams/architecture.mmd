@@ -1,0 +1,17 @@
+flowchart TD
+  callers(["Agents, the CLI and scripts"])
+  admin["Admin Worker: MCP, REST API, OAuth sign-in, crons"]
+  d1[("D1")]
+  kv[("KV")]
+  redirect["Redirect Worker: no sign-in code"]
+  visitors(["Visitors"])
+  events[("Analytics Engine")]
+
+  callers --> admin
+  admin -->|"writes"| kv
+  admin -->|"writes"| d1
+  kv -->|"links"| redirect
+  d1 -->|"on a miss"| redirect
+  redirect -->|"redirects"| visitors
+  redirect -->|"clicks"| events
+  events -->|"nightly roll-up"| admin
