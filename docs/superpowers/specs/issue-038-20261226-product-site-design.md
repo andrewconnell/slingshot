@@ -155,7 +155,7 @@ Known risks to check first, because no fork has been deployed:
 
 - GitHub disables workflows on a new fork until someone enables them.
 - The release gate fails when the fork has no release tag, so the fork and update steps must carry tags.
-- `release-please.yml` has no fork guard, so it would fail on every push to a fork's `main`. It needs the same kind of switch the deploys have, and that variable must be set on this repo before the change merges, or releases stop without an error.
+- `release-please.yml` had no fork guard, so it would fail on every push to a fork's `main`. Its job now runs only when `CI_RELEASE_PLEASE_APP_CLIENT_ID` is set. This repo already has that variable and forks do not, so no new switch is needed.
 - The repo's own rule blocks local deploys, so the runbook must deploy through Actions.
 
 ## Agent-friendly output
@@ -174,8 +174,8 @@ Same as the siblings: `index.md` with `<link rel="alternate" type="text/markdown
 ## Order of work
 
 1. The product work: #39 and #40.
-1. `docs/setup.md`, the runbook, and the fork fixes already known.
-1. The site, tests and workflows, merged with publishing off.
+1. `docs/setup.md` and the fork fixes already known.
+1. The site, the runbook, tests and workflows, merged with publishing off.
 1. The trial, and the fixes it turns up.
 1. The cutovers: #10, #11, #12. They do not depend on this work and can happen at any time.
 1. Launch: remove pre-release from the README, turn on Pages and `CI_SITE_DEPLOY_ENABLED`, add DNS and the custom domain, enforce HTTPS, run the agent scans, and set the repo's website and the CLI package's `homepage`.
