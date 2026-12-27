@@ -39,6 +39,7 @@ docs/           documentation and architecture decision records
 
 ## Documentation
 
+- [Set up Slingshot](docs/setup.md)
 - [Documentation index](docs/README.md)
 - [Architecture decision records](docs/adrs/)
 - [Build, code, and release](docs/build-code-release.md)

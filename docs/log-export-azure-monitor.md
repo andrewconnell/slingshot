@@ -1,6 +1,6 @@
 # Export logs to Azure Monitor / Application Insights
 
-Slingshot can export both Workers' application logs over OpenTelemetry (`CLOUDFLARE_OBSERVABILITY_LOGS_DESTINATION`, see the admin README's "Deploy your instance"). This guide sends them to an Azure Application Insights resource through an OpenTelemetry Collector.
+Slingshot can export both Workers' application logs over OpenTelemetry (`CLOUDFLARE_OBSERVABILITY_LOGS_DESTINATION`, see [Export logs](setup.md#export-logs) in the setup guide). This guide sends them to an Azure Application Insights resource through an OpenTelemetry Collector.
 
 ## Why a relay is needed
 

@@ -148,7 +148,7 @@ Deploy workflows are path-gated to their package and `core`, the root `package.j
 
 **Check a CLI publish.** `gh release view slingshot@<x.y.z>` shows the release, and the `Publish slingshot-cli` workflow's run page shows the publish. To retry a failed publish, re-run the failed run: the release event cannot be re-dispatched by hand.
 
-**Bootstrap the admin Worker.** Follow `packages/admin/README.md` > "Deploy your instance".
+**Bootstrap an instance.** Follow [Set up Slingshot](setup.md).
 
 **Check what the gate would decide.**
 
