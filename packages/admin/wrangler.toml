@@ -80,10 +80,11 @@ CLOUDFLARE_ACCOUNT_ID = ""
 # truncate values of 40+ characters to 37 plus "...", which exact-value
 # masking cannot hide.
 [secrets]
+# The OAuth client secrets are not listed: one sign-in provider is
+# enough, and Wrangler refuses a first deploy when a required secret is
+# missing. The deploy workflow checks that each provider is complete.
 required = [
   "CLOUDFLARE_WORKER_ADMIN_ALLOWED_IDENTITIES",
   # Account Analytics Read only: the roll-up reads events back (ADR 0025).
   "CLOUDFLARE_WORKER_ADMIN_ANALYTICS_TOKEN",
-  "OAUTH_GITHUB_CLIENT_SECRET",
-  "OAUTH_MICROSOFT_CLIENT_SECRET",
 ]

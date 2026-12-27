@@ -4,7 +4,14 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_ACCOUNT_ID } from '../src/auth/identity';
 import worker from '../src/index';
 import { captureLogs, mockFetch } from './helpers/fetch-mock';
-import { MSA_OID, MSA_TENANT, WORK_OID, WORK_TENANT } from './helpers/microsoft';
+import {
+  MSA_OID,
+  MSA_TENANT,
+  microsoftKeys,
+  msClaims,
+  WORK_OID,
+  WORK_TENANT,
+} from './helpers/microsoft';
 import {
   authorizeUrl,
   callback,
@@ -16,6 +23,7 @@ import {
   getMe,
   GITHUB_TOKEN_ROUTE,
   GITHUB_USER_ROUTE,
+  MICROSOFT_KEYS_ROUTE,
   MICROSOFT_TOKEN_ROUTE,
   mockGitHub,
   ORIGIN,
@@ -516,5 +524,167 @@ describe('callback failures', () => {
     expect(res.status).toBe(500);
     expect(await res.text()).toContain('Something went wrong.');
     expect(logs.text()).toBe('web error Error');
+  });
+});
+
+// The CLI registers one loopback redirect and then listens on whatever
+// port is free (RFC 8252 7.3); logout revokes its refresh token.
+describe('command-line client', () => {
+  it('signs in through a loopback port it did not register', async () => {
+    mockGitHub(1001);
+    const jar = new CookieJar();
+    const registered = await registerClient('Slingshot CLI', 'http://127.0.0.1/callback');
+    const client = { ...registered, redirectUri: 'http://127.0.0.1:53123/callback' };
+    const pkce = await clientPkce();
+    const { handle } = await startSignIn(jar, client, pkce.challenge);
+    const { state } = await chooseProvider(jar, handle, 'github');
+    const back = await callback(jar, 'github', { code: UPSTREAM_CODE.github, state });
+    expect(back.status).toBe(302);
+    const redirect = location(back);
+    expect(`${redirect.origin}${redirect.pathname}`).toBe(client.redirectUri);
+    expect(redirect.searchParams.get('iss')).toBe(ORIGIN);
+
+    const session = await exchangeCode(client, clientCode(back), pkce.verifier);
+    expect((await getMe(session.accessToken)).status).toBe(200);
+  });
+
+  it('ends the session when its refresh token is revoked', async () => {
+    const session = await signInWithGitHub(1001);
+    const revoked = await exports.default.fetch(`${ORIGIN}/oauth/token`, {
+      method: 'POST',
+      body: new URLSearchParams({
+        token: session.refreshToken,
+        token_type_hint: 'refresh_token',
+        client_id: session.clientId,
+      }),
+    });
+    expect(revoked.status).toBe(200);
+    expect((await getMe(session.accessToken)).status).toBe(401);
+    expect((await refresh(session.clientId, session.refreshToken)).status).toBe(400);
+  });
+});
+
+describe('one provider', () => {
+  const GITHUB_ONLY = { OAUTH_MICROSOFT_CLIENT_ID: '', OAUTH_MICROSOFT_CLIENT_SECRET: '' };
+  const MICROSOFT_ONLY = { OAUTH_GITHUB_CLIENT_ID: '', OAUTH_GITHUB_CLIENT_SECRET: '' };
+
+  function postConsentWithEnv(
+    jar: CookieJar,
+    fields: Record<string, string>,
+    overrides: Partial<Env>,
+  ): Promise<Response> {
+    return fetchWithEnv(
+      new Request(`${ORIGIN}/authorize`, {
+        method: 'POST',
+        headers: { Cookie: jar.header() },
+        body: new URLSearchParams(fields),
+      }),
+      overrides,
+    );
+  }
+
+  // The whole walk, every request under the same settings, up to the
+  // redirect back to the client. `mock` gets the nonce sent upstream.
+  async function walk(
+    provider: Provider,
+    overrides: Partial<Env>,
+    mock: (nonce: string) => void,
+  ): Promise<{ page: string; back: Response }> {
+    const jar = new CookieJar();
+    const client = await registerClient();
+    const url = authorizeUrl(client, (await clientPkce()).challenge);
+    const consent = await fetchWithEnv(new Request(url), overrides);
+    jar.store(consent);
+    const page = await consent.text();
+    const handle = /name="handle" value="([^"]+)"/.exec(page)?.[1] ?? '';
+    const chosen = await postConsentWithEnv(jar, { handle, provider }, overrides);
+    jar.store(chosen);
+    const upstream = location(chosen).searchParams;
+    mock(upstream.get('nonce') ?? '');
+    const state = upstream.get('state') ?? '';
+    return { page, back: await callbackWithEnv(jar, provider, state, overrides) };
+  }
+
+  function expectClientCode(back: Response): void {
+    expect(back.status).toBe(302);
+    const redirect = location(back);
+    expect(`${redirect.origin}${redirect.pathname}`).toBe('https://client.example/cb');
+    expect(redirect.searchParams.get('code')).not.toBeNull();
+  }
+
+  it('signs in with GitHub when only GitHub is configured', async () => {
+    const { page, back } = await walk('github', GITHUB_ONLY, () => {
+      mockGitHub(1001);
+    });
+    expect(page).not.toContain('Continue with Microsoft');
+    expectClientCode(back);
+  });
+
+  it('signs in with Microsoft when only Microsoft is configured', async () => {
+    const keys = await microsoftKeys();
+    const { page, back } = await walk('microsoft', MICROSOFT_ONLY, (nonce) => {
+      mockFetch({
+        [MICROSOFT_TOKEN_ROUTE]: async () =>
+          Response.json({
+            id_token: await keys.sign(
+              msClaims(WORK_TENANT, WORK_OID, nonce, env.OAUTH_MICROSOFT_CLIENT_ID),
+            ),
+          }),
+        [MICROSOFT_KEYS_ROUTE]: () => Response.json(keys.jwks),
+      });
+    });
+    expect(page).not.toContain('Continue with GitHub');
+    expectClientCode(back);
+  });
+
+  it.each([
+    ['refuses to start the provider that is not configured', GITHUB_ONLY],
+    ['ignores a secret left over from a provider that was turned off', { OAUTH_MICROSOFT_CLIENT_ID: '' }],
+  ])('%s', async (_label, overrides) => {
+    const jar = new CookieJar();
+    const client = await registerClient();
+    const { handle } = await startSignIn(jar, client, (await clientPkce()).challenge);
+    const res = await postConsentWithEnv(jar, { handle, provider: 'microsoft' }, overrides);
+    expect(res.status).toBe(400);
+    expect(res.headers.get('Location')).toBeNull();
+    expect(await res.text()).toContain('Choose GitHub.');
+  });
+
+  it('answers 404 at the callback of a provider that is not configured', async () => {
+    const { jar, state } = await atProvider('microsoft');
+    const res = await callbackWithEnv(jar, 'microsoft', state, GITHUB_ONLY);
+    expect(res.status).toBe(404);
+  });
+
+  it('answers 500 and stores nothing when no provider is configured', async () => {
+    const client = await registerClient();
+    const url = authorizeUrl(client, (await clientPkce()).challenge);
+    const keyNames = async (): Promise<string[]> =>
+      (await env.OAUTH_KV.list()).keys.map((key) => key.name);
+    const before = await keyNames();
+    const logs = captureLogs();
+    const res = await fetchWithEnv(new Request(url), {
+      OAUTH_GITHUB_CLIENT_ID: '',
+      OAUTH_MICROSOFT_CLIENT_ID: '',
+    });
+    expect(res.status).toBe(500);
+    expect(await res.text()).toContain('No sign-in provider is configured.');
+    expect(await keyNames()).toEqual(before);
+    expect(logs.text()).toBe('no sign-in provider configured');
+  });
+
+  it('keeps a session whose provider was turned off', async () => {
+    const session = await signInWithGitHub(1001);
+    const me = await fetchWithEnv(
+      new Request(`${ORIGIN}/api/me`, {
+        headers: { Authorization: `Bearer ${session.accessToken}` },
+      }),
+      MICROSOFT_ONLY,
+    );
+    expect(me.status).toBe(200);
+    const res = await refresh(session.clientId, session.refreshToken, (req) =>
+      fetchWithEnv(req, MICROSOFT_ONLY),
+    );
+    expect(res.status).toBe(200);
   });
 });

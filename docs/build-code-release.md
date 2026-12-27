@@ -117,10 +117,12 @@ The redirect deploy never applies D1 migrations: `deploy-slingshot-admin.yml` ow
 | `CLOUDFLARE_WORKER_ADMIN_ALLOWED_IDENTITIES` | secret | The identities allowed to sign in to the admin Worker. Reaches the Worker as a Worker secret, not a var. |
 | `CLOUDFLARE_WORKER_ADMIN_ANALYTICS_TOKEN` | secret | A custom API token with only `Account` > `Account Analytics` > `Read`, scoped to the instance account. The admin Worker's nightly roll-up reads Analytics Engine with it. Delivered as a Worker secret (ADR [0025](adrs/0025-the-admin-worker-holds-an-analytics-read-token.md)). |
 | `CLOUDFLARE_OBSERVABILITY_LOGS_DESTINATION` | secret | Optional. The name of a Logs destination created in the Cloudflare dashboard (**Observability** > **Destinations**), filled into both `wrangler.toml` files at deploy time. Unset leaves OpenTelemetry log export off. For Application Insights, see [`log-export-azure-monitor.md`](log-export-azure-monitor.md). |
-| `OAUTH_GITHUB_CLIENT_ID` | secret | The GitHub OAuth app's client id, passed to the admin Worker with `wrangler deploy --var`. |
-| `OAUTH_GITHUB_CLIENT_SECRET` | secret | The GitHub OAuth app's client secret, delivered as a Worker secret. |
-| `OAUTH_MICROSOFT_CLIENT_ID` | secret | The Microsoft Entra app's client id, passed to the admin Worker with `wrangler deploy --var`. |
-| `OAUTH_MICROSOFT_CLIENT_SECRET` | secret | The Microsoft Entra app's client secret, delivered as a Worker secret. |
+| `OAUTH_GITHUB_CLIENT_ID` | secret | The GitHub OAuth app's client id, passed to the admin Worker with `wrangler deploy --var`. Optional: set for GitHub sign-in. |
+| `OAUTH_GITHUB_CLIENT_SECRET` | secret | The GitHub OAuth app's client secret, delivered as a Worker secret. Optional: set for GitHub sign-in. |
+| `OAUTH_MICROSOFT_CLIENT_ID` | secret | The Microsoft Entra app's client id, passed to the admin Worker with `wrangler deploy --var`. Optional: set for Microsoft sign-in. |
+| `OAUTH_MICROSOFT_CLIENT_SECRET` | secret | The Microsoft Entra app's client secret, delivered as a Worker secret. Optional: set for Microsoft sign-in. |
+
+The admin deploy needs at least one sign-in provider with both its client id and its client secret, and fails when a provider has only one of the two.
 
 Instance values are secrets even though they only name resources, because GitHub shows variable values in plain text in the step headers of public logs, while secrets show as `***`. `CI_DEPLOY_ENABLED` stays a variable: it is a feature switch, not an instance value.
 
