@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <style>
+    .bg { fill: #0E1F43; }
+    .mark { fill: none; stroke: #ED944B; stroke-width: 2.2; }
+    .solid { fill: #ED944B; }
+    @media (prefers-color-scheme: dark) { .bg { fill: #EFEBE0; } .mark { stroke: #D96200; } .solid { fill: #D96200; } }
+  </style>
+  <rect class="bg" width="32" height="32" rx="8" />
+  <rect class="mark" x="7.5" y="7.5" width="7" height="7" rx="1.8" />
+  <rect class="mark" x="17.5" y="7.5" width="7" height="7" rx="1.8" />
+  <rect class="mark" x="7.5" y="17.5" width="7" height="7" rx="1.8" />
+  <rect class="solid" x="16.4" y="16.4" width="9.2" height="9.2" rx="2.4" />
+</svg>

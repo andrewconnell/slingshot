@@ -1,0 +1,53 @@
+{
+  "name": "slingshot-site",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The one-page product site for Slingshot at slingshot.andrewconnell.com.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18.0 <23 || >=24.2.0"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && vite build --ssr src/entry-server.tsx --outDir .build/ssr --emptyOutDir && node tools/prerender.mts",
+    "build:analytics-test": "node tools/build-analytics-test.mts",
+    "preview": "node tools/serve.mts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "social-image": "node tools/social-image.mts",
+    "test:visual": "node tools/test-visual.mts --platform both",
+    "test:visual:update": "node tools/test-visual.mts --platform both --update",
+    "test:visual:darwin": "node tools/test-visual.mts --platform darwin",
+    "test:visual:darwin:update": "node tools/test-visual.mts --platform darwin --update",
+    "test:visual:linux": "node tools/test-visual.mts --platform linux",
+    "test:visual:linux:update": "node tools/test-visual.mts --platform linux --update",
+    "verify:agent-readiness": "bash scripts/verify-agent-readiness.sh",
+    "verify:agent-docs": "bash scripts/verify-agent-friendly-docs.sh"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@fontsource/sora": "5.3.1",
+    "@playwright/test": "1.66.0",
+    "@resvg/resvg-js": "2.6.2",
+    "@tailwindcss/vite": "4.3.5",
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "@vitest/coverage-v8": "5.1.2",
+    "happy-dom": "21.0.4",
+    "playwright-core": "1.66.0",
+    "satori": "0.67.1",
+    "tailwindcss": "4.3.5",
+    "typescript": "7.0.2",
+    "vite": "8.4.5",
+    "vitest": "5.1.2",
+    "yaml": "2.9.1"
+  }
+}

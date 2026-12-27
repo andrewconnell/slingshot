@@ -1,0 +1,19 @@
+# Slingshot: set up self-hosted shortlinks on Cloudflare
+
+> Set up Slingshot on a person's Cloudflare account by following the setup guide, and stop for every step that only the person can do.
+
+- [Product site]({{url}}index.md): what Slingshot is, in one page, as markdown.
+- [Setup guide]({{repo}}/blob/main/docs/setup.md): every step, command and value.
+- [Slingshot source]({{repo}}): the repository, with its documentation.
+
+## Before you start
+
+Tell the person the cost first: Slingshot assumes the Workers Paid plan. The Worker names are fixed, so a second install in the same Cloudflare account replaces the first. If the account already runs Slingshot, stop.
+
+## Keep secrets with the person
+
+Never ask for a token or a client secret in the chat, and never print, log or commit one. The person enters each one at a prompt in their own terminal.
+
+## Follow the setup guide
+
+Follow the [setup guide]({{repo}}/blob/main/docs/setup.md) in order. It uses `links.example.com` for the admin hostname and `go.example.com` for the shortlink domain. Stop for the person to sign in, to create the sign-in app and the tokens, and to enter secrets.
