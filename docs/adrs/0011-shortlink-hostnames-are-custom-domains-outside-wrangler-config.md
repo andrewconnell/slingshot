@@ -61,7 +61,7 @@ The redirect Worker must answer on every shortlink domain an operator adds, and 
 | Implementation Outline | No `route`, `routes` or `zone_name` in either `wrangler.toml`; the CLI (issue #5) attaches hostnames; detaching is a dashboard step (ADR 0017); the Worker answers by `domain` row |
 | Approval | Pending |
 
-The assumption has not been exercised against a real account. Verify it at the first cutover (issue #5): deploy the Worker again after a hostname is attached and confirm the hostname still resolves to it.
+The assumption was verified on 2026-12-27 at the first cutover (issue #10). After the CLI attached the hostname, a redeploy of the redirect Worker through its deploy workflow left the Custom Domain attached: the Cloudflare API still listed it on the Worker, its links still redirected, and `verify --discovery` still passed.
 
 ## Consequences
 
@@ -76,11 +76,11 @@ Trade-Offs:
 
 Risks & Mitigations:
 
-- A deploy detaches an API-attached domain → unverified; check at the first cutover, and if it happens, declare the domains through deploy-time variables (Option 2).
+- A deploy detaches an API-attached domain → verified not to happen at the first cutover (issue #10); if a later Cloudflare change makes it happen, declare the domains through deploy-time variables (Option 2).
 
 Follow-Up Actions:
 
-- Verify the assumption at the first cutover in issue #5.
+- ~~Verify the assumption at the first cutover in issue #5.~~ Done in issue #10.
 
 ## References
 
