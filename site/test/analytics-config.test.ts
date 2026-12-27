@@ -40,6 +40,14 @@ describe("the analytics block", () => {
     expect(a?.privacyNote).toContain("https://github.com/andrewconnell/slingshot/blob/main/docs/site.md#analytics");
   });
 
+  it("names in the privacy note who gets the data and what is sent", () => {
+    const note = loadSite({ root: SITE_ROOT, analytics: ON }).content.analytics?.privacyNote ?? "";
+    for (const named of ["Ahrefs Web Analytics", "page", "referrer", "country", "browser", "device", "copy buttons", "theme switch", "GitHub", "`llms.txt`"]) {
+      // "your device" is where nothing is stored, not what is sent
+      expect(note.replace("your device", ""), named).toContain(named);
+    }
+  });
+
   it("turns on nothing when every value is empty", () => {
     const c = withValues({ ahrefsKey: "" });
     expect(load(c.root, ON).content.analytics).toBeUndefined();
