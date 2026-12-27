@@ -58,18 +58,17 @@ A fork deploys a release, never unreleased work. The deploy workflows check this
 Point the fork's `main` at the latest Slingshot release and push the release tags. Run this on `main`, right after you fork.
 
 > [!CAUTION]
-> `git reset --hard` discards uncommitted changes and local commits you have not pushed. The `test` does not check for either. It checks only for commits on the fork's `main` on GitHub.
+> `git reset --hard` discards uncommitted changes and local commits you have not pushed. The `git merge-base` check does not look for either. It checks only that the fork's `main` on GitHub has no commits of its own.
 
 ```shell
-git fetch upstream --tags
-# the test stops the reset when the fork has commits of its own
-test -z "$(git log --oneline upstream/main..origin/main)" &&
+git fetch upstream --tags &&
+  git merge-base --is-ancestor origin/main upstream/main &&
   git reset --hard "$(gh release view --repo andrewconnell/slingshot --json tagName --jq .tagName)" &&
   git push --force-with-lease origin main
 git push origin 'refs/tags/slingshot@*:refs/tags/slingshot@*'
 ```
 
-The reset prints `HEAD is now at`, followed by the release commit. If it does not run, stop: the fork's `main` has commits of its own, and the reset would drop them.
+The reset prints `HEAD is now at`, followed by the release commit. If that line is missing, stop: nothing was reset, and `main` was not pushed. An error from `git fetch` means that the clone cannot reach `upstream`. If there is no error at all, the fork's `main` has commits of its own, which the reset would drop: the `git merge-base` check stops the reset without a message. The last command pushes only tags, so it is harmless in both cases.
 <!-- include:end start-at-release -->
 
 ### Turn on Actions
@@ -92,15 +91,18 @@ gh api repos/<owner>/slingshot/actions/workflows --jq '.workflows[] | "\(.state)
 Sign in to Cloudflare with `npx wrangler login`.
 
 <!-- include:start cloudflare-resources -->
-Slingshot needs one D1 database and two KV namespaces. First check the account and what exists:
+Slingshot needs one D1 database and two KV namespaces. First check the account:
 
 ```shell
 npx wrangler whoami
+```
+
+`whoami` shows the accounts you can use and their ids. If it lists several, run `export CLOUDFLARE_ACCOUNT_ID=<account id>` in the same terminal before every other `wrangler` command, so that each one uses the account you chose. Then check what exists in it:
+
+```shell
 npx wrangler d1 list
 npx wrangler kv namespace list
 ```
-
-`whoami` shows the accounts you can use and their ids. If it lists several, run `export CLOUDFLARE_ACCOUNT_ID=<account id>` in the same terminal before every other `wrangler` command, so that each one uses the account you chose.
 
 Create each resource only when the lists do not show it:
 
@@ -425,10 +427,9 @@ slingshot login --api-url https://links.example.com
 
 The sign-in must end with `Signed in to https://links.example.com`. If `SLINGSHOT_API_TOKEN` is set in the terminal, the CLI uses it instead of the sign-in, so run `unset SLINGSHOT_API_TOKEN` first.
 
-Enter your own Cloudflare token at the `read` prompt, which shows nothing as you paste. Use the operator token, never the deploy token. It needs Account > Workers Scripts > Edit, Zone > Zone > Read, Zone > DNS > Edit and Zone > Workers Routes > Edit.
+Enter your own Cloudflare token at the `read` prompt, which shows nothing as you paste and keeps the token out of the shell history. Use the operator token, never the deploy token. It needs Account > Workers Scripts > Edit, Zone > Zone > Read, Zone > DNS > Edit and Zone > Workers Routes > Edit.
 
 ```shell
-# read -rs keeps the token out of the shell history
 read -rs CLOUDFLARE_API_TOKEN && export CLOUDFLARE_API_TOKEN
 ```
 
@@ -475,11 +476,11 @@ Then open the link in a browser. The visit does not show in the statistics right
 Move the fork to the newest Slingshot release:
 
 ```shell
-git fetch upstream --tags
-git switch main
-git merge --ff-only "$(gh release view --repo andrewconnell/slingshot --json tagName --jq .tagName)"
-git push origin 'refs/tags/slingshot@*:refs/tags/slingshot@*'
-git push origin main
+git fetch upstream --tags &&
+  git switch main &&
+  git merge --ff-only "$(gh release view --repo andrewconnell/slingshot --json tagName --jq .tagName)" &&
+  git push origin 'refs/tags/slingshot@*:refs/tags/slingshot@*' &&
+  git push origin main
 ```
 
 The tags go first, because the deploys need the release's tag. The push to `main` then starts both deploys, with no command from you. A run can take a few seconds to appear. Check that the run your push started shows `success` for both:
@@ -489,7 +490,7 @@ gh run list --workflow deploy-slingshot-admin.yml --limit 1
 gh run list --workflow deploy-slingshot-redirect.yml --limit 1
 ```
 
-If the merge fails, stop. The fork's `main` has commits of its own, or the working copy has local changes.
+If the merge fails, stop: nothing was pushed. Your `main` has commits of its own, or the working copy has local changes. If the merge prints `Already up to date`, there is no newer release, no deploy starts, and any local commits on `main` are pushed.
 <!-- include:end update -->
 
 Your own commits on `main` make the fast-forward fail. From then on you merge each release yourself, and the release check can hold your deploys, because it sees unreleased changes. See the [release gate](build-code-release.md).
@@ -531,7 +532,7 @@ Azure Monitor cannot be the destination directly, because its OTLP ingestion acc
 ## Remove it all
 
 > [!CAUTION]
-> Deleting the D1 database deletes every link and its statistics. To keep the links, run `slingshot csv export --out links.csv` first. One export holds at most 1000 links: use `--domain` or `--tag` to split a larger set.
+> Deleting the D1 database deletes every link and its statistics. To keep the links, run `slingshot csv export --out links.csv --api-url https://links.example.com` first. One export holds at most 1000 links: use `--domain` or `--tag` to split a larger set.
 
 Delete these, in this order:
 

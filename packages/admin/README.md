@@ -84,7 +84,7 @@ Remove the entry from the secret and deploy. Then:
 
 ### Turning a provider off
 
-With the other provider set up, delete both of this provider's repository secrets, `OAUTH_<PROVIDER>_CLIENT_ID` and `OAUTH_<PROVIDER>_CLIENT_SECRET`, with `gh secret delete <NAME>`, then deploy. Its old client secret stays on the Worker, unused, until you delete it in the Cloudflare dashboard (`slingshot-admin` > **Settings** > **Variables and Secrets**). Sessions already signed in through it continue until you [remove their allow-list entry](#removing-an-identity).
+With the other provider set up, delete both of this provider's repository secrets, `OAUTH_<PROVIDER>_CLIENT_ID` and `OAUTH_<PROVIDER>_CLIENT_SECRET`, with `gh secret delete <NAME> --repo <owner>/slingshot`, then deploy. `<owner>` is the GitHub account that holds the repo. Its old client secret stays on the Worker, unused, until you delete it in the Cloudflare dashboard (`slingshot-admin` > **Settings** > **Variables and Secrets**). Sessions already signed in through it continue until you [remove their allow-list entry](#removing-an-identity).
 
 ## API tokens
 

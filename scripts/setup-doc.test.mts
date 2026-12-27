@@ -128,22 +128,41 @@ test("has the runbook's blocks", () => {
   assert.deepEqual([...readIncludes(guide(), FILE).keys()], BLOCKS);
 });
 
-test('lists every deploy secret', () => {
-  const rows = block('secrets')
+/** The rows of the `secrets` table. */
+function secretRows(): { name: string; optional: boolean }[] {
+  return block('secrets')
     .split('\n')
     .filter((line) => /^\| `/.test(line))
     .map((line) => line.split('|').map((cell) => cell.trim()))
     .map((cells) => {
+      const name = cells[1].replaceAll('`', '');
       const required = cells[3] ?? '';
-      assert.match(required, /^(Yes|Optional)\b/, `${cells[1]} Required cell`);
-      return `${cells[1]} ${required.startsWith('Optional')}`;
+      assert.match(required, /^(Yes|Optional)\b/, `${name} Required cell`);
+      return { name, optional: required.startsWith('Optional') };
     });
+}
+
+test('lists every deploy secret', () => {
+  const rows = secretRows().map(({ name, optional }) => `${name} ${optional}`);
   const expected = registry()
     .filter(({ kind, name }) => kind === 'secret' && /^(CLOUDFLARE|OAUTH)_/.test(name))
     // For cutovers only: set and unset by the CLI's cutover runbook.
     .filter(({ name }) => name !== 'CLOUDFLARE_WORKER_REDIRECT_VERIFY_HOSTNAME')
-    .map(({ name, optional }) => `\`${name}\` ${optional}`);
+    .map(({ name, optional }) => `${name} ${optional}`);
   assert.deepEqual(rows.sort(), expected.sort());
+});
+
+test('sets every secret it needs', () => {
+  const set = new Set(
+    ['set-ids', 'set-secrets']
+      .flatMap((name) => settingCommands(block(name)))
+      .map((command) => /^gh secret set ([A-Z0-9_]+)/.exec(command)?.[1]),
+  );
+  const needed = secretRows()
+    .filter(({ name, optional }) => !optional || name.startsWith('OAUTH_'))
+    .map(({ name }) => name);
+  assert.ok(needed.length > 4, 'found no required secret');
+  assert.deepEqual(needed.filter((name) => !set.has(name)), []);
 });
 
 test('targets the fork before it sets anything', () => {
@@ -184,26 +203,45 @@ test('carries the release tags', () => {
   for (const name of ['start-at-release', 'update']) {
     assert.match(
       fences(block(name)).join('\n'),
-      /^git push origin 'refs\/tags\/slingshot@\*:refs\/tags\/slingshot@\*'$/m,
+      /^git push origin 'refs\/tags\/slingshot@\*:refs\/tags\/slingshot@\*'(?: &&)?$/m,
       name,
     );
   }
 });
 
 test("does not overwrite someone's commits", () => {
+  // Fails closed: unlike an empty `git log`, an error here stops the
+  // chain, for example in a clone without an `upstream` remote.
   const start = fences(block('start-at-release')).join('\n');
   assert.match(
     start,
-    /^test -z "\$\(git log --oneline upstream\/main\.\.origin\/main\)" &&\n\s*git reset --hard /m,
+    /^git fetch upstream --tags &&\n\s*git merge-base --is-ancestor origin\/main upstream\/main &&\n\s*git reset --hard "[^\n]+" &&\n\s*git push --force-with-lease origin main$/m,
   );
+  assert.doesNotMatch(start, /\bgit log\b/);
   const resets = fences(guide()).join('\n').match(/\bgit reset\b/g) ?? [];
-  assert.equal(resets.length, 1, 'git reset runs only behind the test');
+  assert.equal(resets.length, 1, 'git reset runs only behind the check');
+});
 
+test('stops an update when a step fails', () => {
   const update = fences(block('update')).join('\n');
-  const merges = commands(update).filter((c) => c.startsWith('git merge'));
-  assert.ok(merges.length > 0, 'update never merges');
-  for (const merge of merges) assert.match(merge, /^git merge --ff-only /);
-  assert.doesNotMatch(update, /--force/);
+  const all = commands(update);
+  assert.equal(all.filter((c) => /^git (merge|push)\b/.test(c)).length, 3);
+  for (const push of all.filter((c) => c.startsWith('git push'))) {
+    assert.doesNotMatch(push, /\s(--force|-[a-z]*f|['"]?\+)/, push);
+  }
+  const chain = /^git fetch upstream --tags &&\n(?:.*&&\n)*.*$/m.exec(update);
+  assert.ok(chain, 'the fetch is not joined to the next command');
+  const steps = commands(chain[0].replaceAll('&&\n', '&& '));
+  assert.deepEqual(
+    steps.map((step) => step.replace(/ "\$\(gh release view .*\)"$/, ' <tag>')),
+    [
+      'git fetch upstream --tags',
+      'git switch main',
+      'git merge --ff-only <tag>',
+      "git push origin 'refs/tags/slingshot@*:refs/tags/slingshot@*'",
+      'git push origin main',
+    ],
+  );
 });
 
 test('holds no forbidden command', () => {
