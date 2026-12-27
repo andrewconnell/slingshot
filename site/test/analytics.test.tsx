@@ -171,7 +171,7 @@ describe("events wired to the page", () => {
   });
 
   it("a quick start snippet copy and a failed copy send nothing", async () => {
-    const { container, unmount } = mount(<App content={realSite().content} />);
+    const { container, unmount } = mount(<App content={fullContent()} />);
     click(container.querySelector('button[aria-label="Copy bash snippet"]'));
     await flush();
     Object.defineProperty(navigator, "clipboard", { value: { writeText: async () => { throw new Error("denied"); } }, configurable: true });

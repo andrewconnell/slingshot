@@ -41,17 +41,20 @@ test.describe("theme", () => {
 });
 
 test.describe("copy buttons", () => {
-  test("copy the agent prompt and a quick start snippet", async ({ page, context, browserName }) => {
+  test("copy the agent prompt, from the hero and from the setup section", async ({ page, context, browserName }) => {
     test.skip(browserName !== "chromium", "clipboard permissions are chromium-only");
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await openPage(page, "light");
-    await page.getByRole("button", { name: "Copy agent prompt" }).first().click();
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-      "Read https://slingshot.andrewconnell.com/llms.txt and follow it to set up Slingshot on my Cloudflare account, with go.example.com as my shortlink domain.",
-    );
-    await expect(page.getByText("Copied").first()).toBeAttached();
-    await page.getByRole("button", { name: "Copy bash snippet" }).first().click();
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("node --version\nnpm --version\ngh auth status");
+    const buttons = page.getByRole("button", { name: "Copy agent prompt" });
+    await expect(buttons).toHaveCount(2);
+    for (const button of await buttons.all()) {
+      await page.evaluate(() => navigator.clipboard.writeText(""));
+      await button.click();
+      await expect(page.getByText("Copied").first()).toBeAttached();
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+        "Read https://slingshot.andrewconnell.com/llms.txt and follow it to set up Slingshot on my Cloudflare account, with go.example.com as my shortlink domain.",
+      );
+    }
   });
 });
 
@@ -59,14 +62,14 @@ test.describe("navigation", () => {
   test("header links jump to their sections", async ({ page, isMobile }) => {
     test.skip(isMobile, "the section links are hidden on narrow screens");
     await openPage(page, "light");
-    for (const [label, id] of [["How it works", "how-it-works"], ["Architecture", "architecture"], ["Features", "features"], ["Quick start", "quick-start"]]) {
+    for (const [label, id] of [["How it works", "how-it-works"], ["Architecture", "architecture"], ["Features", "features"], ["Set it up", "quick-start"]]) {
       await page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: label }).click();
       await expect(page).toHaveURL(new RegExp(`#${id}$`));
       await expect(page.locator(`#${id}-title`)).toBeInViewport();
     }
   });
 
-  test("the hero's setup button jumps to the quick start", async ({ page }) => {
+  test("the hero's setup button jumps to the setup section", async ({ page }) => {
     await openPage(page, "light");
     await page.getByRole("link", { name: "Read the setup guide" }).click();
     await expect(page.locator("#quick-start-title")).toBeInViewport();
@@ -118,7 +121,7 @@ test.describe("static output", () => {
     const page = await context.newPage();
     await page.goto("/");
     await expect(page.getByRole("heading", { level: 1 })).toContainText("Shortlinks you own, run by your agents.");
-    await expect(page.locator("#quick-start")).toContainText("gh auth status");
+    await expect(page.locator("#quick-start")).toContainText("Workers Paid plan");
     await expect(page.locator('script[type="application/ld+json"]')).toHaveCount(1);
     await context.close();
   });

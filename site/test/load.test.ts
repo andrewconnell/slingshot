@@ -3,18 +3,19 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { readIncludes } from "../../scripts/doc-includes.mts";
 import { ContentError, fillPlaceholders, imageFile, loadSite } from "../src/content/load.ts";
-import { addScreenshot, contentCopy, realSite, SITE_ROOT } from "./helpers.ts";
+import { addScreenshot, contentCopy, realSite, SCREENSHOT_BLOCK, SITE_ROOT } from "./helpers.ts";
 
 describe("loadSite with the real content", () => {
   const { content, meta, llms } = realSite();
 
   it("assembles every section", () => {
     expect(content.product.name).toBe("Slingshot");
-    expect(content.howItWorks?.steps).toHaveLength(3);
+    expect(content.howItWorks?.steps).toHaveLength(4);
     expect(content.architecture?.diagram.image.src).toBe("images/diagram-architecture-light.svg");
     expect(content.quickStart?.paths).toEqual({ agent: "Give it to your agent", manual: "Do it yourself" });
-    expect(content.features?.items).toHaveLength(3);
-    expect(content.quickStart?.steps).toHaveLength(3);
+    expect(content.features?.items).toHaveLength(6);
+    expect(content.quickStart?.steps).toHaveLength(5);
+    expect(content.screenshot?.image).toMatchObject({ src: "images/stats-light.png", srcDark: "images/stats-dark.png" });
     expect(content.agent?.runbook.href).toBe("llms.txt");
     expect(content.usedOn).toBeUndefined();
     expect(meta.software.marketplaceUrl).toBeUndefined();
@@ -54,8 +55,7 @@ describe("loadSite with the real content", () => {
   });
 
   it("parses quick start code blocks verbatim, without the list indent", () => {
-    expect(content.quickStart?.steps[0]?.code).toEqual({ language: "bash", value: "node --version\nnpm --version\ngh auth status" });
-    expect(content.quickStart?.steps[1]?.code).toBeUndefined();
+    expect(content.quickStart?.steps.filter((step) => step.code)).toEqual([]);
     const c = contentCopy();
     c.write("content/sections/quick-start.md", `${c.read("content/sections/quick-start.md")}\n1. Last.\n\n    \`\`\`yaml\n    - name: Deploy\n      token: \${{ secrets.TOKEN }}\n    \`\`\`\n`);
     const step = loadSite({ root: c.root }).content.quickStart?.steps.at(-1);
@@ -63,7 +63,7 @@ describe("loadSite with the real content", () => {
   });
 
   it("keeps feature icons from the heading attributes", () => {
-    expect(content.features?.items.map((i) => i.icon)).toEqual(["bot", "lock", "layers"]);
+    expect(content.features?.items.map((i) => i.icon)).toEqual(["bot", "lock", "layers", "shield", "radar", "download"]);
   });
 
   it("puts content images under content/ and the rest under public/", () => {
@@ -94,6 +94,7 @@ describe("loadSite optional parts", () => {
     const { rmSync } = await import("node:fs");
     for (const s of ["how-it-works", "architecture", "features", "quick-start"]) rmSync(`${c.root}/content/sections/${s}.md`);
     c.edit("content/site.yml", /\nagent:\n(?: {2}.*\n|\n)*?(?=\S)/, "\n");
+    c.edit("content/site.yml", SCREENSHOT_BLOCK, "\n");
     const { content } = loadSite({ root: c.root });
     expect(content.howItWorks).toBeUndefined();
     expect(content.architecture).toBeUndefined();
@@ -160,7 +161,7 @@ describe("loadSite rejects bad content with a clear message", () => {
     ["a section with an unknown front matter key", (c) => c.edit("content/sections/features.md", "navLabel: Features", "navLabel: Features\nsubtitle: x"), /features.md: front matter has unknown key: subtitle/],
     ["a feature with an unknown icon", (c) => c.edit("content/sections/features.md", "{icon=layers}", "{icon=cake}"), /"cake" is not an icon/],
     ["a feature with an unknown attribute", (c) => c.edit("content/sections/features.md", "{icon=layers}", "{icon=layers color=red}"), /has unknown attributes: color/],
-    ["a how-it-works step with attributes", (c) => c.edit("content/sections/how-it-works.md", "## It redirects", "## It redirects {icon=radar}"), /takes no \{…\} attributes/],
+    ["a how-it-works step with attributes", (c) => c.edit("content/sections/how-it-works.md", "## It redirects\n", "## It redirects {icon=radar}\n"), /takes no \{…\} attributes/],
     ["setup paths without an agent", (c) => c.edit("content/site.yml", /\nagent:\n(?: {2}.*\n|\n)*?(?=\S)/, "\n"), /quick-start.md: paths needs the agent block in content\/site.yml/],
     ["setup paths with one heading", (c) => c.edit("content/sections/quick-start.md", "  manual: Do it yourself\n", ""), /quick-start.md: paths.manual must be a non-empty string/],
     ["setup paths with an unknown key", (c) => c.edit("content/sections/quick-start.md", "  manual:", "  other: x\n  manual:"), /quick-start.md: paths has unknown key: other/],

@@ -126,7 +126,7 @@ describe("JSON-LD", () => {
       author: { "@id": "https://www.andrewconnell.com/#person" },
     });
     expect(app.operatingSystem).toBe("Cloudflare Workers");
-    expect(app).not.toHaveProperty("screenshot");
+    expect(app.screenshot).toBe(`${URL_}images/stats-light.png`);
     expect(app.sameAs).toEqual(["https://github.com/andrewconnell/slingshot", "https://www.npmjs.com/package/@andrewconnell/slingshot-cli"]);
   });
 

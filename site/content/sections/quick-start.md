@@ -1,6 +1,7 @@
 ---
-title: Quick start
-intro: You need a Cloudflare account with your domain on it, a GitHub account, Git, the GitHub CLI and Node.js.
+title: Set it up
+navLabel: Set it up
+intro: You need a GitHub account and a Cloudflare account with your domain on it. Slingshot assumes the [Workers Paid plan](https://developers.cloudflare.com/workers/platform/pricing/), because its hourly link health check needs more subrequests than the Free plan allows.
 docsLink:
   label: Read the full setup guide
   href: "{{repo}}/blob/main/docs/setup.md"
@@ -9,14 +10,12 @@ paths:
   manual: Do it yourself
 ---
 
-1. Check the tools and the GitHub sign-in.
+1. Fork the repo at its latest release and turn on GitHub Actions. You need Git, the GitHub CLI and Node.js on your computer.
 
-    ```bash
-    node --version
-    npm --version
-    gh auth status
-    ```
+1. Create a D1 database, two KV namespaces and three API tokens on Cloudflare, and a sign-in app on GitHub or Microsoft.
 
-1. Follow the [setup guide]({{repo}}/blob/main/docs/setup.md) to fork the repo, create the Cloudflare resources and the sign-in app, set the secrets and deploy.
+1. Save the ids, tokens and client secret as GitHub secrets on your fork, then run the two deploy workflows.
 
-1. Connect your MCP client, add your shortlink domain and create your first link.
+1. In the Cloudflare dashboard, attach your admin hostname, such as `links.example.com`, and add a rate limiting rule for its public endpoints.
+
+1. Connect your MCP client, add your shortlink domain, attach it with the CLI and create your first link.

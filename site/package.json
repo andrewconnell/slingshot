@@ -18,6 +18,7 @@
     "test:coverage": "vitest run --coverage",
     "diagrams": "node tools/diagrams.mts",
     "social-image": "node tools/social-image.mts",
+    "screenshot": "cd .. && npm run apps:build -w packages/admin && cd site && node tools/screenshot.mts",
     "test:visual": "node tools/test-visual.mts --platform both",
     "test:visual:update": "node tools/test-visual.mts --platform both --update",
     "test:visual:darwin": "node tools/test-visual.mts --platform darwin",

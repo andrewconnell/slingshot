@@ -78,6 +78,8 @@ hero:
       icon: github
 
 agent:
+  # required, but not shown: the setup section has two paths, and
+  # paths.agent in sections/quick-start.md heads the card instead
   title: Using an agent?
   text: >-
     Follow the docs step by step, or hand your agent one prompt and let
@@ -90,6 +92,22 @@ agent:
   runbook:
     label: Read the agent runbook (llms.txt)
     href: llms.txt
+
+# drawn from made-up data by `npm run screenshot`; the alt text states
+# numbers from it
+screenshot:
+  image:
+    src: images/stats-light.png
+    srcDark: images/stats-dark.png
+    alt: >-
+      The Slingshot stats chart for https://go.example.com/launch. It
+      shows 1453 clicks from November 3 to December 2, 2026, as one bar
+      per day, highest on the first day. A table below counts clicks by
+      country, with the US first at 702.
+  caption: >-
+    Ask your agent how a link is doing. In a client that supports MCP
+    Apps, the `get_stats` tool opens this chart. The data here is an
+    example.
 
 footer:
   links:

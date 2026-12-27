@@ -7,12 +7,16 @@ diagramAlt: "A visitor opens go.example.com/launch and the redirect Worker looks
 
 ## A visitor opens a link
 
-The redirect Worker answers on your shortlink domain, such as `go.example.com`.
+Your shortlink domain, such as `go.example.com`, is attached to the redirect Worker, so the request goes straight to it.
 
 ## It looks up the slug
 
-It reads KV first, and reads D1 when KV does not have the link.
+KV answers first. When KV doesn't have the link, the Worker reads it from D1, the source of truth, and copies it to KV for the next visitor.
 
 ## It redirects
 
-It answers with the redirect and records the click in Analytics Engine.
+The visitor goes to the destination, with the link's UTM parameters added. A slug that doesn't exist gets the fallback you set for the domain, or a plain 404.
+
+## It records the click
+
+Analytics Engine gets the click, without the IP address, the full user agent or the query string. A nightly job counts each finished UTC day into D1, and visits from known bots don't count as clicks.
