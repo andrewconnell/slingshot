@@ -11,16 +11,13 @@ export const UNEXPECTED_RESULT = 'The tool returned an unexpected result.';
 // up to 5 s, so it can take about two minutes (plan P8).
 export const CONFIRM_TIMEOUT_MS = 180000;
 
-// A CSV row without an id or a slug creates a link with a random slug,
-// and nothing stops a second plan from creating it again.
-const EMPTY_SLUG_WARNING =
-  'CSV rows that create a link with an empty slug are not protected from a second create: remove them from the CSV before you confirm a new plan.';
-
-export const CONFIRM_TIMEOUT_MESSAGE = `The confirm did not answer in time, and some changes may have been applied. Run the dry run again to check. ${EMPTY_SLUG_WARNING}`;
+export const CONFIRM_TIMEOUT_MESSAGE =
+  'The confirm did not answer in time, and some changes may have been applied. Run the dry run again to check.';
 
 // A confirm that failed after it may have written: the server fault
 // leaves the rows before it applied and the plan claimed.
-export const CONFIRM_FAILED_MESSAGE = `The confirm failed, and some changes may have been applied. Run the dry run again to check. ${EMPTY_SLUG_WARNING}`;
+export const CONFIRM_FAILED_MESSAGE =
+  'The confirm failed, and some changes may have been applied. Run the dry run again to check.';
 
 // Confirm errors after which the plan can never be confirmed: it was
 // confirmed already, expired, is gone, or does not match its digest.

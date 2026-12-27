@@ -1,6 +1,7 @@
 import { findAccountDomain } from '../domains/service';
 import { sha256Hex } from '../encoding';
 import { MAX_TAGS, unknownDomain } from '../links/defaults';
+import { duplicateRefusal } from '../links/duplicates';
 import {
   LINK_COLUMNS,
   LINK_FROM,
@@ -315,9 +316,11 @@ function refusalOfRow(failure: ApiFailure): { code: string; message: string } {
 // updated_at the dry run saw, and a new link through createLink. A
 // change whose link changed or was deleted since is refused and left as
 // it is, and a new link a write rule refuses (such as a slug taken
-// since) is refused with that rule's code; the rest apply. A fault
-// other than a refusal propagates: the rows before it stay applied and
-// the plan stays claimed.
+// since) is refused with that rule's code; the rest apply. A new link
+// without a slug is checked for a duplicate again, because an earlier
+// confirm that was cut off may still have been running during this
+// plan's dry run. A fault other than a refusal propagates: the rows
+// before it stay applied and the plan stays claimed.
 export async function applyBulk(
   ctx: ServiceContext,
   planId: string,
@@ -370,6 +373,18 @@ export async function applyBulk(
     const row = item.row === undefined ? {} : { row: item.row };
     try {
       if ('create' in item) {
+        const { domain: hostname, slug } = item.input;
+        if (slug === undefined && hostname !== undefined) {
+          // createLink refuses an unknown domain itself
+          const domain = await findAccountDomain(ctx, hostname);
+          // links this confirm wrote are not duplicates
+          const written = result.applied.map((a) => a.linkId);
+          const duplicate =
+            domain === null ? null : await duplicateRefusal(ctx, domain, item.input, written);
+          if (duplicate !== null) {
+            throw duplicate;
+          }
+        }
         const link = await createLink(
           ctx,
           { ...item.input, source: 'created' },

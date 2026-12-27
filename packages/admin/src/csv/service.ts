@@ -3,6 +3,7 @@ import { BULK_MAX_LINKS, type PlanCreateInput, type PlanItem } from '../bulk/sch
 import { refusalOf, storePlan } from '../bulk/service';
 import { findAccountDomain, type DomainFullRow } from '../domains/service';
 import { unknownDomain } from '../links/defaults';
+import { duplicateRefusal } from '../links/duplicates';
 import {
   LINK_COLUMNS,
   LINK_FROM,
@@ -159,10 +160,11 @@ function finalOf(candidate: Candidate): Final {
 // The checks a candidate's write will make at confirm, made now against
 // the account and the rows before it: the target domain exists, a new
 // slug position (a new link with a slug, or a change of domain or slug)
-// is free and not claimed by an earlier row, the link does not redirect
-// to itself, and its schedule holds. Returns the refusal, or the claim
-// to add and the short URL; a random-slug new link claims nothing and
-// has no short URL yet.
+// is free and not claimed by an earlier row, a random-slug new link does
+// not repeat a link the domain already has (duplicateRefusal), the link
+// does not redirect to itself, and its schedule holds. Returns the
+// refusal, or the claim to add and the short URL; a random-slug new link
+// claims nothing and has no short URL yet.
 async function checkCandidate(
   ctx: ServiceContext,
   candidate: Candidate,
@@ -180,6 +182,12 @@ async function checkCandidate(
     claim = `${domain.id}\n${slug}`;
     if (claimed.has(claim) || (await slugTaken(ctx, domain.id, slug, final.exceptId))) {
       return slugTakenFailure(slug, domain.hostname);
+    }
+  }
+  if (candidate.kind === 'create' && slug === null) {
+    const duplicate = await duplicateRefusal(ctx, domain, candidate.input);
+    if (duplicate !== null) {
+      return duplicate;
     }
   }
   const refusal = refusalOf(() => {

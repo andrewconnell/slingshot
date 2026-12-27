@@ -324,3 +324,93 @@ describe('createLink options', () => {
     expect(await changeLogOf(link.id)).toEqual([{ action: 'create', batch_id: null }]);
   });
 });
+
+describe('applyBulk duplicate guard', () => {
+  it('refuses a random-slug create that matches a link made since, and applies the rest', async () => {
+    const { accountId, token, host } = await setup();
+    const link = await createLinkViaApi(token, {
+      domain: host,
+      destination: DEST,
+      openGraph: 'skip',
+    });
+    const { result } = await storeAndApply(accountId, [
+      createItem(host, 2, undefined),
+      createItem(host, 3, 'New-1'),
+    ]);
+    expect(result.refused).toEqual([
+      {
+        linkId: null,
+        shortUrl: null,
+        row: 2,
+        code: 'possible_duplicate',
+        message: `${link.shortUrl} already has this destination and these UTM values. Remove the row, or give it a slug to create another link.`,
+      },
+    ]);
+    expect(result.applied.map((a) => a.row)).toEqual([3]);
+  });
+
+  it('applies two identical random-slug creates of one plan', async () => {
+    const { accountId, host } = await setup();
+    const { result } = await storeAndApply(accountId, [
+      createItem(host, 2, undefined),
+      createItem(host, 3, undefined),
+    ]);
+    expect(result.refused).toEqual([]);
+    expect(new Set(result.applied.map((a) => a.linkId)).size).toBe(2);
+  });
+
+  it('ignores a link an earlier row of the plan changed', async () => {
+    const { accountId, token, host } = await setup();
+    const link = await createLinkViaApi(token, {
+      domain: host,
+      destination: 'https://www.example.com/before',
+      openGraph: 'skip',
+    });
+    const { result } = await storeAndApply(accountId, [
+      {
+        id: link.id,
+        updatedAt: link.updatedAt,
+        shortUrl: link.shortUrl,
+        input: { destination: DEST, openGraph: 'skip' },
+        row: 2,
+      },
+      createItem(host, 3, undefined),
+    ]);
+    expect(result.refused).toEqual([]);
+    expect(result.applied.map((a) => a.row)).toEqual([2, 3]);
+  });
+
+  it('leaves no duplicate after a confirm that failed partway', async () => {
+    const second = 'https://www.example.com/second';
+    const net = mockFetch({
+      [`GET ${second}`]: () =>
+        new Response('<html></html>', { headers: { 'Content-Type': 'text/html' } }),
+    });
+    const { accountId, token, host } = await setup();
+    const { ctx, settle } = collectingCtx(accountId);
+    // a destination that is no URL makes createLink throw a TypeError:
+    // a fault, not a refusal, so the confirm stops there
+    const cut = await storePlan(ctx, CSV, {}, [
+      createItem(host, 2, undefined),
+      createItem(host, 3, undefined, { destination: 'not a url' }),
+    ]);
+    await expect(applyBulk(ctx, cut.planId, cut.digest)).rejects.toThrow(TypeError);
+    await settle();
+
+    const csv = `id,domain,slug,destination\n,${host},,${DEST}\n,${host},,${second}\n`;
+    const again = await callApi(token, 'POST', '/bulk/csv/dry-run', { csv });
+    expect(again.body.errors).toMatchObject([{ row: 2, code: 'possible_duplicate' }]);
+    const confirm = await callApi(token, 'POST', `/bulk/${again.body.planId}/apply`, {
+      digest: again.body.digest,
+    });
+    expect(confirm.body.refused).toEqual([]);
+    const { results } = await env.DB.prepare(
+      `SELECT l.destination FROM link l JOIN domain d ON d.id = l.domain_id
+       WHERE d.account_id = ? ORDER BY l.destination`,
+    )
+      .bind(accountId)
+      .all<{ destination: string }>();
+    expect(results.map((r) => r.destination)).toEqual([DEST, second]);
+    expect(net.unmatched).toEqual([]);
+  });
+});

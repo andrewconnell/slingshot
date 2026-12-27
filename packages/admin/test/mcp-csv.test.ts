@@ -122,15 +122,18 @@ describe('csv_dry_run', () => {
 });
 
 describe('csv tool descriptions', () => {
-  it('warn that an empty-slug create row is not protected from a second create', async () => {
+  it('say that a row matching an existing link is refused', async () => {
     const { token } = await newAccount();
     const tools = await listTools(token);
     const description = (name: string) => tools.find((t) => t.name === name)?.description;
     expect(description('csv_dry_run')).toContain(
-      'Rows that create a link with an empty slug are not protected from a second create: after a confirm that failed or was cut off, remove them from the CSV before you confirm a new plan.',
+      'A row that creates a link with an empty slug is refused as possible_duplicate when the domain already has a link with the same destination and UTM values: remove the row, or give it a slug to create another link.',
     );
     expect(description('bulk_confirm')).toContain(
-      'After a confirm that failed or was cut off, some changes may have been applied: run the dry run again, and remove CSV rows that create a link with an empty slug before you confirm a new plan, because nothing stops a second create.',
+      'After a confirm that failed or was cut off, some changes may have been applied: run the dry run again. It refuses a new-link row when a matching link exists, so check the link each refusal names before you remove the row.',
     );
+    for (const name of ['csv_dry_run', 'bulk_confirm']) {
+      expect(description(name)).not.toMatch(/not protected|second create/);
+    }
   });
 });

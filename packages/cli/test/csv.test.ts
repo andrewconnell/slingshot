@@ -14,7 +14,6 @@ const env = {
 const tokenOnly = { SLINGSHOT_API_TOKEN: 'slt_secret_value' };
 const MAYBE_APPLIED = [
   'Some rows may have been applied. Run slingshot csv dry-run on the same file again to see what is left.',
-  'Rows that create a link with an empty slug are not protected from a second create: remove them from the CSV before you confirm a new plan.',
 ];
 const base = 'https://links.example.com/api/bulk';
 const planId = '0b5c3d3e-5d2c-4b43-9d3e-1a2b3c4d5e6f';
@@ -299,6 +298,27 @@ describe('csv dry-run', () => {
       'The API sent a plan in an unexpected shape.',
     );
     expect(deps.stdout).toEqual([]);
+  });
+
+  it('prints a row refused as a possible duplicate and exits 1', async () => {
+    const message =
+      'https://aconn.me/Xy12abc already has this destination and these UTM values. Remove the row, or give it a slug to create another link.';
+    const { fetch } = fakeFetch({
+      [route]: jsonReply(
+        200,
+        plan({
+          changes: [],
+          creates: [],
+          errors: [
+            { row: 2, linkId: null, column: null, code: 'possible_duplicate', message },
+          ],
+        }),
+      ),
+    });
+    const deps = testDeps({ env, fetch });
+    writeFileSync(join(deps.cwd, 'in.csv'), 'x');
+    expect(await csv(['dry-run', 'in.csv'], deps)).toBe(1);
+    expect(deps.stdout).toContain(`Row 2  error  possible_duplicate: ${message}`);
   });
 
   it('prints no confirm line when the plan has no items', async () => {

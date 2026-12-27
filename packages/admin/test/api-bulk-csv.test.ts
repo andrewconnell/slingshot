@@ -475,13 +475,13 @@ describe('POST /api/bulk/csv/dry-run', () => {
     ]);
     expect(
       await errorsOf(
-        `id,domain,destination,starts_at,expires_at\n,${host},https://www.example.com/,2027-01-01T00:00:00Z,2026-01-01T00:00:00Z\n`,
+        `id,domain,destination,starts_at,expires_at\n,${host},https://www.example.com/new,2027-01-01T00:00:00Z,2026-01-01T00:00:00Z\n`,
       ),
     ).toEqual([
       { row: 2, linkId: null, column: null, code: 'invalid_schedule', message: 'expiresAt must be after startsAt.' },
     ]);
     expect(
-      await errorsOf(`id,domain,destination,expired_destination\n,${host},https://www.example.com/,https://www.example.com/x\n`),
+      await errorsOf(`id,domain,destination,expired_destination\n,${host},https://www.example.com/new,https://www.example.com/x\n`),
     ).toEqual([
       { row: 2, linkId: null, column: null, code: 'invalid_schedule', message: 'expiredDestination needs expiresAt.' },
     ]);
@@ -641,5 +641,111 @@ describe('POST /api/bulk/csv/dry-run refusals', () => {
     const fits = await dryRun(token, `id,domain,destination\n${creates(25).join('\n')}\n`);
     expect(fits.status).toBe(200);
     expect(fits.body.creates).toHaveLength(25);
+  });
+});
+
+describe('POST /api/bulk/csv/dry-run duplicate guard', () => {
+  const HEADER =
+    'id,domain,slug,destination,utm_source,utm_medium,utm_campaign,utm_term,utm_content\n';
+  const DUP = 'https://www.example.com/dup';
+
+  // A create row: the slug, then the five UTM cells.
+  const createRow = (host: string, destination: string, slug = '', utm = ',,,,') =>
+    `,${host},${slug},${destination},${utm}\n`;
+
+  const refusalFor = (row: number, shortUrl: string) => ({
+    row,
+    linkId: null,
+    column: null,
+    code: 'possible_duplicate',
+    message: `${shortUrl} already has this destination and these UTM values. Remove the row, or give it a slug to create another link.`,
+  });
+
+  const seed = (token: string, domain: string, extra: Record<string, unknown> = {}) =>
+    createLinkViaApi(token, { domain, destination: DUP, openGraph: 'skip', ...extra });
+
+  it('refuses an empty-slug row that matches a link, and plans the rest', async () => {
+    const { token, host } = await setup();
+    const link = await seed(token, host);
+    const res = await dryRun(
+      token,
+      HEADER + createRow(host, DUP) + createRow(host, 'https://www.example.com/fresh'),
+    );
+    expect(res.body.errors).toEqual([refusalFor(2, link.shortUrl)]);
+    expect(res.body.creates.map((c: { row: number }) => c.row)).toEqual([3]);
+  });
+
+  it('matches a destination spelled differently', async () => {
+    const { token, host } = await setup();
+    const res = await dryRun(token, HEADER + createRow(host, 'https://www.example.com'));
+    expect(res.body.errors).toMatchObject([{ row: 2, code: 'possible_duplicate' }]);
+    expect(res.body.creates).toEqual([]);
+  });
+
+  it('names the newest of several matches', async () => {
+    const { token, host } = await setup();
+    const older = await seed(token, host);
+    const newer = await seed(token, host);
+    await env.DB.prepare('UPDATE link SET created_at = ? WHERE id = ?')
+      .bind('2020-01-01T00:00:00.000Z', older.id)
+      .run();
+    const res = await dryRun(token, HEADER + createRow(host, DUP));
+    expect(res.body.errors).toEqual([refusalFor(2, newer.shortUrl)]);
+  });
+
+  it('does not refuse a row that differs in one UTM value', async () => {
+    const { token, host } = await setup();
+    const utm = { source: 's', medium: 'm', campaign: 'c', term: 't', content: 'n' };
+    const link = await seed(token, host, { utm });
+    const same = Object.values(utm);
+    // the same five values, then each one changed in turn
+    const rows = [same, ...same.map((_, i) => same.map((v, j) => (i === j ? 'x' : v)))];
+    const res = await dryRun(
+      token,
+      HEADER + rows.map((cells) => createRow(host, DUP, '', cells.join(','))).join(''),
+    );
+    expect(res.body.errors).toEqual([refusalFor(2, link.shortUrl)]);
+    expect(res.body.creates.map((c: { row: number }) => c.row)).toEqual([3, 4, 5, 6, 7]);
+  });
+
+  it('compares an empty UTM cell with an unset value, and UTM values by case', async () => {
+    const { token, host } = await setup();
+    const link = await seed(token, host, { utm: { source: 'news', medium: 'email' } });
+    const res = await dryRun(
+      token,
+      HEADER +
+        createRow(host, DUP, '', 'news,email,,,') +
+        createRow(host, DUP, '', 'news,,,,') +
+        createRow(host, DUP, '', 'News,email,,,') +
+        createRow(host, DUP, '', 'news,email,x,,'),
+    );
+    expect(res.body.errors).toEqual([refusalFor(2, link.shortUrl)]);
+    expect(res.body.creates.map((c: { row: number }) => c.row)).toEqual([3, 4, 5]);
+  });
+
+  it("does not refuse a slugged row, another domain, or another account's link", async () => {
+    const { token, host } = await setup();
+    const secondHost = await createDomainViaApi(token);
+    await seed(token, host);
+    const other = await newAccount();
+    const otherHost = await createDomainViaApi(other.token);
+    await seed(other.token, otherHost, { destination: 'https://www.example.com/other' });
+    const res = await dryRun(
+      token,
+      HEADER +
+        createRow(host, DUP, 'mine') +
+        createRow(secondHost, DUP) +
+        createRow(host, 'https://www.example.com/other'),
+    );
+    expect(res.body.errors).toEqual([]);
+    expect(res.body.creates).toHaveLength(3);
+  });
+
+  it('plans two identical new rows', async () => {
+    const { token, host } = await setup();
+    const row = createRow(host, 'https://www.example.com/fresh');
+    const res = await dryRun(token, HEADER + row + row);
+    expect(res.body.errors).toEqual([]);
+    expect(res.body.creates).toHaveLength(2);
   });
 });
