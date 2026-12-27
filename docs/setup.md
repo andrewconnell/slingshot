@@ -113,6 +113,8 @@ npx wrangler kv namespace create slingshot-oauth
 ```
 
 Keep the account id, the database id and the two namespace ids for the GitHub secrets. Each command also prints a configuration snippet. Do not paste it into a file: the deploy fills in the ids, and a changed `wrangler.toml` blocks later updates.
+
+Both Workers also use Workers Analytics Engine, which some accounts must enable first. Open the [Analytics Engine page](https://dash.cloudflare.com/?to=/:account/workers/analytics-engine) in the Cloudflare dashboard, and enable it if the page asks you to. If it does not ask, there is nothing to do. Do not create a dataset: Cloudflare creates it when the first click is recorded.
 <!-- include:end cloudflare-resources -->
 
 | Resource | Binding | Holds |
@@ -319,7 +321,7 @@ A run can show `success` without deploying, when the release check holds it back
 gh run view <run id> --json jobs --jq '.jobs[].steps[] | "\(.conclusion) \(.name)"'
 ```
 
-The `Deploy the Worker` step must show `success`, not `skipped`. A run that shows `skipped` as a whole means that `CI_DEPLOY_ENABLED` is not `true` on the fork. When a step failed, `gh run view <run id> --log-failed` shows why, and names any secret that is missing.
+The `Deploy the Worker` step must show `success`, not `skipped`. A run that shows `skipped` as a whole means that `CI_DEPLOY_ENABLED` is not `true` on the fork. When a step failed, `gh run view <run id> --log-failed` shows why, and names any secret that is missing. Error `10089`, `You need to enable Analytics Engine`, means that Workers Analytics Engine is not enabled on the Cloudflare account. Enable it on the [Analytics Engine page](https://dash.cloudflare.com/?to=/:account/workers/analytics-engine), then run the workflow again. If the page has nothing to enable, see the [Cloudflare issue about this error](https://github.com/cloudflare/workers-sdk/issues/9312).
 <!-- include:end deploy -->
 
 If the release check holds a deploy, the run's summary page on GitHub gives the reason. The usual cause is a `main` that is not at a release, see [Start at the latest release](#start-at-the-latest-release).
@@ -357,11 +359,21 @@ On Workers Paid, KV writes over the included amount are billed. On the Workers F
 In the zone of the admin hostname, go to **Security** > **Security rules** and select **Create rule** > **Rate limiting rules**. Every Cloudflare plan has rate limiting rules, and the Free plan includes one.
 
 <!-- include:start rate-limit -->
-Create one rate limiting rule in the zone of the admin hostname, with this expression. Replace `links.example.com` with your admin hostname:
+Create one rate limiting rule in the zone of the admin hostname. The expression depends on the zone's plan.
+
+On Pro and above, replace `links.example.com` with your admin hostname:
 
 ```text
 http.host eq "links.example.com" and http.request.uri.path in {"/oauth/register" "/authorize" "/oauth/token" "/oauth/callback/github" "/oauth/callback/microsoft"}
 ```
+
+On Free, a rate limiting rule cannot match the hostname, so match the paths alone:
+
+```text
+http.request.uri.path in {"/oauth/register" "/authorize" "/oauth/token" "/oauth/callback/github" "/oauth/callback/microsoft"}
+```
+
+The Free rule applies to those paths on every hostname in the zone, not only the admin hostname.
 
 Count by IP and choose the **Block** action. Use the row for the zone's plan:
 
@@ -440,14 +452,14 @@ export CLOUDFLARE_ACCOUNT_ID=<account id> SLINGSHOT_API_URL=https://links.exampl
 slingshot domain attach go.example.com --dry-run
 ```
 
-It must print `Would attach go.example.com to slingshot-redirect`. If it lists DNS records that block the attach, stop: the hostname is already in use. If the preview is right, attach the domain, then remove the token from the terminal:
+It must print `Would attach go.example.com to slingshot-redirect`, or `go.example.com is already attached to slingshot-redirect` when an earlier run attached it. Both are fine. If it lists DNS records that block the attach, stop: the hostname is already in use. If the preview is right, attach the domain, then remove the token from the terminal:
 
 ```shell
 slingshot domain attach go.example.com
 unset CLOUDFLARE_API_TOKEN
 ```
 
-It must print `Attached go.example.com to slingshot-redirect`, then `Created` for three DNS records that let agents discover Slingshot from the domain. If it says that the discovery records were not published, the domain is attached but its certificate is not ready. Enter the token again and run the same `slingshot domain attach` command after a few minutes.
+It must print `Attached go.example.com to slingshot-redirect` or `go.example.com is already attached to slingshot-redirect`. It then creates three DNS records that let agents discover Slingshot from the domain. It prints `Created` for each one that was missing, or `Agent discovery records for go.example.com are already published`. If it says that the discovery records were not published, the domain is attached but its certificate is not ready. Enter the token again and run the same `slingshot domain attach` command after a few minutes.
 <!-- include:end attach-domain -->
 
 A warning that DNSSEC is not active does not stop the attach. Agents treat the discovery records as unvalidated until you turn DNSSEC on for the zone, see [Agent discovery records](../packages/cli/README.md#agent-discovery-records). The admin hostname can carry the same kind of records, which you add yourself, see [Agent discovery](../packages/admin/README.md#agent-discovery).
@@ -490,10 +502,19 @@ gh run list --workflow deploy-slingshot-admin.yml --limit 1
 gh run list --workflow deploy-slingshot-redirect.yml --limit 1
 ```
 
+Compare each run's time with the time of your push: when no run has appeared, the list shows an older one. If none appears after a minute, start both workflows yourself, then check again:
+
+```shell
+gh workflow run deploy-slingshot-admin.yml
+gh workflow run deploy-slingshot-redirect.yml
+```
+
 If the merge fails, stop: nothing was pushed. Your `main` has commits of its own, or the working copy has local changes. If the merge prints `Already up to date`, your local `main` already holds the newest release. The push still publishes any local commits on `main`, and that push can start a deploy.
 <!-- include:end update -->
 
-Your own commits on `main` make the fast-forward to the next release fail. From then on you merge each release yourself. A push of your own commits can also start a deploy. The release check holds it back only when a commit title would bump the version, such as `feat:` or `fix:`. See the [release gate](build-code-release.md).
+Your own commits on `main` make the fast-forward to the next release fail. From then on you merge each release yourself. A push of your own commits can also start a deploy.
+
+Give your own commits a type that does not bump the version, such as `chore:`. The release check reads the commit messages since the last release, and holds a deploy while one of them would bump the version, unless the push itself brings a different release: a title such as `feat:` or `fix:`, or a `BREAKING CHANGE:` line in the body. In this repo, merging the release PR clears the hold. A fork has no release PR, so one such commit on `main` also holds the deploys you start by hand, including the one after you replace a secret. See the [release gate](build-code-release.md) and ADR [0029](adrs/0029-forks-run-release-tags-only.md).
 
 ### Replace a token or secret
 
