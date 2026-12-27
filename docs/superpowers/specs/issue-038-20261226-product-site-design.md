@@ -78,7 +78,7 @@ Read https://slingshot.andrewconnell.com/llms.txt and follow it to set up Slings
 
 The agent copy, which keeps the pitch and stays true:
 
-> Follow the docs step by step, or hand your agent one prompt and let it do everything. It stops only for what has to be you: signing in, creating tokens and entering secrets.
+> Follow the docs step by step, or hand your agent one prompt and let it do everything. It stops only for what has to be you: signing in, creating the sign-in app and tokens, entering secrets, and a few steps in the Cloudflare dashboard and your terminal.
 
 Copy other than the pitch is a draft; the builder can improve it.
 
