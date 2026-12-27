@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.7.0](https://github.com/andrewconnell/slingshot/compare/slingshot@1.6.0...slingshot@1.7.0) (2026-12-27)
+
+
+### Features
+
+* **cli:** verify short.io tracking domains (PR [#45](https://github.com/andrewconnell/slingshot/issues/45)) ([15c6836](https://github.com/andrewconnell/slingshot/commit/15c68367d15cb995a43482177f4928a01543ab53)), closes [#42](https://github.com/andrewconnell/slingshot/issues/42)
+
 ## [1.6.0](https://github.com/andrewconnell/slingshot/compare/slingshot@1.5.1...slingshot@1.6.0) (2026-12-26)
 
 
