@@ -651,3 +651,71 @@ describe('import-links', () => {
     );
   });
 });
+
+describe('import-links with a root or catch-all link', () => {
+  const rootLink = shortioLink({ idString: 'lnk_r', path: '' });
+  const catchAll = shortioLink({ idString: 'lnk_c', path: '*' });
+  const args = ['--domain', 'aconn.me'];
+  const home = 'https://www.example.com/';
+  const toHome = { kind: 'redirect', url: home };
+  const none = { kind: 'not-found' };
+  const domain = (rootDestination: string | null, fallback: unknown) =>
+    jsonReply(200, { hostname: 'aconn.me', rootDestination, fallback });
+
+  it('exits 0 when only those links are skipped', async () => {
+    const { deps } = setup({
+      shortio: [first, rootLink, catchAll],
+      domain: domain(home, toHome),
+    });
+    expect(await importLinks(args, deps)).toBe(0);
+    expect(deps.stderr).toEqual([]);
+    const report = readArchive(deps, 'aconn.me', 'import-report.json');
+    expect(report.counts.skipped).toBe(2);
+    expect(report.links[1]).toEqual({
+      idString: 'lnk_r',
+      slug: '',
+      outcome: 'skipped',
+      reason: 'invalid-slug',
+    });
+  });
+
+  it('exits 1 when another link is skipped too', async () => {
+    const { deps } = setup({
+      shortio: [rootLink, plus],
+      domain: domain(home, toHome),
+    });
+    expect(await importLinks(args, deps)).toBe(1);
+  });
+
+  it('warns when nothing on the domain serves them', async () => {
+    const { deps } = setup({
+      shortio: [first, rootLink, catchAll],
+      domain: domain(null, none),
+    });
+    expect(await importLinks(args, deps)).toBe(0);
+    expect(deps.stderr).toEqual([
+      'aconn.me: short.io has a root link, but the Slingshot domain has no rootDestination or redirect fallback, so / will answer 404.',
+      'aconn.me: short.io has a catch-all link (*), but the Slingshot domain has no redirect fallback, so unknown slugs will answer 404.',
+    ]);
+  });
+
+  it('does not warn about the root when the fallback serves it', async () => {
+    const { deps } = setup({
+      shortio: [rootLink],
+      domain: domain(null, toHome),
+    });
+    expect(await importLinks(args, deps)).toBe(0);
+    expect(deps.stderr).toEqual([]);
+  });
+
+  it('exits 1 when Slingshot still serves an earlier import of one', async () => {
+    const run1 = setup({ shortio: [first] });
+    await importLinks(args, run1.deps);
+    const { deps } = setup({
+      shortio: [shortioLink({ idString: 'lnk_1', path: '*' })],
+      slingshot: existingFor(bodies(run1.calls, 'POST')),
+      domain: domain(home, toHome),
+    });
+    expect(await importLinks(args, deps)).toBe(1);
+  });
+});

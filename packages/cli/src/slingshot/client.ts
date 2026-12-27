@@ -140,7 +140,12 @@ export class SlingshotClient {
     return { accountId: body.accountId, via: body.via };
   }
 
-  async getDomain(hostname: string): Promise<{ hostname: string } | null> {
+  /** `fallbackUrl` is null unless the domain's fallback is a redirect. */
+  async getDomain(hostname: string): Promise<{
+    hostname: string;
+    rootDestination: string | null;
+    fallbackUrl: string | null;
+  } | null> {
     const { res, body } = await this.send(
       'GET',
       `/api/domains/${encodeURIComponent(hostname)}`,
@@ -152,7 +157,18 @@ export class SlingshotClient {
     if (!isObj(body) || typeof body.hostname !== 'string') {
       throw new Error(UNEXPECTED_ANSWER);
     }
-    return { hostname: body.hostname };
+    const { rootDestination, fallback } = body;
+    return {
+      hostname: body.hostname,
+      rootDestination:
+        typeof rootDestination === 'string' ? rootDestination : null,
+      fallbackUrl:
+        isObj(fallback) &&
+        fallback.kind === 'redirect' &&
+        typeof fallback.url === 'string'
+          ? fallback.url
+          : null,
+    };
   }
 
   async *listLinks(domain: string): AsyncGenerator<ApiLink> {

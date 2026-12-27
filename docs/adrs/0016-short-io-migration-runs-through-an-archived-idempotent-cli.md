@@ -99,6 +99,10 @@ Follow-Up Actions:
 
 - Confirm the first real inventory for `unparsable-date`, which an empty-string short.io date triggers.
 
+## Amendments
+
+- 2026-12-27, issue [#61](https://github.com/andrewconnell/slingshot/issues/61): short.io's root link (slug `""`) and catch-all link (slug `*`) stay `skipped` but no longer make `import-links` exit `1`, because the domain's `rootDestination` and `fallback` serve them. The import warns when the domain has neither setting for one of them. It still exits `1` when Slingshot serves an earlier import of such a link under another slug.
+
 ## References
 
 - Issue: [#5](https://github.com/andrewconnell/slingshot/issues/5)
