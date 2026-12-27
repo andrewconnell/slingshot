@@ -117,8 +117,8 @@ const COMMANDS = [...tableNames("packages/cli/README.md", "## Commands").map((us
 function namesIn(markdown: string): { tools: string[]; commands: string[] } {
   const { prose, code } = splitFences(markdown);
   const spans = codeSpans(prose);
-  // a column `wrangler d1 list` prints
-  const snake = spans.filter((span) => /^[a-z0-9]+(_[a-z0-9]+)+$/.test(span) && span !== "created_at");
+  // fields that `cf d1 list` and `cf workers versions list` print
+  const snake = spans.filter((span) => /^[a-z0-9]+(_[a-z0-9]+)+$/.test(span) && !["created_at", "created_on"].includes(span));
   // a name of one word is a tool only where the text says so
   const called = [...prose.matchAll(/`([a-z0-9]+)` (?:MCP )?tools?\b|\btools? `([a-z0-9]+)`/g)].map((m) => m[1] ?? m[2]);
   const run = /(?:^|[;&|]\s*)(?:\$\s+)?(?:\w+=\S*\s+)*(?:npx\s+(?:-\S+\s+)*)?(?:slingshot|@andrewconnell\/slingshot-cli(?:@\S+)?)\s+([^;&|]+)/g;

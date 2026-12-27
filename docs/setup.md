@@ -6,6 +6,7 @@ The examples use `links.example.com` for the admin hostname and `go.example.com`
 
 - **Cost:** Slingshot assumes the Workers Paid plan. The hourly link health check needs more subrequests per run than the Free plan allows. See [Cloudflare's Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/).
 - **Domains:** the zones of both hostnames must be active in the same Cloudflare account that runs the Workers.
+- **Redirect rules:** a Cloudflare redirect rule runs before a Worker. A rule that matches either hostname, such as one for all requests to the zone, breaks sign-in or every shortlink. Look under **Rules** > **Overview** in each zone, and under **Bulk Redirects** in the account. Limit such a rule to the hostnames it is meant for.
 - **One instance per account:** the Worker names are fixed, so a second install in the same account replaces the first.
 
 ## Before you start
@@ -15,7 +16,7 @@ You need:
 - A Cloudflare account with your domain on it
 - A GitHub account
 - Git and the [GitHub CLI](https://cli.github.com/), signed in with `gh auth login`
-- Node.js `>=22.18.0 <23` or `>=24.2.0`, with npm
+- Node.js `>=22.19.0 <23` or `>=24.2.0`, with npm
 - A `bash` or `zsh` terminal
 
 Check the tools and the GitHub sign-in:
@@ -27,7 +28,7 @@ npm --version
 gh auth status
 ```
 
-Node.js must be `>=22.18.0 <23` or `>=24.2.0`. `gh auth status` must show the account that will own or manage the fork, and its token scopes must include `workflow`. Pushing a release changes workflow files, which GitHub refuses without that scope. To add it, run `gh auth refresh -s workflow`.
+Node.js must be `>=22.19.0 <23` or `>=24.2.0`. `gh auth status` must show the account that will own or manage the fork, and its token scopes must include `workflow`. Pushing a release changes workflow files, which GitHub refuses without that scope. To add it, run `gh auth refresh -s workflow`.
 <!-- include:end prerequisites -->
 
 Never paste a token or a client secret into a chat, a file in the repo or a command line. This guide enters each one at a prompt.
@@ -88,33 +89,33 @@ gh api repos/<owner>/slingshot/actions/workflows --jq '.workflows[] | "\(.state)
 
 ## Create the Cloudflare resources
 
-Sign in to Cloudflare with `npx wrangler login`.
+This section uses `cf`, the [Cloudflare CLI](https://developers.cloudflare.com/cf/). `npx` downloads it, so there is nothing to install. It keeps its own sign-in and does not use or change a Wrangler one. The deploy workflows still use Wrangler.
+
+Sign in to Cloudflare with `npx -y cf@1 auth login`.
 
 <!-- include:start cloudflare-resources -->
 Slingshot needs one D1 database and two KV namespaces. First check the account:
 
 ```shell
-npx wrangler whoami
+npx -y cf@1 auth whoami --json
 ```
 
-`whoami` shows the accounts you can use and their ids. If it lists several, run `export CLOUDFLARE_ACCOUNT_ID=<account id>` in the same terminal before every other `wrangler` command, so that each one uses the account you chose. Then check what exists in it:
+`authenticated` must be `true`, and `accounts` lists the accounts you can use with their ids. If it lists several, run `export CLOUDFLARE_ACCOUNT_ID=<account id>` in the same terminal before every other `cf` command, so that each one uses the account you chose. Then check what exists in it:
 
 ```shell
-npx wrangler d1 list
-npx wrangler kv namespace list
+npx -y cf@1 d1 list
+npx -y cf@1 kv namespaces list --per-page 100
 ```
 
 Create each resource only when the lists do not show it:
 
 ```shell
-npx wrangler d1 create slingshot
-npx wrangler kv namespace create slingshot-links
-npx wrangler kv namespace create slingshot-oauth
+npx -y cf@1 d1 create --name slingshot
+npx -y cf@1 kv namespaces create --title slingshot-links
+npx -y cf@1 kv namespaces create --title slingshot-oauth
 ```
 
-Keep the account id, the database id and the two namespace ids for the GitHub secrets.
-
-Each command also prints a configuration snippet. Do not paste it into a file: the deploy fills in the ids, and a changed `wrangler.toml` blocks later updates.
+Keep the account id, the database id (`uuid`) and the two namespace ids (`id`) for the GitHub secrets. Do not put them in a `wrangler.toml` file: the deploy fills them in, and a changed file blocks later updates.
 
 Both Workers also use Workers Analytics Engine, which some accounts must enable first. Open the [Analytics Engine page](https://dash.cloudflare.com/?to=/:account/workers/analytics-engine) in the Cloudflare dashboard, and enable it if the page asks you to. If it does not ask, there is nothing to do. Do not create a dataset: Cloudflare creates it when the first click is recorded.
 <!-- include:end cloudflare-resources -->

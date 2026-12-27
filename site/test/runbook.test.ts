@@ -160,7 +160,7 @@ describe("the runbook's steps", () => {
   });
 
   it("never bypasses a guard", () => {
-    for (const banned of ["force=true", "wrangler deploy", "wrangler secret", " --remote"]) {
+    for (const banned of ["force=true", "wrangler deploy", "wrangler secret", " --remote", "cf deploy", "cf@1 deploy", "--temporary-account"]) {
       expect(llms).not.toContain(banned);
     }
   });
