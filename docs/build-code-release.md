@@ -148,7 +148,7 @@ Deploy workflows are path-gated to their package and `core`, the root `package.j
 
 **Check a CLI publish.** `gh release view slingshot@<x.y.z>` shows the release, and the `Publish slingshot-cli` workflow's run page shows the publish. To retry a failed publish, re-run the failed run: the release event cannot be re-dispatched by hand.
 
-**Bootstrap the admin Worker.** Follow `packages/admin/README.md` > "Deploy your instance".
+**Bootstrap an instance.** Follow [Set up Slingshot](setup.md).
 
 **Check what the gate would decide.**
 
@@ -246,7 +246,7 @@ REPO=$(gh repo view --json nameWithOwner -q .nameWithOwner)
    > [!NOTE]
    > Required checks match the job's display `name:`, not its job id. If a job in `test-scripts.yml` or `test-packages.yml` is renamed, update the ruleset in the same PR, or the check stays pending and blocks every merge.
 
-1. Install the release-please GitHub App on this repository by hand. Then set the variable `CI_RELEASE_PLEASE_APP_CLIENT_ID` and the secret `CI_RELEASE_PLEASE_APP_PRIVATE_KEY`.
+1. Install the release-please GitHub App on this repository by hand. Then set the variable `CI_RELEASE_PLEASE_APP_CLIENT_ID` and the secret `CI_RELEASE_PLEASE_APP_PRIVATE_KEY`. The release-please job runs only while the variable is set, so that forks, which have no App, skip it (ADR [0029](adrs/0029-forks-run-release-tags-only.md)). Deleting the variable turns releases off without an error.
 
 1. Confirm the ruleset and the merge settings took effect.
 

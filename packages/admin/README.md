@@ -84,7 +84,7 @@ Remove the entry from the secret and deploy. Then:
 
 ### Turning a provider off
 
-With the other provider set up, delete both of this provider's repository secrets, `OAUTH_<PROVIDER>_CLIENT_ID` and `OAUTH_<PROVIDER>_CLIENT_SECRET`, with `gh secret delete <NAME>`, then deploy. Its old client secret stays on the Worker, unused, until you delete it in the Cloudflare dashboard (`slingshot-admin` > **Settings** > **Variables and Secrets**). Sessions already signed in through it continue until you [remove their allow-list entry](#removing-an-identity).
+With the other provider set up, delete both of this provider's repository secrets, `OAUTH_<PROVIDER>_CLIENT_ID` and `OAUTH_<PROVIDER>_CLIENT_SECRET`, with `gh secret delete <NAME> --repo <owner>/slingshot`, then deploy. `<owner>` is the GitHub account that holds the repo. Its old client secret stays on the Worker, unused, until you delete it in the Cloudflare dashboard (`slingshot-admin` > **Settings** > **Variables and Secrets**). Sessions already signed in through it continue until you [remove their allow-list entry](#removing-an-identity).
 
 ## API tokens
 
@@ -669,7 +669,7 @@ The jobs log fixed messages with days, counts, job names and failure codes only,
 | `slingshot: job failed` | `job`: `health`, `rollup` or `prune-plans` |
 | `slingshot: unknown cron` | none |
 
-A failed job logs `slingshot: job failed`, the other jobs of the cron still run, and then the invocation throws `slingshot: scheduled job failed`, so the cron event ends in an exception. `not_configured` means the account id or the analytics token is missing or malformed. With a [logs destination](#deploy-your-instance) set, these lines are exported over OpenTelemetry.
+A failed job logs `slingshot: job failed`, the other jobs of the cron still run, and then the invocation throws `slingshot: scheduled job failed`, so the cron event ends in an exception. `not_configured` means the account id or the analytics token is missing or malformed. With a [logs destination](../../docs/setup.md#export-logs) set, these lines are exported over OpenTelemetry.
 
 ## Auth seam for contributors
 
@@ -720,82 +720,6 @@ The test helpers are in `test/helpers/`:
 
 The Worker holds no Cloudflare API token that can change anything. Its only token is `CLOUDFLARE_WORKER_ADMIN_ANALYTICS_TOKEN`, limited to Account Analytics Read, which the nightly [roll-up](#roll-up) uses to read Analytics Engine (ADR [0025](../../docs/adrs/0025-the-admin-worker-holds-an-analytics-read-token.md)). The deploy token, `CLOUDFLARE_API_TOKEN`, exists only as a GitHub secret that the deploy workflows use.
 
-1. Create the Cloudflare resources, in the dashboard or with `wrangler d1 create` and `wrangler kv namespace create` run by you: one D1 database, one KV namespace for links (`LINKS`), and one for OAuth state (`OAUTH_KV`).
-1. Register a sign-in app with GitHub, Microsoft or both. One provider is enough.
-    1. GitHub: create a GitHub OAuth app with the callback URL `https://<admin host>/oauth/callback/github`, and generate a client secret.
-    1. Microsoft: create a Microsoft Entra app registration. Supported account types: any organizational directory and personal Microsoft accounts. Web redirect URI: `https://<admin host>/oauth/callback/microsoft`. Add a client secret.
-1. Create the analytics token. In the Cloudflare dashboard, go to **My Profile** > **API Tokens** > **Create Token** > **Create Custom Token**. Add one permission, **Account** > **Account Analytics** > **Read**, and under **Account Resources** include only the instance account. Add no other permission: the token is stored in an internet-facing Worker. To rotate it, create a new token, update the secret and deploy again.
-1. Optional: create an OpenTelemetry logs destination, to export both Workers' logs to your own collector. In the Cloudflare dashboard, go to **Observability** > **Destinations** and add a destination of type **Logs** with your collector's OTLP logs endpoint and its auth header. Azure Monitor cannot be the destination directly, because its OTLP ingestion accepts only expiring Microsoft Entra tokens and a destination's headers are fixed; relay through an OpenTelemetry Collector as described in [Export logs to Azure Monitor / Application Insights](../../docs/log-export-azure-monitor.md). Its name goes in `CLOUDFLARE_OBSERVABILITY_LOGS_DESTINATION` in the next step; leave that secret unset to export nothing.
-
-    Only application logs are exported: the Workers' `console.*` lines, never invocation logs or traces (ADR [0012](../../docs/adrs/0012-no-invocation-logs-on-either-worker.md)). A failed scheduled job shows as its `slingshot: job failed` line (see [Job logs](#job-logs)). Whether uncaught exceptions are exported is not confirmed yet. If a deploy fails on the destination with an authorization error, add the Workers Observability permission to the deploy token. Persisted logs count toward Workers Observability usage from 2026-12-01.
-
-1. Set every instance value as a GitHub secret with `gh secret set <NAME>`:
-
-    | Secret | Value |
-    | --- | --- |
-    | `CLOUDFLARE_ACCOUNT_ID` | The Cloudflare account id |
-    | `CLOUDFLARE_API_TOKEN` | The deploy token (Edit Cloudflare Workers template, plus D1 Edit) |
-    | `CLOUDFLARE_D1_DATABASE_ID` | The D1 database id |
-    | `CLOUDFLARE_KV_LINKS_NAMESPACE_ID` | The `LINKS` namespace id |
-    | `CLOUDFLARE_KV_OAUTH_NAMESPACE_ID` | The `OAUTH_KV` namespace id |
-    | `CLOUDFLARE_WORKER_ADMIN_HOSTNAME` | The admin hostname, lowercase (for example `links.example.com`) |
-    | `CLOUDFLARE_WORKER_ADMIN_ALLOWED_IDENTITIES` | The allow-list. For the first deploy use the placeholder below |
-    | `CLOUDFLARE_WORKER_ADMIN_ANALYTICS_TOKEN` | The analytics token (Account Analytics Read only) |
-    | `CLOUDFLARE_OBSERVABILITY_LOGS_DESTINATION` | Optional. The name of the logs destination. Unset turns log export off |
-    | `OAUTH_GITHUB_CLIENT_ID` | GitHub sign-in only: the OAuth app's client id |
-    | `OAUTH_GITHUB_CLIENT_SECRET` | GitHub sign-in only: the OAuth app's client secret |
-    | `OAUTH_MICROSOFT_CLIENT_ID` | Microsoft sign-in only: the Entra app's application (client) id |
-    | `OAUTH_MICROSOFT_CLIENT_SECRET` | Microsoft sign-in only: the Entra app's client secret value |
-
-    Set both `OAUTH_*` secrets of each provider you registered, and leave the other provider's unset. The deploy fails when neither provider has both, or when a provider has only one of the two.
-
-    Enter each value at the prompt of `gh secret set <NAME>`, or pipe it from stdin. Never pass it with `--body`, which puts it in your shell history and process list.
-
-    Every instance value is a secret, not a variable: a public log prints variable values in plain text in the step headers and masks secrets as `***` (`docs/ci-naming-conventions.md` R6).
-1. Set the feature switch, the only variable:
-
-    ```shell
-    gh variable set CI_DEPLOY_ENABLED --body true
-    ```
-
-1. Run the `deploy-slingshot-admin.yml` workflow (`Deploy slingshot-admin`). It applies the D1 migrations, then deploys the Worker.
-1. In the Cloudflare dashboard, attach the admin hostname to `slingshot-admin` as a Workers Custom Domain. The deploy never attaches domains.
-1. Rate-limit the public endpoints. In the Cloudflare dashboard, open the zone of the admin hostname, go to **Security** > **Security rules**, and create a rate limiting rule. Rate limiting rules are available on every plan (the Free plan includes one). Match the admin hostname and these paths:
-
-    | Path | Methods | Why |
-    | --- | --- | --- |
-    | `/oauth/register` | `POST` | Each call stores a client record in `OAUTH_KV` for 90 days |
-    | `/authorize` | `GET`, `POST` | Each consent page and each answer writes to `OAUTH_KV` |
-    | `/oauth/token` | `POST` | Each code exchange and refresh writes to `OAUTH_KV` |
-    | `/oauth/callback/github`, `/oauth/callback/microsoft` | `GET` | Each callback consumes its state and stores the grant in `OAUTH_KV` |
-
-    Use this expression, with your admin hostname:
-
-    ```text
-    http.host eq "<admin host>" and http.request.uri.path in {"/oauth/register" "/authorize" "/oauth/token" "/oauth/callback/github" "/oauth/callback/microsoft"}
-    ```
-
-    With one provider, keep both callback paths: the unused one is harmless.
-
-    Count by IP and choose **Block**. Suggested thresholds:
-
-    | Plan | Requests | Period | Block for |
-    | --- | --- | --- | --- |
-    | Free | 10 | 10 seconds | 10 seconds (the only period and duration the Free plan offers) |
-    | Pro and above | 20 | 1 minute | 10 minutes |
-
-    One person signing in sends about 5 of these requests (register, consent page, consent answer, callback, token exchange), spread over the time the person takes to click and sign in, so the limits do not get in the way. Raise them if several clients sign in at once from the same IP.
-
-    These endpoints need no sign-in, so without a limit anyone who finds the hostname can script them, and every call writes to KV. On the Workers Free plan, the account has 1,000 KV writes a day, shared with `LINKS`: a flood of these calls locks out sign-in, token refresh and link changes until the daily limit resets. On Workers Paid, KV writes over the included amount are billed. The rule limits the rate per IP; it does not cap the daily total, so it slows abuse rather than prevents it. A Workers rate-limiting binding in the Worker itself is a possible follow-up.
-
-1. Sign in once from an MCP client. The Worker answers with the 403 "Sign-in refused" page, which shows your own identity key. Put that key in `CLOUDFLARE_WORKER_ADMIN_ALLOWED_IDENTITIES` and deploy again.
-
-The allow-list secret is set with the other secrets, before you know your key, and it must not be empty, because the deploy's settings check fails on an empty value. Use this placeholder for the first deploy, whichever provider you use. It parses, but Entra never issues a nil tenant or object id, so the Worker denies everyone:
-
-```text
-microsoft:00000000-0000-0000-0000-000000000000/00000000-0000-0000-0000-000000000000
-```
-
-Do not use a real-looking entry such as `github:1`: that is a real GitHub account, and it could sign in. A malformed entry makes sign-in answer `500` without showing your key, so copy the placeholder exactly.
+Follow [Set up Slingshot](../../docs/setup.md) for the steps: the fork, the Cloudflare resources, the sign-in app, the tokens, the GitHub secrets, the deploy, the admin hostname with its [rate limiting rule](../../docs/setup.md#rate-limit-the-public-endpoints), and the optional [log export](../../docs/setup.md#export-logs).
 
 The deploy workflow fills the D1 and KV ids, and the logs destination when it is set, into `wrangler.toml` at deploy time, uploads the allow-list, the analytics token and each configured provider's client secret as Worker secrets, and passes the account id, the hostname and the client ids as plain Worker vars. See [`docs/build-code-release.md`](../../docs/build-code-release.md) for the release gate and the runbook.

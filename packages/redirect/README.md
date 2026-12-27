@@ -75,7 +75,7 @@ The case-insensitive substring lists are in `src/ua.ts`: `SEARCH_CRAWLERS`, `PRE
 
 `wrangler.toml` holds placeholders for the D1 and KV ids (`PLACEHOLDER_SET_BY_BOOTSTRAP`); CI fills them at deploy. It declares no routes: shortlink hostnames are attached as Workers Custom Domains (see ADR [0011](../../docs/adrs/0011-shortlink-hostnames-are-custom-domains-outside-wrangler-config.md)).
 
-Logs can be exported over OpenTelemetry. `[observability.logs]` has `enabled = true` and no `destinations`; when the optional GitHub secret `CLOUDFLARE_OBSERVABILITY_LOGS_DESTINATION` names a Logs destination created in the Cloudflare dashboard, the deploy fills it in with `scripts/fill-otel-destination.mts`. Only application logs are exported; invocation logs and traces stay off (ADR [0012](../../docs/adrs/0012-no-invocation-logs-on-either-worker.md)). Setting up the destination is described in [`packages/admin/README.md`](../admin/README.md#deploy-your-instance).
+Logs can be exported over OpenTelemetry. `[observability.logs]` has `enabled = true` and no `destinations`; when the optional GitHub secret `CLOUDFLARE_OBSERVABILITY_LOGS_DESTINATION` names a Logs destination created in the Cloudflare dashboard, the deploy fills it in with `scripts/fill-otel-destination.mts`. Only application logs are exported; invocation logs and traces stay off (ADR [0012](../../docs/adrs/0012-no-invocation-logs-on-either-worker.md)). Setting up the destination is described in [`docs/setup.md`](../../docs/setup.md#export-logs).
 
 After any change to a binding or var in `wrangler.toml`, regenerate the types and commit the result:
 
