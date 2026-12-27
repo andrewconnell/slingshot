@@ -69,10 +69,9 @@ test.describe("navigation", () => {
     }
   });
 
-  test("the hero's setup button jumps to the setup section", async ({ page }) => {
+  test("the hero's setup button opens the setup guide", async ({ page }) => {
     await openPage(page, "light");
-    await page.getByRole("link", { name: "Read the setup guide" }).click();
-    await expect(page.locator("#quick-start-title")).toBeInViewport();
+    await expect(page.getByRole("link", { name: "Read the setup guide" })).toHaveAttribute("href", "https://github.com/andrewconnell/slingshot/blob/main/docs/setup.md");
   });
 
   test("the skip link is the first tab stop and moves focus past the header", async ({ page }) => {

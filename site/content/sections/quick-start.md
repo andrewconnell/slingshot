@@ -12,10 +12,10 @@ paths:
 
 1. Fork the repo at its latest release and turn on GitHub Actions. You need Git, the GitHub CLI and Node.js on your computer.
 
-1. Create a D1 database, two KV namespaces and three API tokens on Cloudflare, and a sign-in app on GitHub or Microsoft.
+1. On Cloudflare, create a D1 database, two KV namespaces and three API tokens: one for deploys, one for analytics and one for your own terminal. Create a sign-in app on GitHub or Microsoft.
 
-1. Save the ids, tokens and client secret as GitHub secrets on your fork, then run the two deploy workflows.
+1. Save these as GitHub secrets on your fork: the ids, the admin hostname, the allow-list of who may sign in, the deploy and analytics tokens, and the sign-in app's client id and secret. Then run the two deploy workflows.
 
 1. In the Cloudflare dashboard, attach your admin hostname, such as `links.example.com`, and add a rate limiting rule for its public endpoints.
 
-1. Connect your MCP client, add your shortlink domain, attach it with the CLI and create your first link.
+1. Connect your MCP client and add your shortlink domain. Attach the domain with the CLI, which uses the third token from your terminal. That token never goes into GitHub. Then create your first link.

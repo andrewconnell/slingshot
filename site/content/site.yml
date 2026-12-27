@@ -69,7 +69,7 @@ hero:
     href: "{{repo}}/blob/main/CHANGELOG.md"
   actions:
     - label: Read the setup guide
-      href: "#quick-start"
+      href: "{{repo}}/blob/main/docs/setup.md"
     - label: Agent runbook
       href: llms.txt
       icon: bot

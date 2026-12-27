@@ -25,7 +25,7 @@ describe("loadSite with the real content", () => {
     expect(content.hero.installCommand).toBeUndefined();
     expect(content.hero.workflowLine).toBeUndefined();
     expect(content.hero.actions.map((a) => [a.label, a.href])).toEqual([
-      ["Read the setup guide", "#quick-start"],
+      ["Read the setup guide", "https://github.com/andrewconnell/slingshot/blob/main/docs/setup.md"],
       ["Agent runbook", "llms.txt"],
       ["View on GitHub", "https://github.com/andrewconnell/slingshot"],
     ]);
@@ -145,7 +145,7 @@ describe("loadSite rejects bad content with a clear message", () => {
     ["an unknown placeholder", (c) => c.edit("content/site.yml", "{{version}} is out", "{{release}} is out"), /unknown or unset placeholder \{\{release\}\}/],
     ["an unknown icon", (c) => c.edit("content/site.yml", "icon: bot", "icon: robot"), /hero.actions\[1\].icon "robot" is not an icon/],
     ["no hero actions", (c) => c.edit("content/site.yml", /  actions:\n(?: {4}.*\n)+/, "  actions: []\n"), /hero.actions must have at least 1 item/],
-    ["a bad action href", (c) => c.edit("content/site.yml", 'href: "#quick-start"', "href: javascript:alert(1)"), /must be an https URL, a #fragment or a site path/],
+    ["a bad action href", (c) => c.edit("content/site.yml", 'href: "{{repo}}/blob/main/docs/setup.md"', "href: javascript:alert(1)"), /must be an https URL, a #fragment or a site path/],
     ["a missing image", (c) => { addScreenshot(c); c.edit("content/site.yml", "images/shot-dark.svg", "images/nope.png"); }, /screenshot.image.srcDark images\/nope.png not found/],
     ["light and dark images of different sizes", (c) => { addScreenshot(c); c.edit("content/site.yml", "srcDark: images/shot-dark.svg", "srcDark: social.png"); }, /they must match/],
     ["an image that is not png or svg", (c) => { addScreenshot(c); c.write("content/images/x.gif", "GIF89a"); c.edit("content/site.yml", "images/shot-dark.svg", "images/x.gif"); }, /images must be .png or .svg/],

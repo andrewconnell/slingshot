@@ -17,6 +17,8 @@ import { type Browser, chromium } from "playwright-core";
 const root = join(import.meta.dirname, "..");
 const VIEWS = join(root, "..", "packages", "admin", "src", "mcp", "apps", "views.gen.ts");
 const WIDTH = 760;
+/** The padding of the view's #app. */
+const PADDING = 12;
 
 type Theme = "light" | "dark";
 
@@ -45,7 +47,7 @@ export const EXAMPLE_STATS = {
   cutovers: [],
   breakdowns: {
     country: rows({ US: 702, GB: 243, DE: 198, CA: 171, NL: 139 }),
-    referrer_host: rows({ "": 688, "news.example.com": 341, "www.example.com": 262, "forum.example.com": 162 }),
+    referrer_host: rows({ "www.example.com": 765, "": 688 }),
     browser: rows({ Chrome: 781, Safari: 436, Edge: 118, Firefox: 97, Other: 21 }),
     os: rows({ macOS: 463, Windows: 441, iOS: 318, Android: 176, Linux: 55 }),
     device_class: rows({ desktop: 959, mobile: 459, tablet: 35 }),
@@ -70,7 +72,7 @@ async function capture(browser: Browser, view: string, theme: Theme): Promise<Bu
     locale: "en-US",
     timezoneId: "UTC",
   });
-  await page.setContent('<!doctype html><style>body{margin:0}iframe{display:block;width:100%;height:1600px;border:0}</style><iframe sandbox="allow-scripts"></iframe>');
+  await page.setContent('<!doctype html><style>body{margin:0}iframe{display:block;width:100%;height:1600px;border:0}</style><iframe scrolling="no" sandbox="allow-scripts"></iframe>');
   await page.evaluate(
     ({ view, theme, stats }) => {
       const frame = document.querySelector("iframe")!;
@@ -94,15 +96,24 @@ async function capture(browser: Browser, view: string, theme: Theme): Promise<Bu
     { view, theme, stats: EXAMPLE_STATS },
   );
   const frame = page.frameLocator("iframe");
-  await frame.locator("svg.chart").waitFor({ timeout: 10_000 });
-  if ((await frame.locator(".error").count()) > 0) throw new Error(`the view shows an error: ${await frame.locator(".error").first().innerText()}`);
+  await frame.locator("svg.chart, .error").first().waitFor({ timeout: 10_000 });
+  const error = frame.locator(".error").first();
+  if ((await error.count()) > 0) throw new Error(`the view shows an error: ${await error.innerText()}`);
   if ((await frame.locator("html").getAttribute("data-theme")) !== theme) throw new Error(`the view is not in the ${theme} theme`);
-  // from the top to the last row of the first table, without its rule:
-  // the next table follows with no gap
   const table = await frame.locator("table").first().boundingBox();
   if (!table) throw new Error("the view shows no table");
-  const height = Math.floor(table.y + table.height) - 1;
-  const png = await page.screenshot({ clip: { x: 0, y: 0, width: WIDTH, height }, animations: "disabled" });
+  // The frame ends with the first table; the next one follows with no
+  // gap. Below it, the page adds the view's own padding and color.
+  const end = Math.floor(table.y + table.height);
+  const background = await frame.locator("body").evaluate((body) => getComputedStyle(body).backgroundColor);
+  await page.evaluate(
+    ({ end, background }) => {
+      document.querySelector("iframe")!.style.height = `${end}px`;
+      document.body.style.background = background;
+    },
+    { end, background },
+  );
+  const png = await page.screenshot({ clip: { x: 0, y: 0, width: WIDTH, height: end + PADDING }, animations: "disabled" });
   await page.close();
   return png;
 }
