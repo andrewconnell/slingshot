@@ -48,9 +48,14 @@ async function main(): Promise<void> {
   const favicon = readFileSync(join(root, "public", "favicon.svg")).toString("base64");
   const mark: Node = { type: "img", props: { src: `data:image/svg+xml;base64,${favicon}`, width: 64, height: 64 } };
 
+  // the project's artwork from andrewconnell.com/projects/, faint enough
+  // that the text over it keeps its contrast. It is a background, because
+  // satori paints positioned children over the text.
+  const art = readFileSync(join(root, "tools", "social-art.svg")).toString("base64");
+
   const card = el(
     "div",
-    { width: WIDTH, height: HEIGHT, boxSizing: "border-box", display: "flex", flexDirection: "column", justifyContent: "space-between", padding: "56px 80px 52px", background: colors.bg, color: colors.content, fontFamily: "Sora", borderTop: `10px solid ${colors.accent}` },
+    { width: WIDTH, height: HEIGHT, boxSizing: "border-box", display: "flex", flexDirection: "column", justifyContent: "space-between", padding: "56px 80px 52px", backgroundColor: colors.bg, backgroundImage: `url(data:image/svg+xml;base64,${art})`, backgroundSize: "1160px 580px", backgroundPosition: "80px 25px", backgroundRepeat: "no-repeat", color: colors.content, fontFamily: "Sora", borderTop: `10px solid ${colors.accent}` },
     [
       el("div", { display: "flex", alignItems: "center", gap: 20 }, [mark, el("div", { fontSize: 40, fontWeight: 600, letterSpacing: -0.5 }, content.product.name)]),
       el("div", { display: "flex", flexDirection: "column", gap: 22 }, [
