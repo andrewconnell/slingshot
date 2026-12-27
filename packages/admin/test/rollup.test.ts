@@ -413,11 +413,54 @@ describe('rollupRecent', () => {
     await expect(rollupRecent(env, NOW)).rejects.toThrow(new Error('slingshot: rollup failed'));
     expect((await daily(linkId)).map((r) => r.date)).toEqual(['2026-12-11', '2026-12-13']);
     const text = logs.text();
-    expect(text).toContain('slingshot: rollup failed {"day":"2026-12-12","reason":"status"}');
+    expect(text).toContain(
+      'slingshot: rollup failed {"day":"2026-12-12","reason":"status","status":403}',
+    );
     expect(text.match(/slingshot: rollup done/g)).toHaveLength(2);
     for (const secret of ['test-analytics-token', TEST_ACCOUNT_ID, 'SELECT', 'secret-path']) {
       expect(text).not.toContain(secret);
     }
+  });
+
+  it('rolls up an empty day, touching nothing, before the first event', async () => {
+    const { linkId } = await threeDays();
+    await seedDaily(linkId, [['2026-12-12', 'edge', 9]]);
+    const logs = captureLogs();
+    const { queries } = mockAnalytics((sql) =>
+      sql === 'SHOW TABLES'
+        ? []
+        : Response.json({ errors: ['unable to find type of column'] }, { status: 422 }),
+    );
+
+    const results = await rollupRecent(env, NOW);
+    expect(results).toEqual(
+      DAYS.map((day) => ({ day, clicks: 0, breakdowns: 0, notFound: 0, noEvents: true })),
+    );
+    expect(queries.filter((q) => q === 'SHOW TABLES')).toHaveLength(3);
+    expect(await daily(linkId)).toEqual([{ date: '2026-12-12', source: 'edge', clicks: 9 }]);
+    expect(logs.text().split('\n')).toEqual(
+      DAYS.map(
+        (day) =>
+          `slingshot: rollup done {"day":"${day}","clicks":0,"breakdowns":0,"notFound":0,"noEvents":true}`,
+      ),
+    );
+  });
+
+  it('fails a 422 when the dataset exists', async () => {
+    await threeDays();
+    const logs = captureLogs();
+    mockAnalytics((sql) =>
+      sql === 'SHOW TABLES'
+        ? [{ dataset: 'slingshot_events' }]
+        : new Response('bad query', { status: 422 }),
+    );
+
+    await expect(rollupRecent(env, NOW)).rejects.toThrow('slingshot: rollup failed');
+    expect(logs.text().split('\n')).toEqual(
+      DAYS.map(
+        (day) => `slingshot: rollup failed {"day":"${day}","reason":"status","status":422}`,
+      ),
+    );
   });
 
   it('logs a too-large day with its code', async () => {

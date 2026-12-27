@@ -109,3 +109,21 @@ export async function queryAnalytics(
   }
   return outcome.rows;
 }
+
+/**
+ * Whether the account's Analytics Engine has the dataset `name`.
+ * Analytics Engine creates a dataset, and the types of its columns, on
+ * its first write, so before then any query naming a column fails with
+ * 422 and `SHOW TABLES` does not list it. Throws AnalyticsError on any
+ * failure.
+ */
+export async function datasetExists(
+  env: Pick<
+    Env,
+    'CLOUDFLARE_ACCOUNT_ID' | 'CLOUDFLARE_WORKER_ADMIN_ANALYTICS_TOKEN'
+  >,
+  name: string,
+): Promise<boolean> {
+  const rows = await queryAnalytics(env, 'SHOW TABLES');
+  return rows.some((row) => row.dataset === name);
+}
