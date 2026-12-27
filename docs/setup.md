@@ -483,17 +483,17 @@ git fetch upstream --tags &&
   git push origin main
 ```
 
-The tags go first, because the deploys need the release's tag. The push to `main` then starts both deploys, with no command from you. A run can take a few seconds to appear. Check that the run your push started shows `success` for both:
+The tags go first, because the deploys need the release's tag. When the push moves the fork's `main` to a newer release, it starts both deploys, with no command from you. A run can take a few seconds to appear. Check that the run your push started shows `success` for both:
 
 ```shell
 gh run list --workflow deploy-slingshot-admin.yml --limit 1
 gh run list --workflow deploy-slingshot-redirect.yml --limit 1
 ```
 
-If the merge fails, stop: nothing was pushed. Your `main` has commits of its own, or the working copy has local changes. If the merge prints `Already up to date`, there is no newer release, no deploy starts, and any local commits on `main` are pushed.
+If the merge fails, stop: nothing was pushed. Your `main` has commits of its own, or the working copy has local changes. If the merge prints `Already up to date`, your local `main` already holds the newest release. The push still publishes any local commits on `main`, and that push can start a deploy.
 <!-- include:end update -->
 
-Your own commits on `main` make the fast-forward fail. From then on you merge each release yourself, and the release check can hold your deploys, because it sees unreleased changes. See the [release gate](build-code-release.md).
+Your own commits on `main` make the fast-forward to the next release fail. From then on you merge each release yourself. A push of your own commits can also start a deploy. The release check holds it back only when a commit title would bump the version, such as `feat:` or `fix:`. See the [release gate](build-code-release.md).
 
 ### Replace a token or secret
 
