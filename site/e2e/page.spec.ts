@@ -59,7 +59,7 @@ test.describe("navigation", () => {
   test("header links jump to their sections", async ({ page, isMobile }) => {
     test.skip(isMobile, "the section links are hidden on narrow screens");
     await openPage(page, "light");
-    for (const [label, id] of [["How it works", "how-it-works"], ["Features", "features"], ["Quick start", "quick-start"]]) {
+    for (const [label, id] of [["How it works", "how-it-works"], ["Architecture", "architecture"], ["Features", "features"], ["Quick start", "quick-start"]]) {
       await page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: label }).click();
       await expect(page).toHaveURL(new RegExp(`#${id}$`));
       await expect(page.locator(`#${id}-title`)).toBeInViewport();

@@ -199,13 +199,18 @@ describe("index.md", () => {
       content.howItWorks?.title,
       content.howItWorks?.intro,
       ...(content.howItWorks?.steps.flatMap((s) => [s.title, s.text]) ?? []),
+      content.architecture?.title,
+      content.architecture?.intro,
+      content.architecture?.diagram.source,
+      content.architecture?.diagram.image.alt,
       content.features?.title,
       content.features?.intro,
       ...(content.features?.items.flatMap((i) => [i.title, i.text]) ?? []),
       content.quickStart?.title,
       content.quickStart?.intro,
       content.quickStart?.docsLink?.label,
-      content.agent?.title,
+      content.quickStart?.paths?.agent,
+      content.quickStart?.paths?.manual,
       content.agent?.text,
       content.agent?.prompt,
       content.agent?.runbook.label,
@@ -226,9 +231,26 @@ describe("index.md", () => {
 
   it("has a heading for every section the page has, in page order", () => {
     const headings = [...md.matchAll(/^## (.+)$/gm)].map((m) => m[1]);
-    const titles = [content.howItWorks?.title, content.features?.title, content.quickStart?.title, content.agent?.title];
+    const titles = [content.howItWorks?.title, content.architecture?.title, content.features?.title, content.quickStart?.title];
     expect(headings).toEqual([...titles, "Links"]);
     expect([...renderMarkdown(full).matchAll(/^## (.+)$/gm)].map((m) => m[1])).toEqual([...titles, "Used on", "Links"]);
+  });
+
+  it("puts the agent path before the manual steps, with the prompt once", () => {
+    const section = md.split(`\n## ${content.quickStart!.title}\n`)[1]!.split("\n## ")[0]!;
+    expect([...section.matchAll(/^### (.+)$/gm)].map((m) => m[1])).toEqual(["Give it to your agent", "Do it yourself"]);
+    expect(section.split(content.agent!.prompt)).toHaveLength(2);
+    expect(section.indexOf(content.agent!.prompt)).toBeLessThan(section.indexOf("### Do it yourself"));
+    expect(section.indexOf("### Do it yourself")).toBeLessThan(section.indexOf("1. "));
+    expect(md.split(content.agent!.prompt)).toHaveLength(2);
+  });
+
+  it("keeps the agent section after the quick start without setup paths", () => {
+    const quickStart = { ...content.quickStart!, paths: undefined };
+    const out = renderMarkdown({ ...site, content: { ...content, architecture: undefined, quickStart } });
+    const titles = [content.howItWorks!.title, content.features!.title, quickStart.title, content.agent!.title];
+    expect([...out.matchAll(/^## (.+)$/gm)].map((m) => m[1])).toEqual([...titles, "Links"]);
+    expect(out).not.toMatch(/^### /m);
   });
 
   it("uses only absolute links", () => {

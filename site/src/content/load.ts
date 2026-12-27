@@ -19,6 +19,7 @@ import {
   ICON_NAMES,
   type AgentRunbook,
   type Analytics,
+  type ArchitectureSection,
   type DiagramAsset,
   type FeaturesSection,
   type HeroAction,
@@ -330,6 +331,11 @@ export function loadSite({ root, version: versionOverride, analytics: analyticsO
 
   const analytics = loadAnalytics(r, top.analytics, analyticsOptions);
 
+  const sections = loadSections(root, values);
+  if (sections.quickStart?.paths && !agent) {
+    throw new ContentError(`content/sections/quick-start.md: paths needs the agent block in ${file}`);
+  }
+
   const content: SiteContent = {
     product: {
       name: r.str(product1, "name", "product"),
@@ -347,7 +353,7 @@ export function loadSite({ root, version: versionOverride, analytics: analyticsO
     },
     ...(agent ? { agent } : {}),
     ...(screenshot ? { screenshot } : {}),
-    ...loadSections(root, values),
+    ...sections,
     ...(usedOn ? { usedOn } : {}),
     footer: {
       links: footerLinks,
@@ -430,6 +436,16 @@ function loadSections(root: string, values: Record<string, string | undefined>):
     out.howItWorks = { ...intro(r, o), ...(drawn ? { diagram: drawn } : {}), steps } satisfies HowItWorksSection;
   }
 
+  const architecture = readSection(root, "architecture", values);
+  if (architecture) {
+    const r: Reader = new Reader(architecture.rel);
+    const o = r.obj(architecture.data, "front matter", [...SECTION_KEYS, ...DIAGRAM_KEYS]);
+    if (architecture.body.trim()) r.fail("", "must be front matter only");
+    // the diagram is the section, so here it is required
+    const drawn = diagram(r, root, o) ?? r.fail("diagram", "must be a non-empty string");
+    out.architecture = { ...intro(r, o), diagram: drawn } satisfies ArchitectureSection;
+  }
+
   const features = readSection(root, "features", values);
   if (features) {
     const r: Reader = new Reader(features.rel);
@@ -445,12 +461,18 @@ function loadSections(root: string, values: Record<string, string | undefined>):
   const quick = readSection(root, "quick-start", values);
   if (quick) {
     const r: Reader = new Reader(quick.rel);
-    const o = r.obj(quick.data, "front matter", [...SECTION_KEYS, "docsLink"]);
+    const o = r.obj(quick.data, "front matter", [...SECTION_KEYS, "docsLink", "paths"]);
     const steps = parseSteps(quick.body, quick.rel, quick.bodyLine);
+    let paths: QuickStartSection["paths"];
+    if (o.paths !== undefined) {
+      const p = r.obj(o.paths, "paths", ["agent", "manual"]);
+      paths = { agent: r.str(p, "agent", "paths"), manual: r.str(p, "manual", "paths") };
+    }
     out.quickStart = {
       ...intro(r, o),
       steps,
       ...(o.docsLink !== undefined ? { docsLink: r.link(o.docsLink, "docsLink") } : {}),
+      ...(paths ? { paths } : {}),
     } satisfies QuickStartSection;
   }
   return out;

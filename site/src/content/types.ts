@@ -16,6 +16,7 @@ export interface SiteContent {
   agent?: AgentRunbook;
   screenshot?: ScreenshotSection;
   howItWorks?: HowItWorksSection;
+  architecture?: ArchitectureSection;
   features?: FeaturesSection;
   quickStart?: QuickStartSection;
   usedOn?: UsedOnSection;
@@ -78,7 +79,10 @@ export interface HeroAction extends Link {
 }
 
 export interface AgentRunbook {
-  /** Card heading in the quick start sidebar, such as "Using an agent?". */
+  /**
+   * Card heading in the quick start sidebar, such as "Using an agent?".
+   * With `QuickStartSection.paths`, `paths.agent` heads the card instead.
+   */
   title: string;
   /** One or two sentences under the heading. Inline Markdown allowed. */
   text: string;
@@ -110,6 +114,11 @@ export interface HowItWorksSection extends SectionIntro {
   steps: Step[];
 }
 
+export interface ArchitectureSection extends SectionIntro {
+  /** The whole body of the section, under the intro. */
+  diagram: DiagramAsset;
+}
+
 export interface Step {
   title: string;
   /** One sentence. Inline Markdown allowed. */
@@ -133,6 +142,18 @@ export interface QuickStartSection extends SectionIntro {
   steps: QuickStartStep[];
   /** Closing link to the full docs. */
   docsLink?: Link;
+  /**
+   * Optional headings for two setup paths. With them the agent path
+   * comes first, at full width, then the steps. Needs `agent`.
+   */
+  paths?: SetupPaths;
+}
+
+export interface SetupPaths {
+  /** Heading of the agent path: the prompt and the runbook link. */
+  agent: string;
+  /** Heading of the steps. */
+  manual: string;
 }
 
 export interface QuickStartStep {

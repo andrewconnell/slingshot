@@ -7,6 +7,13 @@ import { fullContent, realSite } from "../test/helpers";
 const real = realSite().content;
 const full = fullContent(real);
 
+/** The template's layout: no architecture section and no setup paths. */
+const plain: SiteContent = { ...real, architecture: undefined, quickStart: { ...real.quickStart!, paths: undefined } };
+
+/** The setup section's markup. */
+const setup = (content: SiteContent) =>
+  renderToStaticMarkup(<App content={content} />).match(/<section id="quick-start"[\s\S]*?<\/section>/)?.[0] ?? "";
+
 const minimal: SiteContent = {
   product: { name: "Tool", tagline: "Does a thing", description: "It does a thing.", repoUrl: "https://github.com/x/tool" },
   hero: { actions: [{ label: "Get started", href: "#quick-start" }] },
@@ -16,7 +23,7 @@ const minimal: SiteContent = {
 describe("App", () => {
   it("renders every section the content has, and no used-on list or Marketplace link", () => {
     const html = renderToStaticMarkup(<App content={real} />);
-    for (const id of ["how-it-works", "features", "quick-start"]) expect(html).toContain(`id="${id}"`);
+    for (const id of ["how-it-works", "architecture", "features", "quick-start"]) expect(html).toContain(`id="${id}"`);
     expect(html).not.toContain('id="used-on-title"');
     expect(html).not.toContain("/marketplace/");
     expect(html).toContain('id="agent-runbook-title"');
@@ -43,7 +50,7 @@ describe("App", () => {
   it("renders only the hero, header and footer for minimal content", () => {
     const html = renderToStaticMarkup(<App content={minimal} />);
     expect(html).toContain("Does a thing");
-    for (const id of ["how-it-works", "features", "quick-start", "used-on-title"]) expect(html).not.toContain(`id="${id}"`);
+    for (const id of ["how-it-works", "architecture", "features", "quick-start", "used-on-title"]) expect(html).not.toContain(`id="${id}"`);
     expect(html).not.toContain("Copy workflow line");
     expect(html).not.toContain('role="tablist"');
     expect(html).not.toContain("agent-runbook-title");
@@ -51,7 +58,46 @@ describe("App", () => {
 
   it("builds header links only for sections that exist", () => {
     expect(buildNav(minimal)).toEqual([]);
-    expect(buildNav(real).map((n) => n.href)).toEqual(["#how-it-works", "#features", "#quick-start"]);
+    expect(buildNav(real).map((n) => n.href)).toEqual(["#how-it-works", "#architecture", "#features", "#quick-start"]);
+    expect(buildNav(plain).map((n) => n.href)).toEqual(["#how-it-works", "#features", "#quick-start"]);
+  });
+
+  it("renders the sections in page order, with a header link to the architecture", () => {
+    const html = renderToStaticMarkup(<App content={full} />);
+    const marks = ['id="hero-title"', 'src="images/shot-light.png"', 'id="how-it-works"', 'id="architecture"', 'id="features"', 'id="quick-start"'];
+    const at = marks.map((mark) => html.indexOf(mark));
+    expect(at).not.toContain(-1);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+    expect(html).toContain('href="#architecture"');
+  });
+
+  it("shows the architecture diagram under a labelled heading", () => {
+    const html = renderToStaticMarkup(<App content={real} />);
+    const section = html.match(/<section id="architecture" aria-labelledby="architecture-title"[\s\S]*?<\/section>/)?.[0] ?? "";
+    expect(section).toContain('<h2 id="architecture-title"');
+    expect(section).toContain('src="images/diagram-architecture-light.svg"');
+    expect(section).toContain('src="images/diagram-architecture-dark.svg"');
+  });
+
+  it("puts the agent path, with its prompt, before the manual steps", () => {
+    const html = setup(real);
+    const headings = [...html.matchAll(/<h([23])[^>]*>([^<]*)<\/h\1>/g)].map((m) => [m[1], m[2]]);
+    expect(headings).toEqual([
+      ["2", real.quickStart!.title],
+      ["3", "Give it to your agent"],
+      ["3", "Do it yourself"],
+    ]);
+    expect(html.split(real.agent!.prompt)).toHaveLength(2);
+    expect(html.match(/aria-label="Copy agent prompt"/g)).toHaveLength(1);
+    expect(html.indexOf(real.agent!.prompt)).toBeLessThan(html.indexOf("Do it yourself"));
+    expect(html.indexOf("Do it yourself")).toBeLessThan(html.indexOf("<ol"));
+  });
+
+  it("keeps the agent card beside the steps without setup paths", () => {
+    const html = setup(plain);
+    expect(html).toContain("lg:sticky");
+    expect([...html.matchAll(/<h3[^>]*>([^<]*)<\/h3>/g)].map((m) => m[1])).toEqual([real.agent!.title]);
+    expect(html.indexOf('id="agent-runbook-title"')).toBeLessThan(html.indexOf("<ol"));
   });
 
   it("renders inline Markdown as elements, never as raw HTML", () => {

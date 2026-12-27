@@ -3,8 +3,11 @@ import { CopyButton } from "./CopyButton";
 import { Icon } from "./Icon";
 import { InlineText } from "./InlineText";
 
-/** The agent path in the quick start sidebar: what to hand an agent, and the runbook link. */
-export function AgentCard({ agent }: { agent: AgentRunbook }) {
+/**
+ * The agent path of the quick start: what to hand an agent, and the
+ * runbook link. `title` replaces the card's own heading.
+ */
+export function AgentCard({ agent, title = agent.title }: { agent: AgentRunbook; title?: string }) {
   return (
     <aside aria-labelledby="agent-runbook-title" className="rounded-2xl border border-border-subtle bg-card p-5 sm:p-6">
       <div className="flex items-center gap-3">
@@ -12,7 +15,7 @@ export function AgentCard({ agent }: { agent: AgentRunbook }) {
           <Icon name="bot" className="size-5.5" />
         </span>
         <h3 id="agent-runbook-title" className="text-lg font-semibold tracking-tight">
-          {agent.title}
+          {title}
         </h3>
       </div>
       <p className="mt-3 leading-relaxed text-muted">

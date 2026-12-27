@@ -11,6 +11,8 @@ describe("loadSite with the real content", () => {
   it("assembles every section", () => {
     expect(content.product.name).toBe("Slingshot");
     expect(content.howItWorks?.steps).toHaveLength(3);
+    expect(content.architecture?.diagram.image.src).toBe("images/diagram-architecture-light.svg");
+    expect(content.quickStart?.paths).toEqual({ agent: "Give it to your agent", manual: "Do it yourself" });
     expect(content.features?.items).toHaveLength(3);
     expect(content.quickStart?.steps).toHaveLength(3);
     expect(content.agent?.runbook.href).toBe("llms.txt");
@@ -90,15 +92,25 @@ describe("loadSite optional parts", () => {
   it("drops sections whose files are missing", async () => {
     const c = contentCopy();
     const { rmSync } = await import("node:fs");
-    for (const s of ["how-it-works", "features", "quick-start"]) rmSync(`${c.root}/content/sections/${s}.md`);
+    for (const s of ["how-it-works", "architecture", "features", "quick-start"]) rmSync(`${c.root}/content/sections/${s}.md`);
     c.edit("content/site.yml", /\nagent:\n(?: {2}.*\n|\n)*?(?=\S)/, "\n");
     const { content } = loadSite({ root: c.root });
     expect(content.howItWorks).toBeUndefined();
+    expect(content.architecture).toBeUndefined();
     expect(content.features).toBeUndefined();
     expect(content.quickStart).toBeUndefined();
     expect(content.agent).toBeUndefined();
     expect(content.screenshot).toBeUndefined();
     expect(content.usedOn).toBeUndefined();
+  });
+
+  it("reads a quick start without setup paths, and then needs no agent", () => {
+    const c = contentCopy();
+    c.edit("content/sections/quick-start.md", /\npaths:\n(?: {2}.*\n)+/, "\n");
+    c.edit("content/site.yml", /\nagent:\n(?: {2}.*\n|\n)*?(?=\S)/, "\n");
+    const { quickStart } = loadSite({ root: c.root }).content;
+    expect(quickStart).toBeDefined();
+    expect(quickStart).not.toHaveProperty("paths");
   });
 
   it("reads a workflow line, with its placeholders filled", () => {
@@ -149,6 +161,11 @@ describe("loadSite rejects bad content with a clear message", () => {
     ["a feature with an unknown icon", (c) => c.edit("content/sections/features.md", "{icon=layers}", "{icon=cake}"), /"cake" is not an icon/],
     ["a feature with an unknown attribute", (c) => c.edit("content/sections/features.md", "{icon=layers}", "{icon=layers color=red}"), /has unknown attributes: color/],
     ["a how-it-works step with attributes", (c) => c.edit("content/sections/how-it-works.md", "## It redirects", "## It redirects {icon=radar}"), /takes no \{…\} attributes/],
+    ["setup paths without an agent", (c) => c.edit("content/site.yml", /\nagent:\n(?: {2}.*\n|\n)*?(?=\S)/, "\n"), /quick-start.md: paths needs the agent block in content\/site.yml/],
+    ["setup paths with one heading", (c) => c.edit("content/sections/quick-start.md", "  manual: Do it yourself\n", ""), /quick-start.md: paths.manual must be a non-empty string/],
+    ["setup paths with an unknown key", (c) => c.edit("content/sections/quick-start.md", "  manual:", "  other: x\n  manual:"), /quick-start.md: paths has unknown key: other/],
+    ["an architecture section with a body", (c) => c.write("content/sections/architecture.md", `${c.read("content/sections/architecture.md")}\nSome prose.\n`), /architecture.md: must be front matter only/],
+    ["an architecture section without a diagram", (c) => c.edit("content/sections/architecture.md", /diagram: .*\ndiagramAlt: .*\n/, ""), /architecture.md: diagram must be a non-empty string/],
     ["a quick start step numbered by hand", (c) => c.edit("content/sections/quick-start.md", /\n1\. Connect/, "\n5. Connect"), /number every list item "1\."/],
   ];
 

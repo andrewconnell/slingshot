@@ -1,4 +1,5 @@
 import type { SiteContent } from "./content/types";
+import { Architecture, ARCHITECTURE_ID } from "./components/Architecture";
 import { Features, FEATURES_ID } from "./components/Features";
 import { Footer } from "./components/Footer";
 import { Header, type NavItem } from "./components/Header";
@@ -11,15 +12,16 @@ import { UsedOn } from "./components/UsedOn";
 /** Header links come from the sections that have content, in page order. */
 export function buildNav(content: SiteContent): NavItem[] {
   const nav: NavItem[] = [];
-  const { howItWorks, features, quickStart } = content;
+  const { howItWorks, architecture, features, quickStart } = content;
   if (howItWorks) nav.push({ label: howItWorks.navLabel ?? howItWorks.title, href: `#${HOW_IT_WORKS_ID}` });
+  if (architecture) nav.push({ label: architecture.navLabel ?? architecture.title, href: `#${ARCHITECTURE_ID}` });
   if (features) nav.push({ label: features.navLabel ?? features.title, href: `#${FEATURES_ID}` });
   if (quickStart) nav.push({ label: quickStart.navLabel ?? quickStart.title, href: `#${QUICK_START_ID}` });
   return nav;
 }
 
 export function App({ content }: { content: SiteContent }) {
-  const { product, hero, agent, screenshot, howItWorks, features, quickStart, usedOn, footer, analytics } = content;
+  const { product, hero, agent, screenshot, howItWorks, architecture, features, quickStart, usedOn, footer, analytics } = content;
   return (
     <div id="top">
       <Header product={product} nav={buildNav(content)} />
@@ -27,6 +29,7 @@ export function App({ content }: { content: SiteContent }) {
         <Hero product={product} hero={hero} agent={agent} />
         {screenshot && <Screenshot section={screenshot} />}
         {howItWorks && <HowItWorks section={howItWorks} />}
+        {architecture && <Architecture section={architecture} />}
         {features && <Features section={features} />}
         {quickStart && <QuickStart section={quickStart} agent={agent} />}
         {usedOn && usedOn.sites.length > 0 && <UsedOn section={usedOn} />}

@@ -4,6 +4,9 @@ intro: You need a Cloudflare account with your domain on it, a GitHub account, G
 docsLink:
   label: Read the full setup guide
   href: "{{repo}}/blob/main/docs/setup.md"
+paths:
+  agent: Give it to your agent
+  manual: Do it yourself
 ---
 
 1. Check the tools and the GitHub sign-in.

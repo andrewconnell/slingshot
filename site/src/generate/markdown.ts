@@ -3,7 +3,7 @@
 // React page, section by section in page order, so the two cannot drift.
 // Content text is already inline Markdown; only its links are made
 // absolute, because the file is read away from the page.
-import type { DiagramAsset, SiteData } from "../content/types.ts";
+import type { AgentRunbook, DiagramAsset, SiteData } from "../content/types.ts";
 import { LLMS_PATH } from "./head.ts";
 import { absolute, absoluteLinks } from "./urls.ts";
 
@@ -31,7 +31,7 @@ function diagramBlocks({ image, source }: DiagramAsset): string[] {
 export function renderMarkdown({ content, meta }: SiteData): string {
   const abs = (text: string) => absoluteLinks(meta.url, text);
   const url = (href: string) => absolute(meta.url, href);
-  const { product, hero, agent, screenshot, howItWorks, features, quickStart, usedOn, footer, analytics } = content;
+  const { product, hero, agent, screenshot, howItWorks, architecture, features, quickStart, usedOn, footer, analytics } = content;
   const out: string[] = [];
 
   out.push(`# ${product.name}: ${product.tagline}`);
@@ -65,15 +65,30 @@ export function renderMarkdown({ content, meta }: SiteData): string {
     out.push(howItWorks.steps.map((s) => `1. **${s.title}.** ${abs(s.text)}`).join("\n"));
   }
 
+  if (architecture) {
+    out.push(`## ${architecture.title}`);
+    if (architecture.intro) out.push(abs(architecture.intro));
+    out.push(...diagramBlocks(architecture.diagram));
+  }
+
   if (features) {
     out.push(`## ${features.title}`);
     if (features.intro) out.push(abs(features.intro));
     out.push(features.items.map((f) => `- **${f.title}.** ${abs(f.text)}`).join("\n"));
   }
 
+  const agentBlocks = ({ text, prompt, runbook }: AgentRunbook) => [
+    abs(text),
+    `Prompt to give your agent:\n\n${fence(prompt)}`,
+    `[${runbook.label}](${url(runbook.href)})`,
+  ];
+  // with two setup paths the agent's comes first, inside the quick start
+  const paths = agent ? quickStart?.paths : undefined;
+
   if (quickStart) {
     out.push(`## ${quickStart.title}`);
     if (quickStart.intro) out.push(abs(quickStart.intro));
+    if (agent && paths) out.push(`### ${paths.agent}`, ...agentBlocks(agent), `### ${paths.manual}`);
     out.push(
       quickStart.steps
         .map((s) => {
@@ -85,12 +100,7 @@ export function renderMarkdown({ content, meta }: SiteData): string {
     if (quickStart.docsLink) out.push(`[${quickStart.docsLink.label}](${url(quickStart.docsLink.href)})`);
   }
 
-  if (agent) {
-    out.push(`## ${agent.title}`);
-    out.push(abs(agent.text));
-    out.push(`Prompt to give your agent:\n\n${fence(agent.prompt)}`);
-    out.push(`[${agent.runbook.label}](${url(agent.runbook.href)})`);
-  }
+  if (agent && !paths) out.push(`## ${agent.title}`, ...agentBlocks(agent));
 
   if (usedOn && usedOn.sites.length > 0) {
     out.push(`## ${usedOn.title ?? "Used on"}`);
