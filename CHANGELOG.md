@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.7.1](https://github.com/andrewconnell/slingshot/compare/slingshot@1.7.0...slingshot@1.7.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* **admin:** roll up empty days before first event (PR [#49](https://github.com/andrewconnell/slingshot/issues/49)) ([d7242dd](https://github.com/andrewconnell/slingshot/commit/d7242dd4c133c9643692a20f8d57c8f11419ba10))
+
 ## [1.7.0](https://github.com/andrewconnell/slingshot/compare/slingshot@1.6.0...slingshot@1.7.0) (2026-12-27)
 
 
