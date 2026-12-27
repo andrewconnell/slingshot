@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.8.0](https://github.com/andrewconnell/slingshot/compare/slingshot@1.7.1...slingshot@1.8.0) (2026-12-27)
+
+
+### Features
+
+* **admin:** refuse duplicate csv creates (PR [#63](https://github.com/andrewconnell/slingshot/issues/63)) ([144744e](https://github.com/andrewconnell/slingshot/commit/144744e0dacc1f484f2b3034c35af9c8c3ba04f5)), closes [#27](https://github.com/andrewconnell/slingshot/issues/27)
+
 ## [1.7.1](https://github.com/andrewconnell/slingshot/compare/slingshot@1.7.0...slingshot@1.7.1) (2026-12-27)
 
 
