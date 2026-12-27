@@ -13,15 +13,15 @@
     "test:coverage": "npm run apps:build && vitest run --coverage && vitest run --coverage -c vitest.apps.config.mts"
   },
   "devDependencies": {
-    "@cloudflare/vitest-plugin": "^1.11.3",
+    "@cloudflare/vitest-plugin": "^1.13.0",
     "@cloudflare/workers-types": "^5.20261210.1",
-    "@modelcontextprotocol/ext-apps": "2.0.4",
+    "@modelcontextprotocol/ext-apps": "2.2.0",
     "@types/node": "^26.6.12",
     "@vitest/coverage-istanbul": "^5.1.2",
     "esbuild": "^0.28.2",
     "happy-dom": "^21.0.4",
     "vitest": "^5.1.2",
-    "wrangler": "^4.173.1"
+    "wrangler": "^4.176.0"
   },
   "dependencies": {
     "@andrewconnell/slingshot-core": "*",
