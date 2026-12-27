@@ -106,6 +106,7 @@ Follow-Up Actions:
   - **Tracking pages.** A short.io domain with a tracking integration answers `200` with a `<meta http-equiv="refresh">` page. `--via` records its URL with `metaRefresh: true`, and a `301`, `302`, `307` or `308` to the same URL matches. short.io's own redirect status stays unchecked for those links.
   - **Query order.** Parameters with different keys may differ in order. The cause is the redirect Worker's `mergeQuery`, which appends a link's UTMs in a fixed order; the import sends `originalURL` unchanged. Merging in place was rejected, because it changes the live redirect path for every link to fix a difference most destinations ignore. Percent-encoding differences still fail.
   - **Unusable answers.** A `429` is retried, and 3 limited slugs in a row stop the run with exit `3`. When more than half of short.io's answers are errors, `--via` does not replace the recording.
+- 2026-12-27, issue [#61](https://github.com/andrewconnell/slingshot/issues/61): `--via` compares short.io's root link (slug `""`) and catch-all link (slug `*`) on their real answers instead of reporting them as `no imported Slingshot link`, because the domain's `rootDestination` and `fallback` serve them. A missing or different setting is still a mismatch. Slingshot answers both with `302`, so any other short.io redirect status is a mismatch too.
 
 ## References
 
