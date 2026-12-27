@@ -62,7 +62,7 @@ Slingshot has two setup documents: a guide for a person, `docs/setup.md`, and a 
 
 The rules:
 
-- **Source.** Commands that change GitHub or Cloudflare, and tables of settings or permissions, come from a block of `docs/setup.md`. The runbook's own text may add read-only checks and sign-in commands.
+- **Source.** Commands that change GitHub or Cloudflare, and tables of settings or permissions, come from a block of `docs/setup.md`. The runbook's own text may add read-only checks and sign-in commands, which refines the design's "every command block".
 - **Both ways.** The build fails when the runbook names a block that does not exist, and when it leaves out a block that does.
 - **Links.** A link inside a block starts with `https://`, or the build fails.
 

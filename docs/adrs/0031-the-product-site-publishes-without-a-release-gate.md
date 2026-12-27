@@ -27,7 +27,7 @@ The product site in `site/` deploys from the same repo as the Workers. Every Wor
 
 ### Constraints & Considerations
 
-- Security: only the job that deploys to GitHub Pages can write.
+- Security: only the job that deploys can write to GitHub Pages.
 - Operational: the page shows the version from the root `package.json`, so a release must redeploy the site.
 
 ### Options Considered
@@ -42,7 +42,7 @@ The product site in `site/` deploys from the same repo as the Workers. Every Wor
 
 - Summary: `site-pages.yml` runs the release gate first.
 - Pros: the live guide never gets ahead of a pending release; one rule for every deploy.
-- Cons: a change to the site's text waits for a release of a product it is not part of.
+- Cons: while a version bump is pending, a change to the site's text waits for a release of a product it is not part of.
 
 **Option 3: publish only on a release.**
 
@@ -56,7 +56,7 @@ The product site in `site/` deploys from the same repo as the Workers. Every Wor
 | --- | --- |
 | Chosen Solution | Option 1, an exception to ADR [0003](0003-release-gated-deploys.md) |
 | Rationale | The site is not part of the released product, so a product release has no reason to hold it |
-| Rejected Alternatives | Options 2 and 3: a change to the site waits for a release that it is not part of |
+| Rejected Alternatives | Option 2: while a version bump is pending, a change to the site waits for a release that it is not part of. Option 3: it always waits for one |
 | Key Assumptions | Release PRs are merged promptly, as ADR [0003](0003-release-gated-deploys.md) also assumes |
 | Implementation Outline | `.github/workflows/site-pages.yml`, `CI_SITE_DEPLOY_ENABLED` in `.github/settings-names.json`, `site/scripts/agent-docs/workflow.test.mts` |
 | Approval | 2026-12-27 |
