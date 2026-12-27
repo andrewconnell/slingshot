@@ -514,7 +514,7 @@ If the merge fails, stop: nothing was pushed. Your `main` has commits of its own
 
 Your own commits on `main` make the fast-forward to the next release fail. From then on you merge each release yourself. A push of your own commits can also start a deploy.
 
-Give your own commits a type that does not bump the version, such as `chore:`. The release check reads the commit messages since the last release, and holds a deploy while one of them would bump the version, unless the push itself brings a different release: a title such as `feat:` or `fix:`, or a `BREAKING CHANGE:` line in the body. In this repo, merging the release PR clears the hold. A fork has no release PR, so one such commit on `main` also holds the deploys you start by hand, including the one after you replace a secret. See the [release gate](build-code-release.md) and ADR [0029](adrs/0029-forks-run-release-tags-only.md).
+Give your own commits a type that does not bump the version, such as `chore:`. The release check reads the commit messages since the last release. A commit bumps the version when its title has a type such as `feat:` or `fix:`, or its body has a `BREAKING CHANGE:` line. While one does, the check holds every deploy, except for a push that brings a different release. In this repo, merging the release PR clears the hold. A fork has no release PR, so one such commit on `main` also holds the deploys you start by hand, including the one after you replace a secret. See the [release gate](build-code-release.md) and ADR [0029](adrs/0029-forks-run-release-tags-only.md).
 
 ### Replace a token or secret
 
