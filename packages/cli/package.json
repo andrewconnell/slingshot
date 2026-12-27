@@ -18,7 +18,7 @@
     "url": "git+https://github.com/andrewconnell/slingshot.git",
     "directory": "packages/cli"
   },
-  "homepage": "https://github.com/andrewconnell/slingshot/tree/main/packages/cli#readme",
+  "homepage": "https://slingshot.andrewconnell.com/",
   "bugs": {
     "url": "https://github.com/andrewconnell/slingshot/issues"
   },

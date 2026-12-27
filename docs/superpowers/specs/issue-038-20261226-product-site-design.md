@@ -37,7 +37,7 @@ The site fails, even if it is live, if:
 
 ## Constraints
 
-- **Launch gate.** The site is not published until #10, #11 and #12 are closed. By then Slingshot serves real traffic, so neither the site nor the README says pre-release.
+- **Launch gate.** The site is not published until #10, #11 and #12 are closed. By then Slingshot serves real traffic, so neither the site nor the README says pre-release. Changed on 2026-12-27: Andrew approved the launch with #11 and #12 open, because #10 moved the busiest domain to Slingshot and the site does not depend on the other cutovers.
 - **No instance values.** Every example uses `example.com`: `links.example.com` is the admin hostname and `go.example.com` the shortlink domain. The page has no "Used on" section.
 - **DNS lives elsewhere.** The records for `slingshot.andrewconnell.com` are managed in the maintainer's own DNS repo.
 - **No release impact.** `site` is in the root package's `exclude-paths`, and site-only PRs use a type that does not bump, such as `docs:`.

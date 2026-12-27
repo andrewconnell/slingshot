@@ -134,10 +134,9 @@ Four workflows test the site, deploy it, scan it and watch it. None of them is a
 
 To publish the site:
 
-1. Check that issues [#10](https://github.com/andrewconnell/slingshot/issues/10), [#11](https://github.com/andrewconnell/slingshot/issues/11) and [#12](https://github.com/andrewconnell/slingshot/issues/12) are closed, and that the trial of the runbook in the [design](superpowers/specs/issue-038-20261226-product-site-design.md#trying-it-once) has passed. Until then, do not publish. The switch does not check this.
 1. In the repository's **Settings** > **Pages**, set the source to **GitHub Actions** and the custom domain to `slingshot.andrewconnell.com`.
 1. Add the DNS record: a `CNAME` from that name to `<owner>.github.io`, not proxied through Cloudflare, so that GitHub can issue and renew the certificate.
-1. Beside the `CNAME`, add the DNS-AID record `_index._agents.slingshot`, which lets an agent find the site from DNS. It is an SVCB record of the form `1 <target>. alpn="<protocols>" port=443`, as in the [CLI's records](../packages/cli/README.md#agent-discovery-records). The [design](superpowers/specs/issue-038-20261226-product-site-design.md#agent-friendly-output) asks for the record but does not give its target or protocols, so settle those first. The CLI's own values are for a shortlink domain, not for this site.
+1. Beside the `CNAME`, add the DNS-AID record `_index._agents.slingshot`, which lets an agent find the site from DNS. It is an SVCB record with the value `1 slingshot.andrewconnell.com. alpn="h2" port=443`. The [CLI's records](../packages/cli/README.md#agent-discovery-records) have other values because they are for a shortlink domain, not for this site.
 1. Turn the switch on, then deploy. Setting the variable starts no run by itself.
 
    ```bash
@@ -241,11 +240,19 @@ The deployed page measures visits with one cookieless sink, Ahrefs Web Analytics
 
 | Sink | What it collects | How the page loads it | Value |
 | --- | --- | --- | --- |
-| Ahrefs Web Analytics | page views, referrers, country, browser and device, and the [events](#events) below | `<script src="https://analytics.ahrefs.com/analytics.js" data-key="…" async>` in the static HTML | `analytics.ahrefsKey` in `site/content/site.yml` |
+| Ahrefs Web Analytics | page views (URL and title), referrers, country, city, language, browser, operating system, device and screen size, clicks on any link, and the [events](#events) below | `<script src="https://analytics.ahrefs.com/analytics.js" data-key="…" async>` in the static HTML | `analytics.ahrefsKey` in `site/content/site.yml` |
 
 Ahrefs keys web analytics by registrable domain, so `ahrefsKey` is the same key as `andrewconnell.com`'s; Ahrefs reports tell the sites apart by hostname. The key is public by design: it ships in the page.
 
 This section is about visits to the product site only. The clicks that your own Slingshot counts stay in your Cloudflare account.
+
+### What Ahrefs collects on its own
+
+The [Ahrefs documentation](https://docs.ahrefs.com/en/web-analytics/docs/introduction) lists what the script collects. Check it again when you change `analytics.privacyNote`.
+
+- **Visitors:** Ahrefs counts them with a hash of the IP address, the user agent and a salt that it replaces every 24 hours. It says that it does not store the IP address.
+- **Link clicks:** the script [tracks clicks on links by itself](https://docs.ahrefs.com/en/web-analytics/docs/tracked-events), in addition to the events that the page sends.
+- **Scrolling:** the script can track it, but only with a `data-track-scroll` attribute on its tag, which this page does not set.
 
 ### When the page carries analytics
 
