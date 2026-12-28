@@ -36,6 +36,12 @@ updates:
     # never cuts a release on its own.
     commit-message:
       prefix: build
+    # agents declares @modelcontextprotocol/server as an exact optional
+    # peer, and Vite replaces a peer that does not match with an empty
+    # stub, so the admin build fails. Bump it by hand to the version the
+    # installed agents names in its peerDependencies.
+    ignore:
+      - dependency-name: "@modelcontextprotocol/server"
     groups:
       dev-dependencies:
         dependency-type: development
