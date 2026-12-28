@@ -29,6 +29,8 @@ A protected path takes an OAuth access token or an API token as `Authorization: 
 
 An agent that knows only the admin host finds the MCP server and the REST API in two ways. Over HTTP, `/.well-known/ai-catalog.json` and `/.well-known/ard.json` answer the same AI Catalog v0.9 document, built by core's `aiCatalog` from the configured hostname: one entry for the MCP server card and one for the OpenAPI description, with `Content-Type: application/json`, `Cache-Control: public, max-age=300` and CORS `*`. Every shortlink domain serves the same document (see [`packages/redirect/README.md`](../redirect/README.md)). The design is in ADR [0023](../../docs/adrs/0023-agent-discovery-documents-are-one-ai-catalog-built-in-core.md).
 
+Agents and scanners that start at `/` get a page that names every discovery document, in HTML or, when `Accept` prefers `text/markdown`, in Markdown. Its `Link` headers point to the API catalog (`api-catalog`), the OpenAPI description (`service-desc`), the docs (`service-doc`) and the MCP server card (`describedby`). `/llms.txt` lists the same documents for language models, and `/robots.txt` keeps crawlers off `/api/`, `/authorize` and `/oauth/`. Cloudflare's managed robots.txt setting, when it is on, adds its content signals in front of that file.
+
 Over DNS, the admin host carries three DNS-AID records. For an admin host `links.example.com`:
 
 | Name | Type | Value |

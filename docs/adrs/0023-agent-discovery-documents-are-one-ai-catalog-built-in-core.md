@@ -97,10 +97,14 @@ Follow-Up Actions:
 
 - When ARD and AI Catalog settle, revisit `specVersion`, the media types (`application/ai-catalog+json`, `application/ard+json`) and dropping the `ai-catalog.json` path.
 
+## Amendments
+
+- 2026-12-28, issue [#76](https://github.com/andrewconnell/slingshot/issues/76): "Nothing else agent-facing exists" no longer holds. Scanners and agents that start at `/` (such as `isagentready.com`) got a `404` and never reached the documents above. The admin Worker now serves `/` (HTML with JSON-LD site identity, or Markdown when `Accept` prefers `text/markdown`, with `Vary: Accept`), `/llms.txt` and `/robots.txt`. `/` carries RFC 8288 `Link` headers: `api-catalog`, `service-desc` (the OpenAPI description), `service-doc` (the docs) and `describedby` (the MCP server card). All three are built from the configured origin in `packages/admin/src/web/home.ts`, cached for 5 minutes, and `/` keeps the strict page headers of the sign-in pages. The catalog decision is unchanged. The MCP server stays OAuth-only, and the server card is unchanged: SEP-2127 nests `authentication` in `remotes` and has no top-level `auth`.
+
 ## References
 
 - Issue: [#8](https://github.com/andrewconnell/slingshot/issues/8)
 - PR: [#28](https://github.com/andrewconnell/slingshot/pull/28)
 - Design: `docs/superpowers/specs/issue-1066-20261212-slingshot-shortlinks-design.md` (sections "Redirect Worker" step 1, "Discovery documents", "Agent discovery")
-- Code: `packages/core/src/discovery.ts`, `packages/admin/src/web/app.ts`, `packages/redirect/src/index.ts`
+- Code: `packages/core/src/discovery.ts`, `packages/admin/src/web/app.ts`, `packages/admin/src/web/home.ts`, `packages/redirect/src/index.ts`
 - Related ADRs: [0001](0001-cloudflare-only-architecture.md), [0019](0019-the-mcp-server-is-a-stateless-agents-sdk-handler.md), [0024](0024-dns-aid-records-are-written-by-domain-attach-after-their-documents-answer-200.md)
