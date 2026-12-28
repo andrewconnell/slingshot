@@ -36,7 +36,7 @@ Never paste a token or a client secret into a chat, a file in the repo or a comm
 ## Fork the repo
 
 <!-- include:start fork -->
-Fork the repo, clone the fork and install its dependencies, which include `wrangler`. To fork into an organization, add `--org <owner>` to the first command.
+Fork the repo, clone the fork and install its dependencies, which include `cf`, the Cloudflare CLI. To fork into an organization, add `--org <owner>` to the first command.
 
 ```shell
 gh repo fork andrewconnell/slingshot --clone &&
@@ -89,7 +89,7 @@ gh api repos/<owner>/slingshot/actions/workflows --jq '.workflows[] | "\(.state)
 
 ## Create the Cloudflare resources
 
-This section uses `cf`, the [Cloudflare CLI](https://developers.cloudflare.com/cf/). `npx` downloads it, so there is nothing to install. It keeps its own sign-in and does not use or change a Wrangler one. The deploy workflows still use Wrangler.
+This section uses `cf`, the [Cloudflare CLI](https://developers.cloudflare.com/cf/). `npx` downloads it, so there is nothing to install. It keeps its own sign-in and does not use or change a Wrangler one. The deploy workflows use the version that the repo installs.
 
 Sign in to Cloudflare with `npx -y cf@1 auth login`.
 
@@ -115,7 +115,7 @@ npx -y cf@1 kv namespaces create --title slingshot-links
 npx -y cf@1 kv namespaces create --title slingshot-oauth
 ```
 
-Keep the account id, the database id (`uuid`) and the two namespace ids (`id`) for the GitHub secrets. Do not put them in a `wrangler.toml` file: the deploy fills them in, and a changed file blocks later updates.
+Keep the account id, the database id (`uuid`) and the two namespace ids (`id`) for the GitHub secrets. Do not put them in a `cloudflare.config.ts` file: the deploy supplies them, and a changed file blocks later updates.
 
 Both Workers also use Workers Analytics Engine, which some accounts must enable first. Open the [Analytics Engine page](https://dash.cloudflare.com/?to=/:account/workers/analytics-engine) in the Cloudflare dashboard, and enable it if the page asks you to. If it does not ask, there is nothing to do. Do not create a dataset: Cloudflare creates it when the first click is recorded.
 <!-- include:end cloudflare-resources -->

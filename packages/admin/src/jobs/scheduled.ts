@@ -2,8 +2,8 @@ import { pruneExpiredPlans } from '../bulk/prune';
 import { checkLinkHealth } from '../links/health';
 import { rollupRecent } from '../rollup/service';
 
-// UTC cron expressions. wrangler.toml lists the same strings under
-// [triggers], and scripts/worker-crons.test.mts keeps the two in step.
+// UTC cron expressions. cloudflare.config.ts lists the same strings
+// as triggers, and scripts/worker-config.test.mts keeps the two in step.
 export const CRON_HEALTH = '15 * * * *';
 export const CRON_NIGHTLY = '30 2 * * *';
 

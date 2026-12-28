@@ -2,18 +2,18 @@ import { join } from 'node:path';
 import { cloudflareTest, readD1Migrations } from '@cloudflare/vitest-plugin';
 import { defineConfig } from 'vitest/config';
 
-// The D1 migrations live in core (wrangler.toml's migrations_dir). The
+// The D1 migrations live in core (packages/core/migrations). The
 // setup file applies them to DB before each test file.
 const migrations = await readD1Migrations(
   join(import.meta.dirname, '../core/migrations'),
 );
 
 // Runs the tests inside the Workers runtime with the bindings from
-// wrangler.toml, plus the test-only TEST_MIGRATIONS.
+// cloudflare.config.ts, plus the test-only TEST_MIGRATIONS.
 export default defineConfig({
   plugins: [
     cloudflareTest({
-      wrangler: { configPath: './wrangler.toml' },
+      config: './cloudflare.config.ts',
       miniflare: {
         bindings: {
           TEST_MIGRATIONS: migrations,

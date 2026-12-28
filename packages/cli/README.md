@@ -6,7 +6,7 @@ The CLI talks to the Slingshot REST API, short.io and the Cloudflare API. `verif
 
 ## Install and run
 
-Node.js `>=22.18.0 <23` or `>=24.2.0`.
+Node.js `>=22.19.0 <23` or `>=24.2.0`.
 
 ```shell
 npm install -g @andrewconnell/slingshot-cli

@@ -67,20 +67,20 @@ The case-insensitive substring lists are in `src/ua.ts`: `SEARCH_CRAWLERS`, `PRE
 
 | Name | Kind | Description |
 | --- | --- | --- |
-| `CLOUDFLARE_WORKER_ADMIN_HOSTNAME` | var | The admin Worker's hostname for the api-catalog. `wrangler.toml` holds an empty default and CI fills it in at deploy with `scripts/fill-worker-vars.mts` |
+| `CLOUDFLARE_WORKER_ADMIN_HOSTNAME` | var | The admin Worker's hostname for the api-catalog. `cloudflare.config.ts` reads it from the environment at build time; empty when unset |
 | `CLOUDFLARE_WORKER_REDIRECT_VERIFY_HOSTNAME` | var | Optional. A hostname that serves the domain named in the `x-slingshot-host` request header, so the CLI can verify a domain before its DNS moves. CI fills it in at deploy only when the GitHub secret is set; empty turns it off. Keep it unset outside cutovers |
 | `DB` | D1 binding | The `slingshot` database, source of truth |
 | `LINKS` | KV binding | Link and domain records, a disposable cache |
 | `EVENTS` | Analytics Engine binding | Dataset `slingshot_events` |
 
-`wrangler.toml` holds placeholders for the D1 and KV ids (`PLACEHOLDER_SET_BY_BOOTSTRAP`); CI fills them at deploy. It declares no routes: shortlink hostnames are attached as Workers Custom Domains (see ADR [0011](../../docs/adrs/0011-shortlink-hostnames-are-custom-domains-outside-wrangler-config.md)).
+`cloudflare.config.ts` reads the D1 and KV ids from the environment at build time, through `scripts/instance-values.mts`, and falls back to `PLACEHOLDER_SET_BY_BOOTSTRAP`. The deploy workflow sets them. The config declares no domains: shortlink hostnames are attached as Workers Custom Domains (see ADR [0011](../../docs/adrs/0011-shortlink-hostnames-are-custom-domains-outside-wrangler-config.md)).
 
-Logs can be exported over OpenTelemetry. `[observability.logs]` has `enabled = true` and no `destinations`; when the optional GitHub secret `CLOUDFLARE_OBSERVABILITY_LOGS_DESTINATION` names a Logs destination created in the Cloudflare dashboard, the deploy fills it in with `scripts/fill-otel-destination.mts`. Only application logs are exported; invocation logs and traces stay off (ADR [0012](../../docs/adrs/0012-no-invocation-logs-on-either-worker.md)). Setting up the destination is described in [`docs/setup.md`](../../docs/setup.md#export-logs).
+Logs can be exported over OpenTelemetry. The config sets `destinations` only when the optional GitHub secret `CLOUDFLARE_OBSERVABILITY_LOGS_DESTINATION` names a Logs destination created in the Cloudflare dashboard. Only application logs are exported; invocation logs and traces stay off (ADR [0012](../../docs/adrs/0012-no-invocation-logs-on-either-worker.md)). Setting up the destination is described in [`docs/setup.md`](../../docs/setup.md#export-logs).
 
-After any change to a binding or var in `wrangler.toml`, regenerate the types and commit the result:
+After any change to a binding or var in `cloudflare.config.ts`, regenerate the types:
 
 ```shell
 npm run types -w packages/redirect
 ```
 
-`npm run typecheck` fails through `types:check` when `worker-configuration.d.ts` is stale.
+They are written to `.cloudflare/types/`, which is gitignored. `npm run typecheck` regenerates them first. `npm run build -w packages/redirect` bundles the Worker into `.cloudflare/output/`.

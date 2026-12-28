@@ -7,7 +7,7 @@ const migrations = await readD1Migrations(
   join(import.meta.dirname, 'migrations'),
 );
 
-// core is a library, not a Worker: it has no wrangler.toml, so its
+// core is a library, not a Worker: it has no cloudflare.config.ts, so its
 // tests run in the Workers runtime with bindings declared here. DB is
 // a local D1 database, as the Workers bind it.
 export default defineConfig({

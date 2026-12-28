@@ -42,7 +42,7 @@ The product site in `site/` is its own npm package with its own checks. See [`do
 | `zizmor-version.test.mts` | the zizmor version differs between `package.json` and the workflow |
 | `typescript-only.mts` | a tracked `.js`, `.mjs`, `.cjs` or `.jsx` file is not on the allowlist |
 | `settings-names.test.mts` | a repo variable or secret breaks the [naming rules](docs/ci-naming-conventions.md) or the registry |
-| `no-committed-ids.mts` | a tracked `packages/*/wrangler.*` file holds an `account_id`, a route, a `zone_name` or `zone_id`, or a D1 or KV id (preview ids included) that is not `PLACEHOLDER_SET_BY_BOOTSTRAP` |
+| `worker-config.test.mts` | a Worker's `cloudflare.config.ts` holds an account id, a domain, a route, an id that is not `PLACEHOLDER_SET_BY_BOOTSTRAP` or a var value, turns on invocation logs, traces or a public URL, or lists cron triggers that differ from the `CRON_*` constants |
 | `which-units.mts` | the release config points at a path that does not exist (`--check-paths`) |
 | `release-title-pattern.test.mts` | the release PR title pattern cannot round-trip through release-please's parser |
 | `package-tests-coverage.test.mts` | a workspace package is missing from the package tests workflow |
@@ -53,7 +53,7 @@ After changing any `uses:` line or adding a workflow, run `npm run actions:lock`
 ## Code and docs conventions
 
 - Repo code is TypeScript only. Tooling is `.mts` run with `node scripts/foo.mts`, with erasable syntax only and `strict: true`.
-- Never commit instance values: account ids, zones, routes, hostnames, or real D1 and KV ids. `wrangler.*` files carry placeholders.
+- Never commit instance values: account ids, zones, routes, hostnames, or real D1 and KV ids. The `cloudflare.config.ts` files read them from the environment.
 - Markdown ordered lists number every item `1.`, and prose paragraphs are one line each, with no hard wrapping.
 - Record an architecturally significant decision as an ADR in `docs/adrs/`.
 

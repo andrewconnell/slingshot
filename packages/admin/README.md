@@ -213,7 +213,7 @@ npx vitest run -c vitest.apps.config.mts [filter]   # view tests in happy-dom
 npx tsc --noEmit -p tsconfig.apps.json              # type-check the views
 ```
 
-`apps:build` bundles each view with esbuild and inlines it with `style.css` into one HTML document, all written to `src/mcp/apps/views.gen.ts`. The file is gitignored; never commit it. The admin `typecheck`, `test` and `test:coverage` scripts run `apps:build` first, and `wrangler.toml` runs it as its `[build]` command, which Wrangler runs on `wrangler types`, `wrangler dev` and `wrangler deploy` (watching `apps/`). In a fresh clone, run one of these before a bare `tsc` can find the module. The view tests cover `apps/` at 100% with istanbul, and any `fetch` or XHR in them throws.
+`apps:build` bundles each view with esbuild and inlines it with `style.css` into one HTML document, all written to `src/mcp/apps/views.gen.ts`. The file is gitignored; never commit it. The admin `typecheck`, `test` and `test:coverage` scripts run `apps:build` first, and so does `build`, which the deploy uses. In a fresh clone, run one of these before a bare `tsc` can find the module. The view tests cover `apps/` at 100% with istanbul, and any `fetch` or XHR in them throws.
 
 To add a view, create `apps/<name>/main.ts` (lowercase letters, digits and dashes), add the name to `ViewName` and `VIEWS` in `src/mcp/apps/views.ts`, and give the tool that opens it `_meta: appToolMeta('<name>')`. The rules for views are in `.claude/rules/WORKERS.md`, section "MCP App views".
 
@@ -610,7 +610,7 @@ Stats count the account's current links and current tag membership. A deleted li
 
 ## Scheduled jobs
 
-The Worker's `scheduled` handler runs two cron triggers, both in UTC, from `[triggers]` in `wrangler.toml`. `src/jobs/scheduled.ts` maps each expression to its jobs.
+The Worker's `scheduled` handler runs two cron triggers, both in UTC, from `triggers` in `cloudflare.config.ts`. `src/jobs/scheduled.ts` maps each expression to its jobs.
 
 | Cron | When | Jobs, in order |
 | --- | --- | --- |
@@ -730,4 +730,4 @@ The Worker holds no Cloudflare API token that can change anything. Its only toke
 
 Follow [Set up Slingshot](../../docs/setup.md) for the steps: the fork, the Cloudflare resources, the sign-in app, the tokens, the GitHub secrets, the deploy, the admin hostname with its [rate limiting rule](../../docs/setup.md#rate-limit-the-public-endpoints), and the optional [log export](../../docs/setup.md#export-logs).
 
-The deploy workflow fills the D1 and KV ids, the logs destination when it is set, and the plain Worker vars (the account id, the hostname and the client ids) into `wrangler.toml` at deploy time, and uploads the allow-list, the analytics token and each configured provider's client secret as Worker secrets. See [`docs/build-code-release.md`](../../docs/build-code-release.md) for the release gate and the runbook.
+`cloudflare.config.ts` reads the D1 and KV ids, the logs destination when it is set, and the plain Worker vars (the account id, the hostname and the client ids) from the environment at build time. The deploy workflow sets them for `npm run build`, applies the D1 migrations, then deploys that build and uploads the allow-list, the analytics token and each configured provider's client secret as Worker secrets. See [`docs/build-code-release.md`](../../docs/build-code-release.md) for the release gate and the runbook.

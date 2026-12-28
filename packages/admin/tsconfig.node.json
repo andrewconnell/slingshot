@@ -8,5 +8,5 @@
     "allowImportingTsExtensions": true,
     "types": ["node"]
   },
-  "include": ["build-apps.mts", "vitest.config.mts", "vitest.apps.config.mts", "apps/test/build.test.ts"]
+  "include": ["build-apps.mts", "vite.config.mts", "vitest.config.mts", "vitest.apps.config.mts", "apps/test/build.test.ts"]
 }

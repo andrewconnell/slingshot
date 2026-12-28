@@ -2,8 +2,8 @@
 // inlines it, with apps/shared/style.css, into one self-contained HTML
 // document. Writes them all to the gitignored src/mcp/apps/views.gen.ts,
 // which the Worker serves as ui:// resources. Runs first in the admin
-// typecheck, test and test:coverage scripts, and as wrangler's [build]
-// command, so deploy and dev build it too.
+// build, typecheck, test and test:coverage scripts, so the deploy builds
+// it too.
 import { access, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { build } from 'esbuild';
