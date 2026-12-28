@@ -174,12 +174,27 @@ ${markdownList(entries(origin).filter((e) => e.url !== `${origin}${ADMIN_PATHS.m
 `;
 }
 
-export function robotsTxt(): string {
+export function robotsTxt(origin: string): string {
   return `User-agent: *
 Allow: /
 Disallow: ${ADMIN_PATHS.api}/
 Disallow: /authorize
 Disallow: /oauth/
+
+Sitemap: ${origin}/sitemap.xml
+`;
+}
+
+// The public pages, per the sitemaps.org protocol. The origin is a
+// checked hostname, so it needs no XML escaping.
+export function sitemapXml(origin: string): string {
+  const urls = [`${origin}/`, `${origin}/llms.txt`]
+    .map((loc) => `  <url><loc>${loc}</loc></url>`)
+    .join('\n');
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${urls}
+</urlset>
 `;
 }
 
