@@ -190,8 +190,8 @@ export function prefersMarkdown(accept: string | undefined): boolean {
   let markdown = -1;
   let other = -1;
   for (const range of accept.split(',')) {
-    const [type = '', ...params] = range.split(';').map((s) => s.trim().toLowerCase());
-    if (type === '') continue;
+    const [type, ...params] = range.split(';').map((s) => s.trim().toLowerCase());
+    if (!type) continue;
     const qParam = params.find((p) => p.startsWith('q='));
     const q = qParam === undefined ? 1 : Number(qParam.slice(2));
     if (!Number.isFinite(q)) continue;

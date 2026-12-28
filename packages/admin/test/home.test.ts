@@ -98,6 +98,9 @@ describe('prefersMarkdown', () => {
     ['text/html;q=0.5, text/markdown', true],
     ['text/markdown;q=0', false],
     ['TEXT/MARKDOWN', true],
+    ['text/markdown,,', true],
+    ['text/markdown;q=abc, text/html;q=0.1', false],
+    ['text/*, text/markdown;q=0.9', false],
   ])('%s → %s', (accept, expected) => {
     expect(prefersMarkdown(accept)).toBe(expected);
   });
