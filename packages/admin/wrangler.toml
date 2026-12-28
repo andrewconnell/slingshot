@@ -66,13 +66,14 @@ id = "PLACEHOLDER_SET_BY_BOOTSTRAP"
 binding = "EVENTS"
 dataset = "slingshot_events"
 
-# Instance values, set by the deploy workflow with `--var`. Empty means
+# Instance values, filled in by the deploy workflow with
+# scripts/fill-worker-vars.mts. Empty means
 # the Worker refuses to serve or sign anyone in.
 [vars]
 CLOUDFLARE_WORKER_ADMIN_HOSTNAME = ""
 OAUTH_GITHUB_CLIENT_ID = ""
 OAUTH_MICROSOFT_CLIENT_ID = ""
-# The account the Analytics Engine SQL API is queried in (ADR 0025). Set by the deploy workflow with --var.
+# The account the Analytics Engine SQL API is queried in (ADR 0025).
 CLOUDFLARE_ACCOUNT_ID = ""
 
 # Uploaded by the deploy workflow with `--secrets-file`. The allow-list
