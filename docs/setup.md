@@ -427,6 +427,54 @@ Call the `whoami` tool to check the connection. It returns your account.
 
 Claude Code adds the server for the current directory only. To use it everywhere, add `--scope user` to the command.
 
+### The Claude apps
+
+Claude on the web, Claude Desktop and the Claude mobile apps connect to Slingshot as a custom connector. Add it once, and it is available in every Claude app signed in to the same account, the mobile apps included.
+
+1. Open **Settings** > **Connectors** and select **Add custom connector**.
+1. Enter a name, such as `Slingshot`, and `https://links.example.com/mcp` as the URL. Leave the client ID and client secret under **Advanced settings** empty: Slingshot supports dynamic client registration, so Claude registers itself.
+1. Select **Add**, then **Connect**, and sign in on the page that opens.
+1. In a chat, turn the connector on in the tools menu, and ask Claude to call the `whoami` tool.
+
+On a Team or Enterprise plan, an owner adds the custom connector for the organization, and each member then connects it and signs in. Each member's identity must be on the allow-list.
+
+### VS Code
+
+Run **MCP: Add Server** from the Command Palette, choose **HTTP**, enter `https://links.example.com/mcp` and name the server `slingshot`. Or add it to `.vscode/mcp.json`:
+
+```json
+{
+  "servers": {
+    "slingshot": {
+      "type": "http",
+      "url": "https://links.example.com/mcp"
+    }
+  }
+}
+```
+
+Start the server from the list of MCP servers, and sign in when VS Code asks.
+
+### Other clients
+
+Any client that supports a streamable HTTP server with OAuth can connect. Add `https://links.example.com/mcp` as the server address. The client finds the authorization server at `https://links.example.com/.well-known/oauth-protected-resource`, registers itself, and opens the sign-in page. A client that needs a client ID entered by hand does not work, because Slingshot issues client IDs only through registration.
+
+### What you see when you sign in
+
+1. A consent page names the client that asks for access and where the access is sent: Claude's own website for the Claude apps, or an app on your computer for Claude Code, with a warning to continue only if you started the sign-in. A client that registered itself shows that its name is not verified.
+1. One **Continue with** button for each sign-in provider of your instance, GitHub or Microsoft, and a **Deny** button.
+1. The provider's own sign-in page.
+
+Only an identity on `CLOUDFLARE_WORKER_ADMIN_ALLOWED_IDENTITIES` gets in. Any other identity gets the "Sign-in refused" page described below, and the client gets no access.
+
+### Which clients show the views
+
+Some tools open a view, an interactive page inside the chat: `get_stats` opens the click statistics, `open_link_editor` the link editor, `bulk_dry_run`, `bulk_confirm` and `csv_dry_run` the bulk change, and `not_found_report` the not-found report. Clients that support MCP Apps show the views, such as Claude on the web, Claude Desktop and VS Code. Claude Code and other clients show each tool's text result instead, and every task still works through the other tools.
+
+### If the sign-in provider shows a redirect URI error
+
+GitHub says the `redirect_uri` is not associated with the application, and Microsoft shows error `AADSTS50011`. The sign-in app does not have Slingshot's callback URL. Set it to exactly `https://links.example.com/oauth/callback/github` or `https://links.example.com/oauth/callback/microsoft`, as described in [Create the sign-in app](#create-the-sign-in-app), then sign in again.
+
 ### If the page says "Sign-in refused"
 
 The account you signed in with is not on the allow-list. This always happens on the first Microsoft sign-in, because of the placeholder. The page shows the account's identity key.
@@ -444,6 +492,20 @@ The account you signed in with is not on the allow-list. This always happens on 
     ```
 
 1. Sign in again.
+
+### If the connector stays disconnected
+
+1. Check that the admin Worker answers. This must print `401`:
+
+    ```shell
+    curl -s -o /dev/null -w '%{http_code}\n' https://links.example.com/mcp
+    ```
+
+    Anything else means the hostname is not attached, the deploy did not succeed, or a redirect rule or another Cloudflare rule in the zone answers first.
+
+1. If the sign-in page showed an error, fix that first: see the sections above.
+1. If the client or the browser shows `429`, the rate limiting rule stopped the sign-in. Wait for the block to end, and raise the limits if several people sign in from the same network.
+1. Remove the server or connector from the client, add it again and sign in again. The client can hold on to an old registration or old tokens, and adding it again starts over with new ones.
 
 ## Add a shortlink domain
 
@@ -583,7 +645,7 @@ Azure Monitor cannot be the destination directly, because its OTLP ingestion acc
 Delete these, in this order:
 
 1. The CLI sign-in: `slingshot logout --api-url https://links.example.com`.
-1. The MCP server in your client. For Claude Code: `claude mcp remove slingshot`.
+1. The MCP server in your client. For Claude Code: `claude mcp remove slingshot`. In the Claude apps, remove the custom connector under **Settings** > **Connectors**. In VS Code, delete the `slingshot` entry from its MCP configuration.
 1. The deploy switch, so that a later push does not deploy again: `gh variable delete CI_DEPLOY_ENABLED --repo <owner>/slingshot`.
 1. Three DNS records per shortlink domain, in its zone: `_index._agents.go.example.com`, `_mcp._agents.go.example.com` and `_catalog._agents.go.example.com`. Delete the admin hostname's three records too, if you added them.
 1. The custom domains of `slingshot-redirect` and `slingshot-admin`, under each Worker's **Settings** > **Domains & Routes**. Cloudflare keeps their certificates, which you can delete under **SSL/TLS** > **Edge Certificates** in each zone.
