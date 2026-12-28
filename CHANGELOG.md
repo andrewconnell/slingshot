@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.9.0](https://github.com/andrewconnell/slingshot/compare/slingshot@1.8.2...slingshot@1.9.0) (2026-12-28)
+
+
+### Features
+
+* **admin:** serve a home page, llms.txt and robots.txt (PR [#77](https://github.com/andrewconnell/slingshot/issues/77)) ([18bed2b](https://github.com/andrewconnell/slingshot/commit/18bed2b95c397c1930066ee88bb78693e46f5773)), refs [#76](https://github.com/andrewconnell/slingshot/issues/76)
+
 ## [1.8.2](https://github.com/andrewconnell/slingshot/compare/slingshot@1.8.1...slingshot@1.8.2) (2026-12-28)
 
 
