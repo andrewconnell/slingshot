@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.8.2](https://github.com/andrewconnell/slingshot/compare/slingshot@1.8.1...slingshot@1.8.2) (2026-12-28)
+
+
+### Bug Fixes
+
+* **admin:** order roll-up queries by alias (PR [#68](https://github.com/andrewconnell/slingshot/issues/68)) ([6ef9289](https://github.com/andrewconnell/slingshot/commit/6ef928969441e135f189821d7f929977cbc6f08f)), refs [#67](https://github.com/andrewconnell/slingshot/issues/67)
+
 ## [1.8.1](https://github.com/andrewconnell/slingshot/compare/slingshot@1.8.0...slingshot@1.8.1) (2026-12-27)
 
 
