@@ -65,10 +65,10 @@ function dayBounds(day: string): string {
 const CLICK_FILTER = `AND ${LINK_ID} != '' AND ${OUTCOME} IN ('redirect', 'expired') AND ${BOT} = 'human'`;
 const LIMIT = `LIMIT ${ROLLUP_MAX_ROWS + 1}`;
 
-// GROUP BY and ORDER BY name the blob columns, never a select alias,
-// so the grouping does not depend on how the SQL API resolves one.
-// The aliases stay in the SELECT list: they are the row shape the
-// readers below parse.
+// GROUP BY names the blob columns; ORDER BY names the select
+// aliases. Analytics Engine SQL refuses ORDER BY on a blob column
+// with HTTP 422 ("unable to find type of column"), with or without
+// rows. The aliases are also the row shape the readers below parse.
 
 /** Clicks per link on `day`. */
 export function clicksSql(day: string): string {
@@ -77,7 +77,7 @@ export function clicksSql(day: string): string {
     `FROM ${EVENTS_DATASET}`,
     `WHERE ${dayBounds(day)}`,
     CLICK_FILTER,
-    `GROUP BY ${LINK_ID} ORDER BY ${LINK_ID} ${LIMIT}`,
+    `GROUP BY ${LINK_ID} ORDER BY link_id ${LIMIT}`,
   ].join('\n');
 }
 
@@ -89,7 +89,7 @@ export function breakdownSql(day: string, dimension: BreakdownDimension): string
     `FROM ${EVENTS_DATASET}`,
     `WHERE ${dayBounds(day)}`,
     `${CLICK_FILTER} AND ${column} != ''`,
-    `GROUP BY ${LINK_ID}, ${column} ORDER BY ${LINK_ID}, ${column} ${LIMIT}`,
+    `GROUP BY ${LINK_ID}, ${column} ORDER BY link_id, value ${LIMIT}`,
   ].join('\n');
 }
 
@@ -102,7 +102,7 @@ export function notFoundSql(day: string): string {
     `FROM ${EVENTS_DATASET}`,
     `WHERE ${dayBounds(day)}`,
     `AND ${OUTCOME} = 'not-found' AND ${LINK_ID} = ''`,
-    `GROUP BY ${hostname}, ${path} ORDER BY ${hostname}, ${path} ${LIMIT}`,
+    `GROUP BY ${hostname}, ${path} ORDER BY hostname, path ${LIMIT}`,
   ].join('\n');
 }
 
