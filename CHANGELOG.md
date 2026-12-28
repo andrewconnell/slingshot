@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.10.0](https://github.com/andrewconnell/slingshot/compare/slingshot@1.9.0...slingshot@1.10.0) (2026-12-28)
+
+
+### Features
+
+* **admin:** serve a sitemap on the admin host (PR [#80](https://github.com/andrewconnell/slingshot/issues/80)) ([c46f2eb](https://github.com/andrewconnell/slingshot/commit/c46f2eb475695b787df57a00a77d3a8cea80d7b0)), refs [#79](https://github.com/andrewconnell/slingshot/issues/79)
+
 ## [1.9.0](https://github.com/andrewconnell/slingshot/compare/slingshot@1.8.2...slingshot@1.9.0) (2026-12-28)
 
 
