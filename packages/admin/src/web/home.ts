@@ -136,8 +136,8 @@ ${items}
 `;
 }
 
-function markdownList(origin: string): string {
-  return entries(origin)
+function markdownList(list: Entry[]): string {
+  return list
     .map((e) => `- [${e.label}](${e.url}): ${e.about}`)
     .join('\n');
 }
@@ -151,7 +151,7 @@ ${SUMMARY}
 
 Add \`${origin}${ADMIN_PATHS.mcp}\` to your MCP client as a streamable HTTP server, then sign in. There is nothing to manage here without signing in.
 
-${markdownList(origin)}
+${markdownList(entries(origin))}
 
 Slingshot ${version}. [Slingshot documentation and source code](${DOCS_URL}).
 `;
@@ -162,11 +162,11 @@ export function llmsTxt(origin: string, version: string): string {
 
 > ${SUMMARY} Version ${version}.
 
-Every tool and endpoint needs OAuth sign-in, and only identities on the instance's allow-list get in. Unknown slugs and pages answer \`404\`.
+The MCP server is at \`${origin}${ADMIN_PATHS.mcp}\` (streamable HTTP). Every tool and endpoint needs OAuth sign-in, and only identities on the instance's allow-list get in.
 
 ## Interfaces
 
-${markdownList(origin)}
+${markdownList(entries(origin).filter((e) => e.url !== `${origin}${ADMIN_PATHS.mcp}`))}
 
 ## Optional
 

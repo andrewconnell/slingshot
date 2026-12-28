@@ -116,9 +116,8 @@ describe('llms.txt', () => {
     const urls = [...text.matchAll(/\]\((https:\/\/[^)]+)\)/g)].map((m) => m[1]);
     const own = urls.filter((u) => u.startsWith(`${ORIGIN}/`));
     expect(own.length).toBeGreaterThanOrEqual(4);
+    expect(text).toContain(`\`${ORIGIN}/mcp\``);
     for (const url of own) {
-      // the MCP endpoint answers 401 without a token, by design
-      if (new URL(url).pathname === '/mcp') continue;
       expect((await get(new URL(url).pathname)).status, url).toBe(200);
     }
   });
