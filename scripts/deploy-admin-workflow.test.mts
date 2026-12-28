@@ -38,17 +38,14 @@ export const checks: Record<string, (t: string) => void> = {
   },
   plainVarsAreOnlyPublicIdentifiers(t) {
     const wf = parse(t);
-    const passed = new Set<string>();
-    let matches = 0;
-    for (const s of wf.jobs.deploy.steps) {
-      for (const m of (s.run ?? '').matchAll(/--var[= ]\s*["']?([A-Za-z0-9_]+):/g)) {
-        passed.add(m[1] as string);
-        matches++;
-      }
-    }
-    const tokens = (t.match(/--var\b/g) ?? []).length;
-    assert.equal(tokens, matches, 'every --var token must match the checked form');
-    assert.deepEqual([...passed].sort(), PLAIN_VARS);
+    assert.doesNotMatch(t, /--vars?\b/, 'vars reach the Worker through wrangler.toml only');
+    const fills = wf.jobs.deploy.steps.filter((s) => /fill-worker-vars\.mts/.test(s.run ?? ''));
+    assert.equal(fills.length, 1);
+    assert.deepEqual(Object.keys(fills[0]?.env ?? {}).sort(), PLAIN_VARS);
+    const fill = indexOfStep(wf, 'Fill Worker vars');
+    const deploy = indexOfStep(wf, 'Deploy the Worker');
+    assert.ok(fill >= 0 && deploy > fill, 'the vars are filled before the deploy');
+    assert.deepEqual(Object.keys(wf.jobs.deploy.steps[deploy]?.env ?? {}).sort(), ['CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_API_TOKEN']);
   },
   secretsFileFromEnvOnly(t) {
     const wf = parse(t);
@@ -124,8 +121,9 @@ test('self-test: the checks reject mutated workflows', () => {
     return out;
   };
   const cases: Array<[string, string, string]> = [
-    ['plainVarsAreOnlyPublicIdentifiers', 'unquoted --var', mutate('--var "OAUTH_GITHUB_CLIENT_ID:$OAUTH_GITHUB_CLIENT_ID"', '--var OAUTH_GITHUB_CLIENT_ID:$OAUTH_GITHUB_CLIENT_ID --var CLOUDFLARE_WORKER_ADMIN_ALLOWED_IDENTITIES:$X')],
-    ['plainVarsAreOnlyPublicIdentifiers', '--var=', mutate('--var "OAUTH_GITHUB_CLIENT_ID:$OAUTH_GITHUB_CLIENT_ID"', '--var="OAUTH_GITHUB_CLIENT_ID:$OAUTH_GITHUB_CLIENT_ID" --var "OAUTH_GITHUB_CLIENT_SECRET:$S"')],
+    ['plainVarsAreOnlyPublicIdentifiers', '--var on the deploy', mutate('npx wrangler deploy ', 'npx wrangler deploy --var "A:$A" ')],
+    ['plainVarsAreOnlyPublicIdentifiers', 'a secret in the fill step', mutate('        # masks each value, and', '          OAUTH_GITHUB_CLIENT_SECRET: ${{ secrets.OAUTH_GITHUB_CLIENT_SECRET }}\n        # masks each value, and')],
+    ['plainVarsAreOnlyPublicIdentifiers', 'fill step removed', mutate('fill-worker-vars.mts packages', 'other.mts packages')],
     ['secretsFileFromEnvOnly', "jq -n 'env'", mutate(/jq -n '\{[^}]*\} \| with_entries\(select\(\.value != ""\)\)'/, "jq -n 'env'")],
     ['secretsFileFromEnvOnly', 'program extended past the filter', mutate('select(.value != ""))\'', 'select(.value != "")) + env\'')],
     ['secretsFileFromEnvOnly', 'extra jq key', mutate('OAUTH_GITHUB_CLIENT_SECRET: env.OAUTH_GITHUB_CLIENT_SECRET,', 'OAUTH_GITHUB_CLIENT_SECRET: env.OAUTH_GITHUB_CLIENT_SECRET,\n            CLOUDFLARE_API_TOKEN: env.CLOUDFLARE_API_TOKEN,')],

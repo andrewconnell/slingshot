@@ -9,15 +9,16 @@ This repo is public. A `wrangler.*` file holds no account id, zone, route, hostn
 ## Never deploy or mutate remotely from a local machine
 
 - Never run `wrangler deploy` locally. Deploys run in CI after the release gate, and the `deny` list in `.claude/settings.json` blocks any command line containing `wrangler deploy`, `wrangler pages deploy`, `wrangler triggers deploy`, `wrangler versions deploy` or `upload`, `wrangler rollback`, `wrangler delete`, or `wrangler secret` / `wrangler versions secret` with `put`, `bulk` or `delete`, however it is launched (`npx`, `npm exec`). The patterns also deny harmless command lines that merely contain the text, such as a grep of the docs, and that is acceptable.
+- The same rule covers `cf`, the Cloudflare CLI: never run `cf deploy`, or a `cf` command that changes a Worker, a D1 database or a KV namespace, locally. `cf` acts on the real account unless `--local` is given, so the `--remote` pattern does not catch it. The `deny` list names the deploy, delete, secret, version, D1 and KV write commands, both as `cf <command>` and as `cf@<version> <command>`. It leaves `cf d1 create` and `cf kv namespaces create` allowed, because the setup guide uses them. A global flag before the command (`cf --profile x deploy`) is not caught, so do not write one.
 - No `package.json` defines a deploy or secret script (for example `npm run deploy`), because the deny list matches the command line and cannot see through a script.
 - Never run a Wrangler command with `--remote` (D1 queries, migrations, KV writes). Mutations against real resources run in CI.
 - Local work uses `--local` state and the Workers test pool.
 
 ## Instance values reach a Worker only through its deploy workflow
 
-Never through `wrangler.toml` or `wrangler secret put`. The deploy workflow passes them, and on the GitHub side every instance value is a secret (`docs/ci-naming-conventions.md` R6).
+Never through a committed `wrangler.toml` or `wrangler secret put`. The deploy workflow supplies them, and on the GitHub side every instance value is a secret (`docs/ci-naming-conventions.md` R6).
 
-- Short, non-sensitive values use `wrangler deploy --var`, with an `::add-mask::` backstop in the step. Wrangler prints each plain-text var in the public log truncated to its first 37 characters plus `...`, and GitHub's exact-value masking cannot hide a truncated value. A value of 40 or more characters therefore also gets a mask for its first 37 characters.
+- Short, non-sensitive values are plain vars: `wrangler.toml` declares each one empty under `[vars]`, and `scripts/fill-worker-vars.mts` fills it from the environment variable of the same name just before the deploy. Never pass one with `--var`. The script masks every value as a backstop. Wrangler prints each plain-text var in the public log truncated to its first 37 characters plus `...`, and GitHub's exact-value masking cannot hide a truncated value, so a value of 40 or more characters also gets a mask for its first 37 characters.
 - Secrets, and any value whose prefix must not appear in the log (the admin allow-list), use `--secrets-file`. Write the file from `env` (never command-line arguments), for example with `jq` reading `env.<NAME>`, and remove it in an `if: always()` step.
 - The admin Worker holds no Cloudflare API token that can change anything. Its only token is `CLOUDFLARE_WORKER_ADMIN_ANALYTICS_TOKEN` (Account Analytics Read) for the roll-up (ADR [0025](../../docs/adrs/0025-the-admin-worker-holds-an-analytics-read-token.md)). `CLOUDFLARE_API_TOKEN` exists only as a GitHub secret that Wrangler reads in the deploy workflows.
 
@@ -47,7 +48,7 @@ Only the services in `packages/admin/src/links/`, `src/domains/`, `src/templates
 
 ## The redirect verify hostname stays off outside cutovers
 
-The redirect Worker's optional `CLOUDFLARE_WORKER_REDIRECT_VERIFY_HOSTNAME` is a GitHub secret that the deploy passes with `--var` only when it is set. A request to that hostname is served as the domain named in its `x-slingshot-host` header, and records no event. Every lookup of such a request is keyed by that domain, and every answer is `Cache-Control: no-store` with `Vary: x-slingshot-host`. Keep the secret unset outside cutovers, and never set it to a live shortlink hostname. See ADR [0017](../../docs/adrs/0017-cutover-verification-through-a-redirect-verify-hostname.md) and `packages/cli/README.md`.
+The redirect Worker's optional `CLOUDFLARE_WORKER_REDIRECT_VERIFY_HOSTNAME` is a GitHub secret that the deploy fills into `[vars]` only when it is set. A request to that hostname is served as the domain named in its `x-slingshot-host` header, and records no event. Every lookup of such a request is keyed by that domain, and every answer is `Cache-Control: no-store` with `Vary: x-slingshot-host`. Keep the secret unset outside cutovers, and never set it to a live shortlink hostname. See ADR [0017](../../docs/adrs/0017-cutover-verification-through-a-redirect-verify-hostname.md) and `packages/cli/README.md`.
 
 ## Generated binding types
 

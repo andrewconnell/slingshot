@@ -318,6 +318,8 @@ test('holds no forbidden command', () => {
       ' --remote',
       'wrangler deploy',
       'wrangler secret',
+      'cf deploy',
+      'cf@1 deploy',
       'force=true',
     ]) {
       assert.ok(!text.includes(banned), `"${banned}" in: ${text}`);

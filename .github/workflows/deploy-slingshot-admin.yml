@@ -22,6 +22,7 @@ on:
       - 'tsconfig.base.json'
       - 'scripts/fill-instance-ids.mts'
       - 'scripts/fill-otel-destination.mts'
+      - 'scripts/fill-worker-vars.mts'
       - '.github/workflows/deploy-slingshot-admin.yml'
       - '!**/*.md'
   workflow_dispatch:
@@ -142,6 +143,18 @@ jobs:
           CLOUDFLARE_OBSERVABILITY_LOGS_DESTINATION: ${{ secrets.CLOUDFLARE_OBSERVABILITY_LOGS_DESTINATION }}
         run: node scripts/fill-otel-destination.mts packages/admin/wrangler.toml
 
+      - name: 🧩  Fill Worker vars into wrangler.toml
+        if: steps.gate.outputs.deploy == 'true'
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_WORKER_ADMIN_HOSTNAME: ${{ secrets.CLOUDFLARE_WORKER_ADMIN_HOSTNAME }}
+          OAUTH_GITHUB_CLIENT_ID: ${{ secrets.OAUTH_GITHUB_CLIENT_ID }}
+          OAUTH_MICROSOFT_CLIENT_ID: ${{ secrets.OAUTH_MICROSOFT_CLIENT_ID }}
+        # masks each value, and the 37-character prefix Wrangler versions
+        # that print plain-text vars cut a long one to: the deploy
+        # prints the Worker's vars in the public log
+        run: node scripts/fill-worker-vars.mts packages/admin/wrangler.toml
+
       - name: 🔐  Write Worker secrets file
         if: steps.gate.outputs.deploy == 'true'
         env:
@@ -187,28 +200,9 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_WORKER_ADMIN_HOSTNAME: ${{ secrets.CLOUDFLARE_WORKER_ADMIN_HOSTNAME }}
-          OAUTH_GITHUB_CLIENT_ID: ${{ secrets.OAUTH_GITHUB_CLIENT_ID }}
-          OAUTH_MICROSOFT_CLIENT_ID: ${{ secrets.OAUTH_MICROSOFT_CLIENT_ID }}
-        run: |
-          # wrangler prints its bindings table in the public log. These
-          # values are secrets, which GitHub already masks, so the
-          # masks are a backstop in case one is ever moved back to a var
-          [[ -n "$CLOUDFLARE_ACCOUNT_ID" ]] && echo "::add-mask::$CLOUDFLARE_ACCOUNT_ID"
-          [[ -n "$CLOUDFLARE_WORKER_ADMIN_HOSTNAME" ]] && echo "::add-mask::$CLOUDFLARE_WORKER_ADMIN_HOSTNAME"
-          # wrangler versions that print plain-text vars cut values of 40+
-          # characters to 37 plus "...", so mask that prefix too
-          [[ ${#CLOUDFLARE_WORKER_ADMIN_HOSTNAME} -ge 40 ]] && echo "::add-mask::${CLOUDFLARE_WORKER_ADMIN_HOSTNAME:0:37}"
-          [[ -n "$OAUTH_GITHUB_CLIENT_ID" ]] && echo "::add-mask::$OAUTH_GITHUB_CLIENT_ID"
-          [[ -n "$OAUTH_MICROSOFT_CLIENT_ID" ]] && echo "::add-mask::$OAUTH_MICROSOFT_CLIENT_ID"
-          # no --domain: the operator attaches the hostname as a
-          # Custom Domain
-          npx wrangler deploy \
-            --var "CLOUDFLARE_ACCOUNT_ID:$CLOUDFLARE_ACCOUNT_ID" \
-            --var "CLOUDFLARE_WORKER_ADMIN_HOSTNAME:$CLOUDFLARE_WORKER_ADMIN_HOSTNAME" \
-            --var "OAUTH_GITHUB_CLIENT_ID:$OAUTH_GITHUB_CLIENT_ID" \
-            --var "OAUTH_MICROSOFT_CLIENT_ID:$OAUTH_MICROSOFT_CLIENT_ID" \
-            --secrets-file "$RUNNER_TEMP/admin-secret-values.json"
+        # no --domain: the operator attaches the hostname as a Custom
+        # Domain. The vars are already in wrangler.toml.
+        run: npx wrangler deploy --secrets-file "$RUNNER_TEMP/admin-secret-values.json"
 
       # always(), on purpose and not the gate condition: it runs even
       # when the deploy failed or the gate skipped, and rm -f is

@@ -67,8 +67,8 @@ The case-insensitive substring lists are in `src/ua.ts`: `SEARCH_CRAWLERS`, `PRE
 
 | Name | Kind | Description |
 | --- | --- | --- |
-| `CLOUDFLARE_WORKER_ADMIN_HOSTNAME` | var | The admin Worker's hostname for the api-catalog. `wrangler.toml` holds an empty default and CI sets it at deploy with `wrangler deploy --var` |
-| `CLOUDFLARE_WORKER_REDIRECT_VERIFY_HOSTNAME` | var | Optional. A hostname that serves the domain named in the `x-slingshot-host` request header, so the CLI can verify a domain before its DNS moves. CI sets it at deploy with `--var` only when the GitHub secret is set; empty turns it off. Keep it unset outside cutovers |
+| `CLOUDFLARE_WORKER_ADMIN_HOSTNAME` | var | The admin Worker's hostname for the api-catalog. `wrangler.toml` holds an empty default and CI fills it in at deploy with `scripts/fill-worker-vars.mts` |
+| `CLOUDFLARE_WORKER_REDIRECT_VERIFY_HOSTNAME` | var | Optional. A hostname that serves the domain named in the `x-slingshot-host` request header, so the CLI can verify a domain before its DNS moves. CI fills it in at deploy only when the GitHub secret is set; empty turns it off. Keep it unset outside cutovers |
 | `DB` | D1 binding | The `slingshot` database, source of truth |
 | `LINKS` | KV binding | Link and domain records, a disposable cache |
 | `EVENTS` | Analytics Engine binding | Dataset `slingshot_events` |
