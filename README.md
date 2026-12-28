@@ -8,7 +8,7 @@ Slingshot is released and serves live shortlink domains. The product site is [sl
 
 ## Prerequisites
 
-- Node.js `>=22.18.0 <23` or `>=24.2.0`
+- Node.js `>=22.19.0 <23` or `>=24.2.0`
 - npm (ships with Node.js)
 
 ## Repository structure

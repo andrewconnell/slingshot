@@ -1,7 +1,9 @@
-// Secrets that may be absent, so wrangler.toml does not list them as
-// required and `wrangler types` does not generate them.
-// Both the global Env and Cloudflare.Env extend this generated base.
-interface __BaseEnv_Env {
-  OAUTH_GITHUB_CLIENT_SECRET?: string;
-  OAUTH_MICROSOFT_CLIENT_SECRET?: string;
+// Secrets that may be absent, so cloudflare.config.ts does not declare
+// them and the generated types do not hold them. The generated global
+// Env extends Cloudflare.Env.
+declare namespace Cloudflare {
+  interface Env {
+    OAUTH_GITHUB_CLIENT_SECRET?: string;
+    OAUTH_MICROSOFT_CLIENT_SECRET?: string;
+  }
 }

@@ -17,7 +17,7 @@ const WF = [
   '          token: ${{ secrets.GITHUB_TOKEN }}',
   '      - run: echo',
   '        env:',
-  '          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }} # wrangler reads it',
+  '          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }} # cf reads it',
   '',
 ].join('\n');
 

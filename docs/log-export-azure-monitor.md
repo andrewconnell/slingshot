@@ -135,7 +135,7 @@ If you restrict the ingress to Cloudflare's IP ranges, as a defense on top of th
 ## 4. Turn on log export and deploy
 
 1. Set the destination's name as the secret: `gh secret set CLOUDFLARE_OBSERVABILITY_LOGS_DESTINATION --repo <owner>/slingshot`. `<owner>` is the GitHub account that holds the repo.
-1. Run both deploy workflows again, `deploy-slingshot-admin.yml` and `deploy-slingshot-redirect.yml`. Each fills the destination into its `wrangler.toml` before `wrangler deploy` (`scripts/fill-otel-destination.mts`).
+1. Run both deploy workflows again, `deploy-slingshot-admin.yml` and `deploy-slingshot-redirect.yml`. Each builds its Worker with the destination in its config.
 1. If a deploy fails on the destination with an authorization error, add the Workers Observability permission to `CLOUDFLARE_API_TOKEN` and run it again.
 
 ## 5. Check that logs arrive

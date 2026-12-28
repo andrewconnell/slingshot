@@ -82,6 +82,10 @@ Follow-Up Actions:
 
 - ~~Verify the assumption at the first cutover in issue #5.~~ Done in issue #10.
 
+## Amendments
+
+- 2026-12-27, issue [#57](https://github.com/andrewconnell/slingshot/issues/57): the decision is unchanged. The Workers are now configured in `cloudflare.config.ts` instead of `wrangler.toml` (ADR [0032](0032-workers-are-built-and-deployed-with-the-cloudflare-cli.md)). "No routes in the Wrangler config" now reads "no `domains` and no `fetch` trigger", and `cf deploy` touches Custom Domains only when the config declares some.
+
 ## References
 
 - Issue: #2

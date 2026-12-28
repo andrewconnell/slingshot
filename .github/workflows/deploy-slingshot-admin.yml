@@ -20,9 +20,8 @@ on:
       - 'package.json'
       - 'package-lock.json'
       - 'tsconfig.base.json'
-      - 'scripts/fill-instance-ids.mts'
-      - 'scripts/fill-otel-destination.mts'
-      - 'scripts/fill-worker-vars.mts'
+      - 'scripts/check-instance-values.mts'
+      - 'scripts/instance-values.mts'
       - '.github/workflows/deploy-slingshot-admin.yml'
       - '!**/*.md'
   workflow_dispatch:
@@ -129,31 +128,26 @@ jobs:
           fi
           exit "$missing"
 
-      - name: 🧩  Fill instance ids into wrangler.toml
-        if: steps.gate.outputs.deploy == 'true'
-        env:
-          CLOUDFLARE_D1_DATABASE_ID: ${{ secrets.CLOUDFLARE_D1_DATABASE_ID }}
-          CLOUDFLARE_KV_LINKS_NAMESPACE_ID: ${{ secrets.CLOUDFLARE_KV_LINKS_NAMESPACE_ID }}
-          CLOUDFLARE_KV_OAUTH_NAMESPACE_ID: ${{ secrets.CLOUDFLARE_KV_OAUTH_NAMESPACE_ID }}
-        run: node scripts/fill-instance-ids.mts packages/admin/wrangler.toml
-
-      - name: 📡  Fill OpenTelemetry log destination
-        if: steps.gate.outputs.deploy == 'true'
-        env:
-          CLOUDFLARE_OBSERVABILITY_LOGS_DESTINATION: ${{ secrets.CLOUDFLARE_OBSERVABILITY_LOGS_DESTINATION }}
-        run: node scripts/fill-otel-destination.mts packages/admin/wrangler.toml
-
-      - name: 🧩  Fill Worker vars into wrangler.toml
+      - name: 🏗️  Build the Worker
         if: steps.gate.outputs.deploy == 'true'
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_D1_DATABASE_ID: ${{ secrets.CLOUDFLARE_D1_DATABASE_ID }}
+          CLOUDFLARE_KV_LINKS_NAMESPACE_ID: ${{ secrets.CLOUDFLARE_KV_LINKS_NAMESPACE_ID }}
+          CLOUDFLARE_KV_OAUTH_NAMESPACE_ID: ${{ secrets.CLOUDFLARE_KV_OAUTH_NAMESPACE_ID }}
+          CLOUDFLARE_OBSERVABILITY_LOGS_DESTINATION: ${{ secrets.CLOUDFLARE_OBSERVABILITY_LOGS_DESTINATION }}
           CLOUDFLARE_WORKER_ADMIN_HOSTNAME: ${{ secrets.CLOUDFLARE_WORKER_ADMIN_HOSTNAME }}
           OAUTH_GITHUB_CLIENT_ID: ${{ secrets.OAUTH_GITHUB_CLIENT_ID }}
           OAUTH_MICROSOFT_CLIENT_ID: ${{ secrets.OAUTH_MICROSOFT_CLIENT_ID }}
-        # masks each value, and the 37-character prefix Wrangler versions
-        # that print plain-text vars cut a long one to: the deploy
-        # prints the Worker's vars in the public log
-        run: node scripts/fill-worker-vars.mts packages/admin/wrangler.toml
+        # cloudflare.config.ts reads these values from the environment
+        # and the build writes them to .cloudflare/output, which the
+        # deploy step uploads. The check runs in the same step, so it
+        # sees the values the build sees. It masks each value, and the
+        # 37-character prefix the deploy cuts a long var to when it
+        # prints the Worker's bindings in the public log.
+        run: |
+          node scripts/check-instance-values.mts admin
+          npm run build -w packages/admin
 
       - name: 🔐  Write Worker secrets file
         if: steps.gate.outputs.deploy == 'true'
@@ -165,9 +159,9 @@ jobs:
         run: |
           # jq reads the values from its environment, so they never
           # appear on a command line or in the runner's process list.
-          # The allow-list is a Worker secret because Wrangler versions
-          # that print plain-text vars truncate values of 40+ characters
-          # to 37 plus "...", which exact-value masking cannot hide.
+          # The allow-list is a Worker secret because the deploy prints
+          # plain-text vars and truncates values of 40+ characters to 37
+          # plus "...", which exact-value masking cannot hide.
           # An unset provider's secret is left out, not written empty.
           umask 077
           jq -n '{
@@ -183,16 +177,16 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        # Migrations from packages/core/migrations (the config's
-        # migrations_dir) run before the deploy, so new admin code
-        # never meets an old schema. This workflow is the only place
-        # they run. The redirect Worker reads D1 with explicit column
+          CLOUDFLARE_D1_DATABASE_ID: ${{ secrets.CLOUDFLARE_D1_DATABASE_ID }}
+        # Migrations from packages/core/migrations run before the
+        # deploy, so new admin code never meets an old schema. This
+        # workflow is the only place they run. The redirect Worker reads D1 with explicit column
         # lists (LINK_SQL, DOMAIN_SQL in packages/core/src/d1.ts) and
         # deploys from the same release with no ordering, so every
         # migration is expand/contract (.claude/rules/WORKERS.md):
         # never rename or drop a column those queries read in the
         # release that stops reading it.
-        run: npx wrangler d1 migrations apply DB --remote
+        run: npx cf d1 migrations apply "$CLOUDFLARE_D1_DATABASE_ID" --dir ../core/migrations
 
       - name: 🚀  Deploy the Worker
         if: steps.gate.outputs.deploy == 'true'
@@ -200,9 +194,15 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        # no --domain: the operator attaches the hostname as a Custom
-        # Domain. The vars are already in wrangler.toml.
-        run: npx wrangler deploy --secrets-file "$RUNNER_TEMP/admin-secret-values.json"
+        # --prebuilt uploads the output of the build step.
+        # --provision=false: never create a missing database or
+        # namespace, fail instead. --force: replace the live Worker even
+        # when it was last changed outside this workflow (it is not the
+        # release gate's force input). No domains are declared, so
+        # attached Custom Domains stay as they are (ADR 0011).
+        run: >-
+          npx cf deploy --prebuilt --provision=false --force
+          --secrets-file "$RUNNER_TEMP/admin-secret-values.json"
 
       # always(), on purpose and not the gate condition: it runs even
       # when the deploy failed or the gate skipped, and rm -f is

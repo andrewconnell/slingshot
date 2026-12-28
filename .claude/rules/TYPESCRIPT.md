@@ -15,7 +15,7 @@ Every file this repo maintains is TypeScript. Git may track no `.js`, `.mjs`, `.
 
 ## Workers and library packages: `tsc --noEmit`
 
-`redirect` and `admin` are Workers bundled by Wrangler, and `core` is a library they and the CLI import, so it ships as source and is bundled into them. None of the three emits JavaScript, so `tsc` only type-checks them: `tsc --noEmit` against `@cloudflare/workers-types`, with Vitest running in the Workers pool. Nothing is emitted to `dist/`.
+`redirect` and `admin` are Workers bundled by `cf build` (Vite), and `core` is a library they and the CLI import, so it ships as source and is bundled into them. None of the three emits JavaScript, so `tsc` only type-checks them: `tsc --noEmit` against `@cloudflare/workers-types`, with Vitest running in the Workers pool. Nothing is emitted to `dist/`.
 
 The admin Worker's MCP App views are browser code in `packages/admin/apps/`. They are type-checked by `tsconfig.apps.json` (DOM libraries, no Workers types), tested by `vitest.apps.config.mts` in happy-dom, and bundled by esbuild (`build-apps.mts`, `npm run apps:build -w packages/admin`) into the gitignored `src/mcp/apps/views.gen.ts` that the Worker imports. The generated `*.gen.ts` is never committed, and nothing is emitted to `dist/`. See ADR [0021](../../docs/adrs/0021-mcp-apps-are-self-contained-views-served-by-the-admin-worker.md).
 

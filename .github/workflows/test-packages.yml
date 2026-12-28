@@ -20,6 +20,7 @@ on:
       - 'package-lock.json'
       - 'package.json'
       - 'tsconfig.base.json'
+      - 'scripts/instance-values.mts'
       - '.github/workflows/test-packages.yml'
   workflow_dispatch:
 
@@ -72,7 +73,7 @@ jobs:
       # `packages/core/**`: no file matches both folders, and `root`
       # names its three files in one brace pattern. `workflow`,
       # `lockfile` and `root` (the workspace manifest, the tsconfig
-      # every package extends, the Node pin) are not packages, and
+      # every package extends, the values the Worker configs read) are not packages, and
       # every package imports core; the split step expands all four.
       - name: 🔍  Filter changed packages
         if: github.event_name != 'workflow_dispatch'
@@ -96,7 +97,7 @@ jobs:
             lockfile:
               - 'package-lock.json'
             root:
-              - '{package.json,tsconfig.base.json}'
+              - '{package.json,tsconfig.base.json,scripts/instance-values.mts}'
             workflow:
               - '.github/workflows/test-packages.yml'
 
@@ -149,6 +150,13 @@ jobs:
         env:
           PACKAGE: ${{ matrix.package }}
         run: npm run typecheck -w "packages/$PACKAGE" --if-present
+
+      # the tests run the Worker sources, so only this step proves that
+      # `cf build` can bundle them before the deploy tries to
+      - name: 🏗️  Build (when the package has a build script)
+        env:
+          PACKAGE: ${{ matrix.package }}
+        run: npm run build -w "packages/$PACKAGE" --if-present
 
       - name: 🧪  Run tests with coverage
         env:
