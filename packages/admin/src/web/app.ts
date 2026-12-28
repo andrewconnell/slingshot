@@ -10,7 +10,7 @@ import { cors } from 'hono/cors';
 import { adminOrigin } from '../config';
 import { openApiDocument, PRODUCT_VERSION, serverCard } from '../discovery';
 import { apiError } from '../http';
-import { homeHtml, homeLinks, homeMarkdown, llmsTxt, prefersMarkdown, robotsTxt } from './home';
+import { homeHtml, homeLinks, homeMarkdown, llmsTxt, prefersMarkdown, robotsTxt, sitemapXml } from './home';
 import { authorizeErrorResponse, htmlPage, PAGE_HEADERS } from './html';
 import { registerSignInRoutes, type WebEnv } from './sign-in';
 
@@ -53,7 +53,7 @@ function registerDiscoveryRoutes(app: Hono<WebEnv>): void {
 }
 
 // The front door for agents and scanners that start at `/`: a page in
-// HTML or Markdown, llms.txt and robots.txt. Nothing per person, so
+// HTML or Markdown, llms.txt, robots.txt and sitemap.xml. Nothing per person, so
 // cacheable; the page keeps the strict page headers.
 function registerHomeRoutes(app: Hono<WebEnv>): void {
   app.get('/', (c) => {
@@ -79,8 +79,14 @@ function registerHomeRoutes(app: Hono<WebEnv>): void {
     }),
   );
   app.get('/robots.txt', (c) =>
-    c.body(robotsTxt(), 200, {
+    c.body(robotsTxt(adminOrigin(c.env)), 200, {
       'Content-Type': 'text/plain; charset=utf-8',
+      'Cache-Control': PUBLIC_CACHE,
+    }),
+  );
+  app.get('/sitemap.xml', (c) =>
+    c.body(sitemapXml(adminOrigin(c.env)), 200, {
+      'Content-Type': 'application/xml; charset=utf-8',
       'Cache-Control': PUBLIC_CACHE,
     }),
   );

@@ -135,11 +135,26 @@ describe('robots.txt', () => {
     expect(lines[0]).toBe('User-agent: *');
     for (const path of ['/api/', '/authorize', '/oauth/']) expect(lines).toContain(`Disallow: ${path}`);
     expect(lines).toContain('Allow: /');
+    expect(lines).toContain(`Sitemap: ${ORIGIN}/sitemap.xml`);
+  });
+});
+
+describe('sitemap.xml', () => {
+  it('lists the public pages, each answering 200', async () => {
+    const res = await get('/sitemap.xml');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Content-Type')).toBe('application/xml; charset=utf-8');
+    expect(res.headers.get('Cache-Control')).toBe('public, max-age=300');
+    const xml = await res.text();
+    expect(xml).toContain('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">');
+    const locs = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
+    expect(locs).toEqual([`${ORIGIN}/`, `${ORIGIN}/llms.txt`]);
+    for (const loc of locs) expect((await get(new URL(loc).pathname)).status, loc).toBe(200);
   });
 });
 
 describe('near paths', () => {
-  it.each(['/index.html', '/llms.txt/', '/robots.txt/', '/home'])('%s stays a JSON 404', async (path) => {
+  it.each(['/index.html', '/llms.txt/', '/robots.txt/', '/sitemap.xml/', '/home'])('%s stays a JSON 404', async (path) => {
     const res = await get(path);
     expect(res.status).toBe(404);
     expect(res.headers.get('Content-Type')).toContain('application/json');
