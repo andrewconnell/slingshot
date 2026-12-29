@@ -76,6 +76,25 @@ test.describe("navigation", () => {
     await expect(page.getByRole("link", { name: "Read the setup guide" })).toHaveAttribute("href", "https://github.com/andrewconnell/slingshot/blob/main/docs/setup.md");
   });
 
+  test("the header links fit on one line at the narrowest width that shows them", async ({ page, isMobile }) => {
+    test.skip(isMobile, "the section links are hidden on narrow screens");
+    await page.setViewportSize({ width: 768, height: 720 });
+    await openPage(page, "light");
+    const links = page.getByRole("navigation", { name: "Sections" }).getByRole("link");
+    await expect(links.last()).toHaveText("Support");
+    const lines = await links.evaluateAll((els) =>
+      els.map((el) => {
+        const text = document.createRange();
+        text.selectNodeContents(el);
+        return text.getClientRects().length;
+      }),
+    );
+    expect(lines).toEqual(lines.map(() => 1));
+    const clipped = await page.locator('header a[href="#top"]').evaluate((el) => [el, ...el.children].some((e) => e.scrollWidth > e.clientWidth && getComputedStyle(e).display !== "inline"));
+    expect(clipped, "the product name is cut off").toBe(false);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
+  });
+
   test("the skip link is the first tab stop and moves focus past the header", async ({ page }) => {
     await openPage(page, "light");
     await page.keyboard.press("Tab");

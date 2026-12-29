@@ -6,6 +6,8 @@ import { ThemedImage } from "./primitives";
 export interface NavItem {
   label: string;
   href: string;
+  /** Opens in a new tab. */
+  external?: boolean;
 }
 
 interface HeaderProps {
@@ -46,7 +48,8 @@ export function Header({ product, nav }: HeaderProps) {
               <li key={item.href}>
                 <a
                   href={item.href}
-                  className="inline-flex min-h-10 items-center rounded-lg px-3 text-sm font-medium text-muted transition-colors hover:bg-chip hover:text-content"
+                  {...(item.external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+                  className="inline-flex min-h-10 items-center rounded-lg px-1.5 text-sm whitespace-nowrap lg:px-3 font-medium text-muted transition-colors hover:bg-chip hover:text-content"
                 >
                   {item.label}
                 </a>
@@ -63,7 +66,8 @@ export function Header({ product, nav }: HeaderProps) {
             className="inline-flex min-h-10 items-center gap-2 rounded-lg px-2.5 text-sm font-medium text-muted transition-colors hover:bg-chip hover:text-content"
           >
             <Icon name="github" className="size-5" />
-            <span className="sr-only sm:not-sr-only">GitHub</span>
+            {/* Icon only while the section links are tight for room. */}
+            <span className="sr-only sm:not-sr-only md:sr-only lg:not-sr-only">GitHub</span>
           </a>
           <button
             type="button"
