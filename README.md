@@ -1,5 +1,7 @@
 # Slingshot
 
+[![@andrewconnell/slingshot-cli on npm](https://img.shields.io/npm/v/@andrewconnell/slingshot-cli?logo=npm&label=slingshot%2Dcli&color=0E1F43)](https://www.npmjs.com/package/@andrewconnell/slingshot-cli)
+
 Slingshot is a self-hosted shortlink service that runs on Cloudflare Workers, D1, and KV. It is open source and multi-domain, with a data model that can later hold separate customers. It is managed primarily through an MCP server, so AI agents can create and maintain links directly. It replaces a hosted shortlink service with one you own and operate on your own Cloudflare account, so you keep your links and their data. Slingshot is built and maintained by Andrew Connell.
 
 ## Status
