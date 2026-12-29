@@ -262,7 +262,7 @@ export function loadSite({ root, version: versionOverride, analytics: analyticsO
   ]);
   const url = r.url(top0, "url", "");
   if (!url.endsWith("/")) r.fail("url", "must end with /");
-  const product0 = r.obj(top0.product, "product", ["name", "tagline", "description", "version", "versionFrom", "repoUrl", "logo"]);
+  const product0 = r.obj(top0.product, "product", ["name", "tagline", "description", "version", "versionFrom", "repoUrl", "sponsorUrl", "logo"]);
   const software0 = r.obj(top0.software, "software", ["applicationCategory", "operatingSystem", "npmUrl", "marketplaceUrl", "license"]);
   if (product0.version !== undefined && product0.versionFrom !== undefined) r.fail("product", "set version or versionFrom, not both");
   const fileVersion =
@@ -344,6 +344,7 @@ export function loadSite({ root, version: versionOverride, analytics: analyticsO
       ...(version ? { version } : {}),
       ...(product1.logo !== undefined ? { logo: image(r, root, product1.logo, "product.logo") } : {}),
       repoUrl: values.repo,
+      ...(product1.sponsorUrl !== undefined ? { sponsorUrl: r.url(product1, "sponsorUrl", "product") } : {}),
     },
     hero: {
       ...(hero1.announcement !== undefined ? { announcement: r.link(hero1.announcement, "hero.announcement") } : {}),

@@ -9,7 +9,7 @@ import { QuickStart, QUICK_START_ID } from "./components/QuickStart";
 import { Screenshot } from "./components/Screenshot";
 import { UsedOn } from "./components/UsedOn";
 
-/** Header links come from the sections that have content, in page order. */
+/** Header links: the sections that have content, in page order, then the sponsor page. */
 export function buildNav(content: SiteContent): NavItem[] {
   const nav: NavItem[] = [];
   const { howItWorks, architecture, features, quickStart } = content;
@@ -17,6 +17,7 @@ export function buildNav(content: SiteContent): NavItem[] {
   if (architecture) nav.push({ label: architecture.navLabel ?? architecture.title, href: `#${ARCHITECTURE_ID}` });
   if (features) nav.push({ label: features.navLabel ?? features.title, href: `#${FEATURES_ID}` });
   if (quickStart) nav.push({ label: quickStart.navLabel ?? quickStart.title, href: `#${QUICK_START_ID}` });
+  if (content.product.sponsorUrl) nav.push({ label: "Support", href: content.product.sponsorUrl, external: true });
   return nav;
 }
 

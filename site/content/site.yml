@@ -48,6 +48,8 @@ product:
   # the version shown in the header; read from this package.json
   versionFrom: ../package.json
   repoUrl: https://github.com/andrewconnell/slingshot
+  # the header's Support link; remove it to drop the link
+  sponsorUrl: https://github.com/sponsors/andrewconnell
 
 software:
   applicationCategory: DeveloperApplication

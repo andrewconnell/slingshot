@@ -58,8 +58,8 @@ describe("App", () => {
 
   it("builds header links only for sections that exist", () => {
     expect(buildNav(minimal)).toEqual([]);
-    expect(buildNav(real).map((n) => n.href)).toEqual(["#how-it-works", "#architecture", "#features", "#quick-start"]);
-    expect(buildNav(plain).map((n) => n.href)).toEqual(["#how-it-works", "#features", "#quick-start"]);
+    expect(buildNav(real).map((n) => n.href)).toEqual(["#how-it-works", "#architecture", "#features", "#quick-start", "https://github.com/sponsors/andrewconnell"]);
+    expect(buildNav(plain).map((n) => n.href)).toEqual(["#how-it-works", "#features", "#quick-start", "https://github.com/sponsors/andrewconnell"]);
   });
 
   it("renders the sections in page order, with a header link to the architecture", () => {
@@ -98,6 +98,16 @@ describe("App", () => {
     expect(html).toContain("lg:sticky");
     expect([...html.matchAll(/<h3[^>]*>([^<]*)<\/h3>/g)].map((m) => m[1])).toEqual([real.agent!.title]);
     expect(html.indexOf('id="agent-runbook-title"')).toBeLessThan(html.indexOf("<ol"));
+  });
+
+  it("ends the header links with Support, in a new tab, only when a sponsor URL is set", () => {
+    const sponsorUrl = "https://github.com/sponsors/x";
+    const content = { ...minimal, product: { ...minimal.product, sponsorUrl } };
+    expect(buildNav(content)).toEqual([{ label: "Support", href: sponsorUrl, external: true }]);
+    const link = renderToStaticMarkup(<App content={content} />).match(/<a href="https:\/\/github\.com\/sponsors\/x"[^>]*>/)?.[0] ?? "";
+    expect(link).toContain('target="_blank"');
+    expect(link).toContain('rel="noopener noreferrer"');
+    expect(renderToStaticMarkup(<App content={minimal} />)).not.toContain("Support");
   });
 
   it("renders inline Markdown as elements, never as raw HTML", () => {
