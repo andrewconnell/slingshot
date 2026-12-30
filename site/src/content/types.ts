@@ -23,17 +23,29 @@ export interface SiteContent {
   footer: Footer;
   /**
    * The analytics the page loads. Set only when the build runs with
-   * SITE_ANALYTICS=on and at least one sink has a value, so a normal
+   * SITE_ANALYTICS=on and at least one analytics id, so a normal
    * build, the tests and the visual baselines carry no analytics at all.
    */
   analytics?: Analytics;
 }
 
-/** The analytics sinks a production build turned on, and the footer note naming them. */
+/**
+ * The analytics systems a production build turned on, one per id it was
+ * given, and the footer note about them. The ids are public by design:
+ * they ship in the page.
+ */
 export interface Analytics {
   /** Ahrefs Web Analytics data key: the `data-key` of analytics.js. */
-  ahrefsKey: string;
-  /** One footer sentence naming what is collected. Inline Markdown allowed. */
+  ahrefsKey?: string;
+  /** Cloudflare Web Analytics site token, the `token` in `data-cf-beacon`. */
+  cloudflareToken?: string;
+  /** Google Analytics 4 measurement id. Run by the shared consent script. */
+  ga4Id?: string;
+  /** Microsoft Clarity project id. Run by the shared consent script. */
+  clarityId?: string;
+  /** Application Insights, and the role that tells this site apart in it. Run by the shared consent script. */
+  appInsights?: { connectionString: string; cloudRole: string };
+  /** The footer note. A newline starts its line of links. Inline Markdown allowed. */
   privacyNote: string;
 }
 

@@ -180,11 +180,12 @@ describe("the site agrees with the repository", () => {
     }
   });
 
-  it("the analytics note's link resolves", () => {
+  it("the analytics note links the privacy policy and the cookie preferences", () => {
     // only a build with analytics on shows the note
-    const { analytics } = loadSite({ root: SITE_ROOT, analytics: { on: true } }).content;
+    const { analytics } = loadSite({ root: SITE_ROOT, analytics: { on: true, ids: { AHREFS_ANALYTICS_ID: "test-ahrefs-key" } } }).content;
     const links = linksIn(analytics?.privacyNote ?? "");
-    expect(links).toContain(`${REPO_URL}/blob/main/docs/site.md#analytics`);
+    // the consent script opens its preferences only for exactly the second address
+    expect(links).toEqual(["https://www.andrewconnell.com/pages/privacy-policy/", "https://www.andrewconnell.com/#cookie-preferences"]);
     expect(brokenLinks(links)).toEqual([]);
   });
 

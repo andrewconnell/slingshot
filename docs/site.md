@@ -33,12 +33,12 @@ GitHub Pages serves the site. The workflows that publish, scan and watch it run 
 
 `index.md` is generated from the same content as the page, so the two cannot drift. The header version comes from the root `package.json` (`product.versionFrom` in `site.yml`). The header's **Support** link points to `product.sponsorUrl`; remove that line to drop the link.
 
-The build reads three environment variables:
+The build reads these environment variables, and the analytics ids in [Analytics](#analytics):
 
 | Variable | Effect |
 | --- | --- |
 | `SITE_VERSION` | replaces the version from `product.versionFrom`, such as `v0.0.0` for the visual tests |
-| `SITE_ANALYTICS` | `on` emits the analytics configured in `site.yml`; anything else emits none ([Analytics](#analytics)) |
+| `SITE_ANALYTICS` | `on` emits the analytics whose ids are set; anything else emits none ([Analytics](#analytics)) |
 | `SITE_DIST` | builds into another folder than `dist/`; the analytics test build uses `.build/analytics-dist` |
 
 ## Edit the content
@@ -108,7 +108,7 @@ npm run test:coverage
 
 `npm run test:visual` builds `dist/` with the version pinned to `v0.0.0` (so a release changes no screenshot), then runs the Playwright suite twice in parallel: natively on macOS, and with Docker in the official `mcr.microsoft.com/playwright:v<version>-noble` container. The suite covers full-page screenshots on desktop (1280 × 720) and mobile (375 × 812) in both themes, the theme toggle and its stored pick, the pre-paint theme script, copy buttons, section links, the skip link, focus outlines, horizontal overflow, the screenshot and diagrams of each theme, the no-JavaScript page, hydration errors, the agent files, and an axe accessibility scan with no violations allowed.
 
-The runner also builds the page with analytics on (`SITE_ANALYTICS=on` and the real `site.yml` values) into `.build/analytics-dist/`, which Playwright serves on a second port for `e2e/analytics.spec.ts` alone. That spec blocks every outside request and replaces Ahrefs' `analytics.js` with a stub that records events. It checks that the tag and the footer note are there, that a visit sets no cookie and no `localStorage` or `sessionStorage` key except the page's own `theme`, and that copying, the theme toggle and an outbound click send their Ahrefs events. No screenshot is taken from that build, so analytics never change a baseline.
+The runner also builds the page with analytics on (`npm run build:analytics-test`: `SITE_ANALYTICS=on` and placeholder ids) into `.build/analytics-dist/`, which Playwright serves on a second port for `e2e/analytics.spec.ts` alone. That spec serves the page under its real host name, because the shared consent script runs nowhere else, and loads the live script from `www.andrewconnell.com`, so it needs a network. It answers the script's request for the visitor's state itself, replaces Ahrefs' `analytics.js` with a stub, and blocks everything else, so no test reports to an analytics account or the consent log. It covers a visitor who has not chosen, a yes and a no given here or on another site, the preferences link, the events, and a consent script that cannot load. No screenshot is taken from that build, so analytics never change a baseline.
 
 | Script | Runs |
 | --- | --- |
@@ -153,7 +153,7 @@ To stop deploys, scans and the monitor, set the variable to `false` or delete it
 | Workflow | Runs on | Needs the switch | Jobs |
 | --- | --- | --- | --- |
 | `test-site.yml` | PRs and pushes to `main` that touch `site/` or a [file the site is checked against](#path-filters), and by hand | no | `unit`: `npm ci`, `typecheck`, `test` and `build` in `site/` on Node 24. `visual`: builds, runs `build:analytics-test`, then `npm run test:visual:linux -- --no-build` in the official Playwright container. |
-| `site-pages.yml` | pushes to `main` that touch `site/` or a [file the site is built from](#path-filters), and by hand from `main` | yes | `build`: `typecheck` and `test`, then a build with `SITE_ANALYTICS=on`, uploaded as the Pages artifact. `deploy`: publishes it to the `github-pages` environment. `agent-checks`: calls `site-agent-checks.yml` against the live site. |
+| `site-pages.yml` | pushes to `main` that touch `site/` or a [file the site is built from](#path-filters), and by hand from `main` | yes | `build`: `typecheck` and `test`, then a build with `SITE_ANALYTICS=on` and the analytics ids, uploaded as the Pages artifact. `deploy`: publishes it to the `github-pages` environment. `agent-checks`: calls `site-agent-checks.yml` against the live site. |
 | `site-agent-checks.yml` | Mondays 14:00 UTC, by hand (input `url`), and from `site-pages.yml` after each deploy | yes | `readiness`: the IsItAgentReady scan. `afdocs`: the afdocs scan. Each writes its markdown report to the job summary and uploads its raw JSON as an artifact. |
 | `site-monitor.yml` | daily 13:17 UTC, and by hand | yes | `check`: runs `site/tools/monitor.mts --issue` against the live site ([Site monitor](#site-monitor)). |
 
@@ -236,38 +236,54 @@ node site/tools/monitor.mts https://example.com/
 
 ## Analytics
 
-The deployed page measures visits with one cookieless sink, Ahrefs Web Analytics, and asks for no consent: the analytics store nothing on the visitor's device. A tool that sets cookies, such as Microsoft Clarity or Google Analytics 4, would need a consent banner, so neither runs here.
+The deployed page uses the same analytics systems as `andrewconnell.com`, under the same rules:
 
-| Sink | What it collects | How the page loads it | Value |
+| System | Follows the cookie choice | How the page loads it | Repository variable |
 | --- | --- | --- | --- |
-| Ahrefs Web Analytics | page views (URL and title), referrers, country, city, language, browser, operating system, device and screen size, clicks on any link, and the [events](#events) below | `<script src="https://analytics.ahrefs.com/analytics.js" data-key="…" async>` in the static HTML | `analytics.ahrefsKey` in `site/content/site.yml` |
-
-Ahrefs keys web analytics by registrable domain, so `ahrefsKey` is the same key as `andrewconnell.com`'s; Ahrefs reports tell the sites apart by hostname. The key is public by design: it ships in the page.
+| Ahrefs Web Analytics | no, it stores nothing on the device | its tag in the static HTML | `AHREFS_ANALYTICS_ID` |
+| Cloudflare Web Analytics | no, it stores nothing on the device | its tag in the static HTML | `CLOUDFLARE_WEB_ANALYTICS_TOKEN` |
+| Google Analytics 4 | yes | the shared consent script | `GOOGLE_ANALYTICS_ID` |
+| Microsoft Clarity | yes | the shared consent script | `MICROSOFT_CLARITY_ID` |
+| Application Insights | only for its cookies; errors and events are sent either way | the shared consent script | `AZURE_APPINSIGHTS_CONNECTION_STRING` |
 
 This section is about visits to the product site only. The clicks that your own Slingshot counts stay in your Cloudflare account.
 
-### What Ahrefs collects on its own
+### Consent
 
-The [Ahrefs documentation](https://docs.ahrefs.com/en/web-analytics/docs/introduction) lists what the script collects. Check it again when you change `analytics.privacyNote`.
+One script, `https://www.andrewconnell.com/shared/v1/consent.js`, handles consent (ADR [0033](adrs/0033-the-site-uses-the-shared-consent-script.md)). It shows the banner and the preferences, and loads Google Analytics 4, Clarity and Application Insights to match the visitor's choice. A choice made on any `andrewconnell.com` site counts on all of them.
 
-- **Visitors:** Ahrefs counts them with a hash of the IP address, the user agent and a salt that it replaces every 24 hours. It says that it does not store the IP address.
-- **Link clicks:** the script [tracks clicks on links by itself](https://docs.ahrefs.com/en/web-analytics/docs/tracked-events), in addition to the events that the page sends.
-- **Scrolling:** the script can track it, but only with a `data-track-scroll` attribute on its tag, which this page does not set.
+- Analytics are on until the visitor says no. Before a choice, in every region, Google Analytics 4 and Clarity run and Application Insights sets its cookies, also while the banner shows.
+- Visitors in the EU, EEA or UK, or whose region is unknown, see the banner until they choose. Elsewhere, the footer's Cookie Preferences link offers the same choice.
+- A no turns Google Analytics 4 and Clarity off at once, and from the next page load they do not load and Application Insights sets no cookies.
+- A reader signed in to `andrewconnell.com` whose account holds a newer yes than this device's no is asked again, in any region.
+- The script runs only on `andrewconnell.com` sites it lists, so it does nothing in a local preview.
+- When it cannot load, the systems it runs stay off, and the rest of the page is unaffected.
+
+The footer note is `analytics.privacyNote` in `site.yml`; a blank line there starts its line of links. The script opens the preferences in place only for a link to exactly `https://www.andrewconnell.com/#cookie-preferences`.
 
 ### When the page carries analytics
 
-Only a build with `SITE_ANALYTICS=on` and a non-empty `ahrefsKey` emits anything: an empty value means not set. Of the builds that are published, `site-pages.yml` makes the only one, and it sets the variable. `npm run build:analytics-test` sets it for the browser tests. A plain local build, `npm run dev` and the visual baselines carry no analytics.
+Only a build with `SITE_ANALYTICS=on` and at least one id emits anything, and each unset id leaves its system off. The placeholder `REPLACE_THIS` counts as unset. `site-pages.yml` is the only build that sets them, and only in `andrewconnell/slingshot`, so a fork reports nothing. A local build, `npm run dev`, the unit tests and the visual baselines carry no analytics.
 
-The loader validates the `analytics` block on every build, on or off, so a bad value fails a pull request rather than the deploy. The footer note (`analytics.privacyNote`), and the same text at the end of `index.md`, appear only when analytics is on, so the page never describes analytics it does not run.
+The ids are public, since they ship in the page, but they stay out of the repository. A malformed one fails the deploy with the variable's name. The loader checks the `analytics` block of `site.yml` on every build. The footer note, and the same text at the end of `index.md`, appear only when analytics are on.
 
-### Why cookieless
+To turn a system off, delete its variable and run **Deploy site to Pages** by hand:
 
-- Ahrefs describes its web analytics as cookieless. That holds only until Ahrefs changes its script, and `e2e/analytics.spec.ts` runs a stub, not the real `analytics.js`, so recheck the live page by hand after such a change.
-- `e2e/analytics.spec.ts` asserts the page's side on every run: no cookie, and no storage key other than the page's own `theme`.
+```bash
+gh variable delete MICROSOFT_CLARITY_ID
+gh workflow run site-pages.yml
+```
+
+### What Ahrefs collects on its own
+
+The [Ahrefs documentation](https://docs.ahrefs.com/en/web-analytics/docs/introduction) lists what the script collects.
+
+- **Visitors:** Ahrefs counts them with a hash of the IP address, the user agent and a salt that it replaces every 24 hours. It says that it does not store the IP address.
+- **Link clicks:** the script [tracks clicks on links by itself](https://docs.ahrefs.com/en/web-analytics/docs/tracked-events), in addition to the events that the page sends.
 
 ### Events
 
-Every event goes through `trackEvent(name, props)` in `site/src/lib/analytics.ts`, which sends it to Ahrefs as `AhrefsAnalytics.sendEvent(name, { props })`. `trackEvent` never throws, and with no sink configured it does nothing. An event sent before the Ahrefs script loads is dropped. Properties are fixed values the code chooses, never text a visitor typed.
+Every event goes through `trackEvent(name, props)` in `site/src/lib/analytics.ts`, which sends it to Ahrefs as `AhrefsAnalytics.sendEvent(name, { props })`, and to the consent script by pushing `[name, props]` onto `window.acSiteEvents`. The script passes it to Application Insights always, and to Google Analytics 4 and Clarity only while analytics are allowed. Google Analytics 4 shows the names with `_` in place of `/`, and Clarity gets the name alone. `trackEvent` never throws, and with no sink configured it does nothing. Ahrefs drops events sent before its script loads; the consent script's wait in the array. Properties are fixed values the code chooses, never text a visitor typed.
 
 | Event | Properties | When |
 | --- | --- | --- |
@@ -287,7 +303,7 @@ A copy sends its event only when the copy worked. One delegated listener catches
 1. Replace `test/facts.test.ts` and `test/runbook.test.ts` with checks against the new project, or delete them. Update the product text that the other tests and the specs in `e2e/` expect.
 1. Replace or delete `tools/screenshot.mts`, which draws this product's stats view, and its npm script.
 1. Run `npm run diagrams`, `npm run social-image`, `npm test` and `npm run test:visual:update`, then review the new baselines.
-1. Copy the four workflows and change the URL in them, in `DEFAULT_URL` in `tools/monitor/lib.mts`, and in the two scan scripts in `scripts/`. Update the path filters, and the lists in `scripts/agent-docs/workflow.test.mts` that check them.
+1. Copy the four workflows. Change the repository name in the `SITE_ANALYTICS` line of `site-pages.yml`, or the site gets no analytics. Change the URL in the workflows, in `DEFAULT_URL` in `tools/monitor/lib.mts`, and in the two scan scripts in `scripts/`. Update the path filters, and the lists in `scripts/agent-docs/workflow.test.mts` that check them.
 1. Register the site in the project:
     - the variable `CI_SITE_DEPLOY_ENABLED`, unset until launch, and its entry in `.github/settings-names.json` when the project has that registry
     - `site` in `exclude-paths` in `release-please-config.json`, so that a site change cuts no release
@@ -295,4 +311,4 @@ A copy sends its event only when the copy worked. One delegated listener catches
     - `site/scripts/agent-readiness/*.test.mts` and `site/scripts/agent-docs/*.test.mts` in the root `test:scripts` script, and `js-yaml` in the root `devDependencies`, which `workflow.test.mts` imports
     - `site/scripts/**/*.mts` in `include` in `tsconfig.scripts.json`, which the root `typecheck:scripts` script uses
     - the workflows in `.github/workflows/actions.lock`: run `npm run actions:lock`, and never edit the file by hand
-1. Replace `analytics` in `site.yml` or remove it. The Ahrefs key in it belongs to `andrewconnell.com`: a subdomain of that domain uses the same key, and any other site needs its own, with a `privacyNote` that names what is collected.
+1. Replace or remove the `analytics` block in `site.yml`. The consent script runs only on sites it lists under `andrewconnell.com`. On any other domain, leave the Google Analytics, Clarity and Application Insights variables unset, and write a `privacyNote` that fits what runs.

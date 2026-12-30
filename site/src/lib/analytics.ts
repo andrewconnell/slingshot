@@ -1,7 +1,10 @@
 // The page's one event dispatcher. Every tracked action calls
 // trackEvent(name, props), which fans out to the sinks the build turned
-// on: today Ahrefs custom events. With no sink configured it does
-// nothing, and it never throws: analytics must never break the page.
+// on: Ahrefs custom events, sent the way andrewconnell.com's AhrefsSink
+// sends them, and the shared consent script, which passes them to GA4,
+// Clarity and App Insights as the visitor's choice allows. With no sink
+// configured it does nothing, and it never throws: analytics must never
+// break the page.
 //
 // Properties are fixed values chosen by the code (a host, a theme),
 // never text a visitor typed.
@@ -61,6 +64,28 @@ export function ahrefsSink(win: Window = window): Sink {
   };
 }
 
+type SiteEvent = [name: string, props: EventProps];
+
+declare global {
+  interface Window {
+    /** A queue until the shared consent script loads, then the script's own `push`. */
+    acSiteEvents?: { push(event: SiteEvent): unknown };
+  }
+}
+
+/**
+ * Events for the shared consent script (CONSENT_SCRIPT in
+ * generate/head.ts). The global is read on every call, because the script
+ * replaces it; an event sent before then waits in the array.
+ */
+export function siteEventsSink(win: Window = window): Sink {
+  return {
+    track(name, props) {
+      (win.acSiteEvents ??= [] as SiteEvent[]).push([name, props]);
+    },
+  };
+}
+
 const GITHUB_HOSTS = new Set(["github.com", "www.github.com"]);
 const NPM_HOSTS = new Set(["www.npmjs.com", "npmjs.com"]);
 
@@ -114,6 +139,7 @@ export function trackLinks(doc: Document, track: typeof trackEvent = trackEvent)
  */
 export function startAnalytics(config: Analytics | undefined, win: Window = window): () => void {
   if (!config) return () => {};
-  setSinks(config.ahrefsKey ? [ahrefsSink(win)] : []);
+  const consentScript = config.ga4Id || config.clarityId || config.appInsights;
+  setSinks([...(config.ahrefsKey ? [ahrefsSink(win)] : []), ...(consentScript ? [siteEventsSink(win)] : [])]);
   return trackLinks(win.document);
 }

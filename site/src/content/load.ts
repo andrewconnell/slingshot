@@ -45,15 +45,46 @@ export interface LoadOptions {
   analytics?: AnalyticsEnv | undefined;
 }
 
+/**
+ * The environment variables that carry the analytics ids, named as the
+ * repository variables the Pages deploy reads them from. Each is
+ * optional, and an unset one leaves its system off.
+ *
+ * The patterns for GA4, Clarity and App Insights accept nothing that the
+ * shared consent script would drop, because it drops a value silently.
+ */
+const ANALYTICS_IDS = {
+  AHREFS_ANALYTICS_ID: [/^[A-Za-z0-9+/=_-]{8,128}$/, "an Ahrefs data key (letters, digits, + / = _ -)"],
+  AZURE_APPINSIGHTS_CONNECTION_STRING: [
+    /^InstrumentationKey=[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12};(\S*;)?IngestionEndpoint=https:\/\/\S+$/,
+    "an App Insights connection string (InstrumentationKey=<guid>;IngestionEndpoint=https://...)",
+  ],
+  CLOUDFLARE_WEB_ANALYTICS_TOKEN: [/^[0-9a-f]{32}$/, "a Cloudflare Web Analytics token (32 lowercase hex characters)"],
+  GOOGLE_ANALYTICS_ID: [/^G-[A-Z0-9]+$/, "a GA4 measurement id (G-, then capital letters and digits)"],
+  MICROSOFT_CLARITY_ID: [/^[a-z0-9]+$/, "a Clarity project id (lowercase letters and digits)"],
+} as const satisfies Record<string, readonly [RegExp, string]>;
+
+export type AnalyticsVariable = keyof typeof ANALYTICS_IDS;
+export const ANALYTICS_VARIABLES = Object.keys(ANALYTICS_IDS) as AnalyticsVariable[];
+
 /** The build environment's part in analytics. */
 export interface AnalyticsEnv {
-  /** SITE_ANALYTICS=on. Off, the page carries no analytics whatever site.yml says. */
+  /** SITE_ANALYTICS=on. Off, the page carries no analytics whatever the ids are. */
   on: boolean;
+  /** The ids that are set, not yet validated. */
+  ids: Partial<Record<AnalyticsVariable, string>>;
 }
 
-/** Reads SITE_ANALYTICS. Only the exact value "on" turns analytics on. */
+/** Reads SITE_ANALYTICS and the ids. Only the exact value "on" turns analytics on. */
 export function analyticsEnv(env: Record<string, string | undefined>): AnalyticsEnv {
-  return { on: env.SITE_ANALYTICS?.trim() === "on" };
+  const ids: AnalyticsEnv["ids"] = {};
+  for (const name of ANALYTICS_VARIABLES) {
+    // the workflow passes an unset repository variable as an empty string,
+    // and REPLACE_THIS holds the place of an id that does not exist yet
+    const value = env[name]?.trim();
+    if (value && value !== "REPLACE_THIS") ids[name] = value;
+  }
+  return { on: env.SITE_ANALYTICS?.trim() === "on", ids };
 }
 
 type Obj = Record<string, unknown>;
@@ -199,27 +230,41 @@ function intro(r: Reader, o: Obj) {
   return { title: r.str(o, "title", ""), ...(navLabel ? { navLabel } : {}), ...(text ? { intro: text } : {}) };
 }
 
-const ANALYTICS_KEYS = ["ahrefsKey", "privacyNote"] as const;
+const ANALYTICS_KEYS = ["cloudRole", "privacyNote"] as const;
 
 /**
- * Validates the optional `analytics` block on every build, so a bad value
- * fails a pull request rather than only the deploy, and returns the sinks
- * this build turns on: none unless `env.on` and the Ahrefs key has a value.
+ * Validates the `analytics` block on every build, so a mistake in it
+ * fails a pull request rather than only the deploy, and returns what this
+ * build turns on: nothing unless `env.on` and at least one id is set.
  */
 function loadAnalytics(r: Reader, value: unknown, env: AnalyticsEnv | undefined): Analytics | undefined {
-  if (value === undefined || value === null) return undefined;
+  const ids = env?.on ? env.ids : {};
+  for (const name of ANALYTICS_VARIABLES) {
+    const id = ids[name];
+    const [pattern, shape] = ANALYTICS_IDS[name];
+    if (id !== undefined && !pattern.test(id)) throw new ContentError(`${name} must be ${shape}`);
+  }
+  const any = Object.keys(ids).length > 0;
+  if (value === undefined || value === null) {
+    // the footer note lives in the block, and the page must never run analytics it does not name
+    if (any) r.fail("analytics", "is missing, but analytics ids are set; add the block with its cloudRole and privacyNote");
+    return undefined;
+  }
   const o = r.obj(value, "analytics", ANALYTICS_KEYS);
-  // empty means "not set yet", so the file can list every key
-  const token = (key: (typeof ANALYTICS_KEYS)[number], pattern: RegExp, shape: string): string | undefined => {
-    const v = o[key];
-    if (v === undefined || v === null || v === "") return undefined;
-    if (typeof v !== "string" || !pattern.test(v)) r.fail(`analytics.${key}`, `must be ${shape}`);
-    return v;
-  };
-  const ahrefsKey = token("ahrefsKey", /^[A-Za-z0-9+/=_-]{8,128}$/, "an Ahrefs data key (letters, digits, + / = _ -)");
+  const cloudRole = r.str(o, "cloudRole", "analytics");
+  if (!/^[a-z0-9-]+$/.test(cloudRole)) r.fail("analytics.cloudRole", "must be lowercase letters, digits and hyphens");
   const privacyNote = r.str(o, "privacyNote", "analytics");
-  if (!env?.on || !ahrefsKey) return undefined;
-  return { ahrefsKey, privacyNote };
+  if (!any) return undefined;
+
+  const connectionString = ids.AZURE_APPINSIGHTS_CONNECTION_STRING;
+  return {
+    ...(ids.AHREFS_ANALYTICS_ID ? { ahrefsKey: ids.AHREFS_ANALYTICS_ID } : {}),
+    ...(ids.CLOUDFLARE_WEB_ANALYTICS_TOKEN ? { cloudflareToken: ids.CLOUDFLARE_WEB_ANALYTICS_TOKEN } : {}),
+    ...(ids.GOOGLE_ANALYTICS_ID ? { ga4Id: ids.GOOGLE_ANALYTICS_ID } : {}),
+    ...(ids.MICROSOFT_CLARITY_ID ? { clarityId: ids.MICROSOFT_CLARITY_ID } : {}),
+    ...(connectionString ? { appInsights: { connectionString, cloudRole } } : {}),
+    privacyNote,
+  };
 }
 
 export function loadSite({ root, version: versionOverride, analytics: analyticsOptions }: LoadOptions): SiteData {

@@ -37,6 +37,12 @@ Architecture decisions for Slingshot. Use the [template](0000-adr-template.md) f
 | [0031](0031-the-product-site-publishes-without-a-release-gate.md) | The product site publishes without a release gate | Accepted | `site-pages.yml`, GitHub Pages, `CI_SITE_DEPLOY_ENABLED`, switch not a gate, exception to 0003 |
 | [0032](0032-workers-are-built-and-deployed-with-the-cloudflare-cli.md) | Workers are built and deployed with the Cloudflare CLI | Accepted | `cf build`, `cf deploy --prebuilt`, `cloudflare.config.ts`, Vite, instance values from the environment |
 
+## Product site
+
+| ADR | Title | Status | Keywords |
+| --- | --- | --- | --- |
+| [0033](0033-the-site-uses-the-shared-consent-script.md) | The product site uses andrewconnell.com's shared consent script | Accepted | cookie banner, on until a no, `consent.js`, GA4, Clarity, App Insights, repository variables, `SITE_ANALYTICS`, forks |
+
 ## Conventions
 
 | ADR | Title | Status | Keywords |

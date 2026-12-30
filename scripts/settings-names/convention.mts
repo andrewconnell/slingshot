@@ -2,7 +2,7 @@
 // docs/ci-naming-conventions.md is the prose; this module is the
 // executable form. Change both together.
 
-export const PREFIXES = ['CLOUDFLARE', 'CI', 'OAUTH', 'NPM'];
+export const PREFIXES = ['CLOUDFLARE', 'CI', 'OAUTH', 'NPM', 'AHREFS', 'AZURE', 'GOOGLE', 'MICROSOFT'];
 const ENV_WORDS = ['PRODUCTION', 'PREVIEW'];
 const BANNED = ['CF', 'SLINGSHOT'];
 const ID_WORDS_ALLOWED = ['UUID', 'GUID'];
