@@ -6,6 +6,7 @@ const linkClass =
   "rounded-sm text-content underline decoration-border-strong decoration-1 underline-offset-4 transition-colors hover:decoration-accent";
 
 export function Footer({ product, footer, privacyNote }: { product: Product; footer: FooterContent; privacyNote?: string | undefined }) {
+  const [note = "", links] = privacyNote?.split("\n") ?? [];
   return (
     <footer className="border-t border-border-subtle bg-surface">
       <Container className="flex flex-col gap-8 py-12 md:flex-row md:items-start md:justify-between">
@@ -32,7 +33,12 @@ export function Footer({ product, footer, privacyNote }: { product: Product; foo
           {/* only when analytics run, so the note never claims what a build does not do */}
           {privacyNote && (
             <p className="max-w-sm pt-2 text-xs leading-relaxed [&_a]:text-content [&_a]:underline [&_a]:decoration-border-strong [&_a]:underline-offset-4">
-              <InlineText text={privacyNote} />
+              <InlineText text={note} />
+              {links && (
+                <span className="mt-2 block">
+                  <InlineText text={links} />
+                </span>
+              )}
             </p>
           )}
         </div>

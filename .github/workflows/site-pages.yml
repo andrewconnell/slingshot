@@ -78,10 +78,17 @@ jobs:
       - name: 🧪  Run unit tests
         run: npm test
 
-      # the only build that emits analytics (docs/site.md, "Analytics")
+      # the only build that emits analytics (docs/site.md, "Analytics"),
+      # and only in this repository, so a fork never reports to these
+      # accounts. An unset id arrives empty and leaves its system off
       - name: 🏗️  Build
         env:
-          SITE_ANALYTICS: 'on'
+          SITE_ANALYTICS: ${{ github.repository == 'andrewconnell/slingshot' && 'on' || 'off' }}
+          AHREFS_ANALYTICS_ID: ${{ vars.AHREFS_ANALYTICS_ID }}
+          AZURE_APPINSIGHTS_CONNECTION_STRING: ${{ vars.AZURE_APPINSIGHTS_CONNECTION_STRING }}
+          CLOUDFLARE_WEB_ANALYTICS_TOKEN: ${{ vars.CLOUDFLARE_WEB_ANALYTICS_TOKEN }}
+          GOOGLE_ANALYTICS_ID: ${{ vars.GOOGLE_ANALYTICS_ID }}
+          MICROSOFT_CLARITY_ID: ${{ vars.MICROSOFT_CLARITY_ID }}
         run: npm run build
 
       - name: 📦  Upload the Pages artifact

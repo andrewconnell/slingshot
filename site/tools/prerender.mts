@@ -39,8 +39,8 @@ async function main(): Promise<void> {
     if (!existsSync(join(dist, file))) throw new Error(`dist/${file} is missing; it belongs in public/`);
   }
   const a = data.content.analytics;
-  const sinks = a ? "Ahrefs" : "none";
-  console.log(`prerendered ${data.meta.url} (${data.content.product.version ?? "no version"}) into ${dist}; analytics: ${sinks}`);
+  const systems = a && [a.ahrefsKey && "Ahrefs", a.cloudflareToken && "Cloudflare", a.ga4Id && "GA4", a.clarityId && "Clarity", a.appInsights && "App Insights"];
+  console.log(`prerendered ${data.meta.url} (${data.content.product.version ?? "no version"}) into ${dist}; analytics: ${systems ? systems.filter(Boolean).join(", ") : "none"}`);
 }
 
 main().catch((err: unknown) => {

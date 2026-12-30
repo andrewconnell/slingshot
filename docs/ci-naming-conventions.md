@@ -6,7 +6,7 @@ Every GitHub Actions repo variable and secret follows the rules below. `.github/
 
 **R1. Shape.** `VENDOR_SERVICE[_RESOURCE]_ATTRIBUTE[_ENVIRONMENT]`, uppercase, `_` between every word: `CLIENT_ID`, never `CLIENTID`. An account-level identifier may omit the service (`CLOUDFLARE_ACCOUNT_ID`).
 
-**R2. Vendor spelled out.** `CLOUDFLARE` and `NPM`. Never `CF`, even though Cloudflare is abbreviated that way elsewhere. Never the project name `SLINGSHOT` as a prefix.
+**R2. Vendor spelled out.** `AHREFS`, `AZURE`, `CLOUDFLARE`, `GOOGLE`, `MICROSOFT` and `NPM`. Never `CF`, even though Cloudflare is abbreviated that way elsewhere. Never the project name `SLINGSHOT` as a prefix.
 
 **R3. Non-vendor namespaces.** `CI_<TOGGLE>` when the value only changes how a workflow runs (`CI_RELEASE_PLEASE_APP_CLIENT_ID`). `OAUTH_<PROVIDER>_CLIENT_ID` and `_CLIENT_SECRET` for sign-in provider apps (GitHub forbids names starting with `GITHUB_`, so the provider cannot lead). A runtime setting of a deployed service is a vendor resource attribute: `CLOUDFLARE_WORKER_ADMIN_<SETTING>` (`CLOUDFLARE_WORKER_ADMIN_HOSTNAME`).
 

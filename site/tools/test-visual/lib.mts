@@ -12,12 +12,22 @@ export const VISUAL_SITE_VERSION = "v0.0.0";
 export const ANALYTICS_TEST_DIST = ".build/analytics-dist";
 export const ANALYTICS_TEST_PORT = 4319;
 
+/** Placeholder analytics ids, by variable name. The real ones are repository variables. */
+export const ANALYTICS_TEST_IDS = {
+  AHREFS_ANALYTICS_ID: "ahrefs-test-key",
+  AZURE_APPINSIGHTS_CONNECTION_STRING: "InstrumentationKey=11111111-1111-1111-1111-111111111111;IngestionEndpoint=https://ingest.example.com/",
+  // the one 32-hex value the no-zone-ids guard allows
+  CLOUDFLARE_WEB_ANALYTICS_TOKEN: "0123456789abcdef0123456789abcdef",
+  GOOGLE_ANALYTICS_ID: "G-TEST123456",
+  MICROSOFT_CLARITY_ID: "abc123test",
+} as const;
+
 /**
  * The env for the analytics build: the Pages deploy's SITE_ANALYTICS=on
- * and the real site.yml values.
+ * with placeholder ids, which replace any in the caller's env.
  */
 export function analyticsTestEnv(): Record<string, string> {
-  return { SITE_VERSION: VISUAL_SITE_VERSION, SITE_ANALYTICS: "on", SITE_DIST: ANALYTICS_TEST_DIST };
+  return { SITE_VERSION: VISUAL_SITE_VERSION, SITE_ANALYTICS: "on", ...ANALYTICS_TEST_IDS, SITE_DIST: ANALYTICS_TEST_DIST };
 }
 
 export interface VisualOptions {

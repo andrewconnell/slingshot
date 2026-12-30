@@ -1,6 +1,8 @@
 {
   "description": "Every GitHub Actions repo variable and secret, checked by scripts/settings-names.test.mts. Convention: docs/ci-naming-conventions.md.",
   "settings": [
+    { "name": "AHREFS_ANALYTICS_ID", "kind": "var", "optional": true },
+    { "name": "AZURE_APPINSIGHTS_CONNECTION_STRING", "kind": "var", "optional": true },
     { "name": "CI_RELEASE_PLEASE_APP_CLIENT_ID", "kind": "var" },
     { "name": "CI_RELEASE_PLEASE_APP_PRIVATE_KEY", "kind": "secret", "source": "GitHub App settings > Private keys: generate a new key for the release-please GitHub App and paste the PEM" },
     { "name": "CI_DEPLOY_ENABLED", "kind": "var", "optional": true },
@@ -19,6 +21,9 @@
     { "name": "OAUTH_MICROSOFT_CLIENT_ID", "kind": "secret", "optional": true, "source": "needed for Microsoft sign-in; Microsoft Entra admin center > App registrations > the Slingshot app > Overview: the Application (client) ID" },
     { "name": "OAUTH_MICROSOFT_CLIENT_SECRET", "kind": "secret", "optional": true, "source": "needed for Microsoft sign-in; Microsoft Entra admin center > App registrations > the Slingshot app > Certificates & secrets > New client secret" },
     { "name": "CLOUDFLARE_WORKER_ADMIN_ANALYTICS_TOKEN", "kind": "secret", "source": "Cloudflare dashboard > My Profile > API Tokens > Create Custom Token: permission Account | Account Analytics | Read, scoped to the instance account; the admin Worker's roll-up reads Analytics Engine with it (ADR 0025)" },
-    { "name": "CLOUDFLARE_OBSERVABILITY_LOGS_DESTINATION", "kind": "secret", "optional": true, "source": "Cloudflare dashboard > Observability > Destinations: the name of a Logs destination (OTLP endpoint and auth header set there); unset turns OpenTelemetry log export off" }
+    { "name": "CLOUDFLARE_OBSERVABILITY_LOGS_DESTINATION", "kind": "secret", "optional": true, "source": "Cloudflare dashboard > Observability > Destinations: the name of a Logs destination (OTLP endpoint and auth header set there); unset turns OpenTelemetry log export off" },
+    { "name": "CLOUDFLARE_WEB_ANALYTICS_TOKEN", "kind": "var", "optional": true },
+    { "name": "GOOGLE_ANALYTICS_ID", "kind": "var", "optional": true },
+    { "name": "MICROSOFT_CLARITY_ID", "kind": "var", "optional": true }
   ]
 }

@@ -9,12 +9,14 @@ import {
   EVENTS,
   linkEvent,
   setSinks,
+  siteEventsSink,
   startAnalytics,
   trackEvent,
   trackLinks,
   type EventName,
   type EventProps,
 } from "../src/lib/analytics";
+import type { Analytics } from "../src/content/types";
 import { mount, stubMatchMedia } from "./dom";
 import { fullContent, realSite } from "./helpers";
 
@@ -31,6 +33,7 @@ afterEach(() => {
   setSinks([]);
   vi.restoreAllMocks();
   delete (window as { AhrefsAnalytics?: unknown }).AhrefsAnalytics;
+  delete window.acSiteEvents;
 });
 
 describe("trackEvent", () => {
@@ -75,6 +78,24 @@ describe("ahrefsSink", () => {
   });
 });
 
+describe("siteEventsSink", () => {
+  it("queues events until the consent script loads", () => {
+    const sink = siteEventsSink(window);
+    sink.track("site/theme_toggle", { theme: "dark" });
+    sink.track("site/open_llms_txt", {});
+    expect(window.acSiteEvents).toEqual([["site/theme_toggle", { theme: "dark" }], ["site/open_llms_txt", {}]]);
+  });
+
+  it("sends to whatever the consent script put in the queue's place", () => {
+    const sink = siteEventsSink(window);
+    sink.track("site/open_llms_txt", {});
+    const push = vi.fn();
+    window.acSiteEvents = { push };
+    sink.track("site/theme_toggle", { theme: "light" });
+    expect(push.mock.calls).toEqual([[["site/theme_toggle", { theme: "light" }]]]);
+  });
+});
+
 describe("linkEvent", () => {
   const cases: [string, Call | undefined][] = [
     ["llms.txt", ["site/open_llms_txt", {}]],
@@ -104,14 +125,28 @@ describe("startAnalytics", () => {
     expect(add).not.toHaveBeenCalled();
   });
 
-  it("turns on Ahrefs and listens for link clicks", () => {
-    const sendEvent = vi.fn();
-    (window as { AhrefsAnalytics?: unknown }).AhrefsAnalytics = { sendEvent };
+  it("listens for link clicks", () => {
     const add = vi.spyOn(document, "addEventListener");
     const stop = startAnalytics({ ahrefsKey: "k", privacyNote: "n" }, window);
     expect(add.mock.calls.map((c) => c[0])).toEqual(["click", "auxclick"]);
+    stop();
+  });
+
+  const appInsights = { connectionString: "cs", cloudRole: "r" };
+  it.each<[string, Omit<Analytics, "privacyNote">, { ahrefs: boolean; queue: boolean }]>([
+    ["Ahrefs", { ahrefsKey: "k" }, { ahrefs: true, queue: false }],
+    ["Cloudflare, which takes no events", { cloudflareToken: "t" }, { ahrefs: false, queue: false }],
+    ["GA4", { ga4Id: "g" }, { ahrefs: false, queue: true }],
+    ["Clarity", { clarityId: "c" }, { ahrefs: false, queue: true }],
+    ["App Insights", { appInsights }, { ahrefs: false, queue: true }],
+    ["Ahrefs and GA4", { ahrefsKey: "k", ga4Id: "g" }, { ahrefs: true, queue: true }],
+  ])("sends events where they are read: %s", (_, analytics, want) => {
+    const sendEvent = vi.fn();
+    (window as { AhrefsAnalytics?: unknown }).AhrefsAnalytics = { sendEvent };
+    const stop = startAnalytics({ ...analytics, privacyNote: "n" }, window);
     trackEvent("site/open_llms_txt");
-    expect(sendEvent).toHaveBeenCalledWith("site/open_llms_txt");
+    expect(sendEvent).toHaveBeenCalledTimes(want.ahrefs ? 1 : 0);
+    expect(window.acSiteEvents).toEqual(want.queue ? [["site/open_llms_txt", {}]] : undefined);
     stop();
   });
 });
@@ -228,15 +263,29 @@ describe("events wired to the page", () => {
 });
 
 describe("the footer privacy note", () => {
-  it("renders only when the build has analytics", () => {
-    const { content } = realSite();
-    const off = mount(<App content={content} />);
-    expect(off.container.querySelector("footer")?.textContent).not.toMatch(/without cookies/);
-    off.unmount();
-    const on = mount(<App content={{ ...content, analytics: { ahrefsKey: "k", privacyNote: "Counted [without cookies](https://example.com/)." } }} />);
-    const footer = on.container.querySelector("footer");
-    expect(footer?.textContent).toContain("Counted without cookies.");
-    expect(footer?.querySelector('a[href="https://example.com/"]')).not.toBeNull();
-    on.unmount();
+  const { content } = realSite();
+
+  it("is absent when the build has no analytics", () => {
+    const { container, unmount } = mount(<App content={content} />);
+    expect(container.querySelector("footer")?.textContent).not.toContain("Analytics on this site");
+    unmount();
+  });
+
+  it("puts the links on a line of their own, below the sentence", () => {
+    const privacyNote = "The note.\n[Privacy](https://example.com/p) [Cookie Preferences](https://www.andrewconnell.com/#cookie-preferences)";
+    const { container, unmount } = mount(<App content={{ ...content, analytics: { ahrefsKey: "k", privacyNote } }} />);
+    // the hosted script opens its dialog only for this exact href
+    const link = container.querySelector('footer a[href="https://www.andrewconnell.com/#cookie-preferences"]');
+    const line = link?.parentElement;
+    expect(line?.textContent).toBe("Privacy Cookie Preferences");
+    expect(line?.className.split(" ")).toContain("block");
+    expect(line?.parentElement?.textContent).toBe("The note.Privacy Cookie Preferences");
+    unmount();
+  });
+
+  it("is one line when the note has no links", () => {
+    const { container, unmount } = mount(<App content={{ ...content, analytics: { ahrefsKey: "k", privacyNote: "Only a note." } }} />);
+    expect(container.querySelector("footer")?.innerHTML).toContain(">Only a note.</p>");
+    unmount();
   });
 });

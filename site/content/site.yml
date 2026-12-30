@@ -119,23 +119,20 @@ footer:
     - "[Security policy]({{repo}}/blob/main/SECURITY.md)"
     - "[License]({{repo}}/blob/main/LICENSE)"
 
-# Cookieless analytics, emitted only when the build runs with
-# SITE_ANALYTICS=on (the Pages deploy sets it) and only for the sinks
-# with a value. Every other build, the tests and the visual baselines
-# carry none, and the footer note below appears only with them. See
-# docs/site.md, "Analytics".
+# Analytics, emitted only by the Pages deploy (SITE_ANALYTICS=on), and
+# only for the systems whose id is set. The ids are repository variables,
+# never values in this file. Every other build, the tests and the visual
+# baselines carry none, and the footer note below appears only with them.
+# See docs/site.md, "Analytics".
 analytics:
-  # Ahrefs Web Analytics data key. Ahrefs keys web analytics by
-  # registrable domain, so this is the andrewconnell.com key; reports
-  # tell the sites apart by hostname.
-  ahrefsKey: aDWE4nl0R5UehB//S89OJA
+  # tells this site apart in the App Insights component the project sites share
+  cloudRole: slingshot-site
+  # The blank line starts the line of links. The consent script opens its
+  # preferences in place for exactly the second link's address.
   privacyNote: >-
-    This page counts visits without cookies: Ahrefs Web Analytics
-    records the page, the referrer, country, city, language, browser,
-    operating system, device and screen size, and clicks on links, such
-    as those to GitHub and `llms.txt`, on the copy buttons and on the
-    theme switch (and the theme picked). It counts visitors with an ID
-    made from the IP address and browser, which changes every day, and
-    says it does not store the IP address. The analytics store nothing
-    on your device; only a theme you pick is saved, in local storage.
-    [What runs and why]({{repo}}/blob/main/docs/site.md#analytics).
+    Analytics on this site are only for seeing how it's used and what's
+    broken: visits, clicks, errors and session recordings. No ads, and
+    your data is never sold. You can change your choice at any time.
+
+    [Privacy](https://www.andrewconnell.com/pages/privacy-policy/)
+    [Cookie Preferences](https://www.andrewconnell.com/#cookie-preferences)

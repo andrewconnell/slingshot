@@ -19,6 +19,10 @@ test('conforming names pass', () => {
     'OAUTH_GITHUB_CLIENT_SECRET',
     'CLOUDFLARE_WORKER_ADMIN_ALLOWED_IDENTITIES',
     'CLOUDFLARE_KV_OAUTH_NAMESPACE_ID',
+    'AHREFS_ANALYTICS_ID',
+    'AZURE_APPINSIGHTS_CONNECTION_STRING',
+    'GOOGLE_ANALYTICS_ID',
+    'MICROSOFT_CLARITY_ID',
   ]) {
     assert.deepEqual(conventionViolations(n), [], n);
   }
@@ -33,7 +37,7 @@ test('shape: lowercase, single words and double underscores fail', () => {
 test('prefix must be a vendor or namespace', () => {
   assert.match(conventionViolations('UPSTREAM_CLIENT_ID_GITHUB').join(), /prefix/);
   assert.match(conventionViolations('E2E_VISUALS').join(), /prefix/);
-  assert.match(conventionViolations('AZURE_TENANT_ID').join(), /prefix/);
+  assert.match(conventionViolations('POSTHOG_PROJECT_ID').join(), /prefix/);
 });
 
 test('banned words', () => {
