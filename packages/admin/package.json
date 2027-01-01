@@ -13,16 +13,16 @@
     "test:coverage": "npm run apps:build && vitest run --coverage && vitest run --coverage -c vitest.apps.config.mts"
   },
   "devDependencies": {
-    "@cloudflare/vite-plugin": "^2.2.0",
-    "@cloudflare/vitest-plugin": "^1.13.0",
-    "@cloudflare/workers-types": "^5.20261217.1",
+    "@cloudflare/vite-plugin": "^2.2.3",
+    "@cloudflare/vitest-plugin": "^1.13.2",
+    "@cloudflare/workers-types": "^5.20261223.1",
     "@modelcontextprotocol/ext-apps": "2.2.0",
     "@types/node": "^26.6.12",
     "@vitest/coverage-istanbul": "^5.1.2",
-    "cf": "^1.2.0",
+    "cf": "^1.4.0",
     "esbuild": "^0.28.2",
     "happy-dom": "^21.0.4",
-    "vite": "^8.4.4",
+    "vite": "^8.4.6",
     "vitest": "^5.1.2"
   },
   "dependencies": {
