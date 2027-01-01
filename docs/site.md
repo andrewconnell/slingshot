@@ -2,7 +2,7 @@
 
 The one-page product site for `slingshot.andrewconnell.com` lives in [`site/`](../site/). It is its own npm package, outside the root workspace: TypeScript, Vite, React 19, Tailwind CSS v4, Vitest and Playwright. The page is prerendered to static HTML at build time and hydrated in the browser, so it reads fully without JavaScript. Nothing under `site/` ships in a Worker or in the CLI, and nothing under it cuts a release.
 
-GitHub Pages publishes the site, and visitors reach it through Cloudflare ([How the site is served](#how-the-site-is-served)). The workflows that publish, scan and watch it run only while the repository variable `CI_SITE_DEPLOY_ENABLED` is `true` ([Publishing switch](#publishing-switch)).
+GitHub Pages publishes the site, and visitors reach it through Cloudflare ([How the site is served](#how-the-site-is-served)). The workflows that publish and scan it run only while the repository variable `CI_SITE_DEPLOY_ENABLED` is `true` ([Publishing switch](#publishing-switch)).
 
 ## Layout
 
@@ -18,7 +18,7 @@ GitHub Pages publishes the site, and visitors reach it through Cloudflare ([How 
 | `site/src/components/` | The React components, one per section plus shared parts. No product text lives here. |
 | `site/src/generate/` | The head tags (the analytics tag among them), JSON-LD, `index.md`, `robots.txt` and `sitemap.xml` generators. |
 | `site/src/lib/` | Browser code: the theme, copying, and the analytics event dispatcher (`analytics.ts`). |
-| `site/tools/` | Node tooling: `prerender.mts`, `serve.mts`, `diagrams.mts`, `screenshot.mts`, `social-image.mts`, `test-visual.mts`, `build-analytics-test.mts`, and `monitor.mts`, the live-site monitor. |
+| `site/tools/` | Node tooling: `prerender.mts`, `serve.mts`, `diagrams.mts`, `screenshot.mts`, `social-image.mts`, `test-visual.mts`, and `build-analytics-test.mts`. |
 | `site/test/` | Vitest tests. `facts.test.ts` checks the site's claims against this repository, and `runbook.test.ts` checks the agent runbook. |
 | `site/e2e/` | Playwright specs and the visual baselines. |
 | `site/scripts/` | The agent-readiness and agent-docs scans that `site-agent-checks.yml` runs, and the tests for them and for the site workflows. |
@@ -176,11 +176,11 @@ echo | openssl s_client -connect andrewconnell.github.io:443 \
 
 ## CI, deploy and scans
 
-Four workflows test the site, deploy it, scan it and watch it. None of them is a required check. `release-please-config.json` excludes `site`, so a change there cuts no release.
+Three workflows test the site, deploy it and scan it. None of them is a required check. `release-please-config.json` excludes `site`, so a change there cuts no release.
 
 ### Publishing switch
 
-`site-pages.yml`, `site-agent-checks.yml` and `site-monitor.yml` do nothing unless the repository variable `CI_SITE_DEPLOY_ENABLED` is `true`. Every job in them carries the condition, so with the variable unset each run ends as skipped, not failed, and the monitor opens no issue. A fork does not inherit the variable, so it does not publish the site. `test-site.yml` ignores the switch and always tests.
+`site-pages.yml` and `site-agent-checks.yml` do nothing unless the repository variable `CI_SITE_DEPLOY_ENABLED` is `true`. Every job in them carries the condition, so with the variable unset each run ends as skipped, not failed. A fork does not inherit the variable, so it does not publish the site. `test-site.yml` ignores the switch and always tests.
 
 To publish the site:
 
@@ -194,9 +194,9 @@ To publish the site:
    gh workflow run site-pages.yml
    ```
 
-1. When GitHub has issued the certificate, select **Enforce HTTPS** in the Pages settings. Until then the scan after the deploy can fail, and the daily monitor fails and opens an issue.
+1. When GitHub has issued the certificate, select **Enforce HTTPS** in the Pages settings. Until then the scan after the deploy can fail.
 
-To stop deploys, scans and the monitor, set the variable to `false` or delete it. That does not take down a page that is already published: unpublish it in the Pages settings.
+To stop deploys and scans, set the variable to `false` or delete it. That does not take down a page that is already published: unpublish it in the Pages settings.
 
 ### Workflows
 
@@ -205,7 +205,6 @@ To stop deploys, scans and the monitor, set the variable to `false` or delete it
 | `test-site.yml` | PRs and pushes to `main` that touch `site/` or a [file the site is checked against](#path-filters), and by hand | no | `unit`: `npm ci`, `typecheck`, `test` and `build` in `site/` on Node 24. `visual`: builds, runs `build:analytics-test`, then `npm run test:visual:linux -- --no-build` in the official Playwright container. |
 | `site-pages.yml` | pushes to `main` that touch `site/` or a [file the site is built from](#path-filters), and by hand from `main` | yes | `build`: `typecheck` and `test`, then a build with `SITE_ANALYTICS=on` and the analytics ids, uploaded as the Pages artifact. `deploy`: publishes it to the `github-pages` environment. `agent-checks`: calls `site-agent-checks.yml` against the live site. |
 | `site-agent-checks.yml` | Mondays 14:00 UTC, by hand (input `url`), and from `site-pages.yml` after each deploy | yes | `readiness`: the IsItAgentReady scan. `afdocs`: the afdocs scan. Each writes its markdown report to the job summary and uploads its raw JSON as an artifact. |
-| `site-monitor.yml` | daily 13:17 UTC, and by hand | yes | `check`: runs `site/tools/monitor.mts --issue` against the live site ([Site monitor](#site-monitor)). |
 
 `site/scripts/agent-docs/workflow.test.mts` checks the switch, the write permissions and the path filters of these workflows. It fails on a new `site-*.yml` that it does not cover, and on a job in any workflow, other than `deploy` in `site-pages.yml`, with `pages: write`.
 
@@ -266,24 +265,6 @@ npm --prefix site run verify:agent-docs -- https://slingshot.andrewconnell.com/ 
 A failing check is a finding in the report, not a failed run. A scan fails only when it gets no usable result, such as no JSON from the scanner or no sitemap from the site.
 
 The tests in `site/scripts/` run on `node --test`. The root `npm run test:scripts` runs them, and the root `npm run typecheck:scripts` type-checks them, so `test-scripts.yml` covers them on every PR. Upgrading afdocs is a deliberate change: `agent-docs/report.jq` reads its JSON shape.
-
-### Site monitor
-
-`site-monitor.yml` runs `site/tools/monitor.mts` once a day. It checks that:
-
-- `/`, `llms.txt`, `index.md`, `robots.txt` and `sitemap.xml` each answer 200 directly, not through a redirect
-- the page has the headers that the shared Worker adds, and answers with markdown when the request asks for it ([How the site is served](#how-the-site-is-served)). A site on another domain skips these two
-- `http://` answers with a redirect to the same host on `https://`
-- the certificate is trusted and expires more than 14 days out. Visitors get Cloudflare's certificate, not the one that GitHub Pages issues
-
-Each check gets three attempts, 10 seconds apart. The report goes to the job summary. A failure fails the run and opens an issue titled "Product site check failed", labeled `type:bug`, or comments on the open one; the next passing run closes it with a comment. The job alone gets `issues: write`, and the workflow keeps `contents: read`.
-
-The script uses Node built-ins only, so it runs straight from the checkout with no install. Its logic is in `site/tools/monitor/lib.mts`, tested by `site/test/monitor.test.ts` under `npm test`. Run it by hand, without touching the issue:
-
-```bash
-node site/tools/monitor.mts                     # the live site
-node site/tools/monitor.mts https://example.com/
-```
 
 ## Analytics
 
@@ -354,7 +335,7 @@ A copy sends its event only when the copy worked. One delegated listener catches
 1. Replace `test/facts.test.ts` and `test/runbook.test.ts` with checks against the new project, or delete them. Update the product text that the other tests and the specs in `e2e/` expect.
 1. Replace or delete `tools/screenshot.mts`, which draws this product's stats view, and its npm script.
 1. Run `npm run diagrams`, `npm run social-image`, `npm test` and `npm run test:visual:update`, then review the new baselines.
-1. Copy the four workflows. Change the repository name in the `SITE_ANALYTICS` line of `site-pages.yml`, or the site gets no analytics. Change the URL in the workflows, in `DEFAULT_URL` in `tools/monitor/lib.mts`, and in the two scan scripts in `scripts/`. Update the path filters, and the lists in `scripts/agent-docs/workflow.test.mts` that check them.
+1. Copy the three workflows. Change the repository name in the `SITE_ANALYTICS` line of `site-pages.yml`, or the site gets no analytics. Change the URL in the workflows and in the two scan scripts in `scripts/`. Update the path filters, and the lists in `scripts/agent-docs/workflow.test.mts` that check them.
 1. Register the site in the project:
     - the variable `CI_SITE_DEPLOY_ENABLED`, unset until launch, and its entry in `.github/settings-names.json` when the project has that registry
     - `site` in `exclude-paths` in `release-please-config.json`, so that a site change cuts no release
