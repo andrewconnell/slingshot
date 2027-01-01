@@ -15,15 +15,22 @@ workflows:
     '.github/workflows/release-please.yml':
         - 'actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e'
         - 'googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc'
-    '.github/workflows/site-agent-checks.yml':
-        - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
-        - 'actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce'
-        - 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'
     '.github/workflows/site-pages.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
         - 'actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346'
         - 'actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce'
         - 'actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf'
+    '.github/workflows/site-scan-monthly.yml': []
+    '.github/workflows/site-scan-rollcall.yml':
+        - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
+        - 'actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce'
+        - 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'
+        - 'andrewconnell/agentic-rollcall@9198b8b2bdb4d6382528334508348560a687d54e'
+    '.github/workflows/site-scan-scanners.yml':
+        - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
+        - 'actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce'
+        - 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'
+        - 'andrewconnell/agentic-rollcall@9198b8b2bdb4d6382528334508348560a687d54e'
     '.github/workflows/test-packages.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
         - 'actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce'
@@ -80,6 +87,11 @@ dependencies:
         repo_id: 496012378
         uses:
             - 'actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a'
+    'andrewconnell/agentic-rollcall@9198b8b2bdb4d6382528334508348560a687d54e':
+        ref: 'v0.5.0'
+        commit: 'sha1-9198b8b2bdb4d6382528334508348560a687d54e'
+        owner_id: 2068657
+        repo_id: 1516764913
     'dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d':
         ref: 'v4.0.3'
         commit: 'sha1-ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d'

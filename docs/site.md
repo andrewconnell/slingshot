@@ -21,7 +21,6 @@ GitHub Pages publishes the site, and visitors reach it through Cloudflare ([How 
 | `site/tools/` | Node tooling: `prerender.mts`, `serve.mts`, `diagrams.mts`, `screenshot.mts`, `social-image.mts`, `test-visual.mts`, and `build-analytics-test.mts`. |
 | `site/test/` | Vitest tests. `facts.test.ts` checks the site's claims against this repository, and `runbook.test.ts` checks the agent runbook. |
 | `site/e2e/` | Playwright specs and the visual baselines. |
-| `site/scripts/` | The agent-readiness and agent-docs scans that `site-agent-checks.yml` runs, and the tests for them and for the site workflows. |
 
 ## How the build works
 
@@ -176,11 +175,11 @@ echo | openssl s_client -connect andrewconnell.github.io:443 \
 
 ## CI, deploy and scans
 
-Three workflows test the site, deploy it and scan it. None of them is a required check. `release-please-config.json` excludes `site`, so a change there cuts no release.
+Its workflows test the site, deploy it and scan it. None of them is a required check. `release-please-config.json` excludes `site`, so a change there cuts no release.
 
 ### Publishing switch
 
-`site-pages.yml` and `site-agent-checks.yml` do nothing unless the repository variable `CI_SITE_DEPLOY_ENABLED` is `true`. Every job in them carries the condition, so with the variable unset each run ends as skipped, not failed. A fork does not inherit the variable, so it does not publish the site. `test-site.yml` ignores the switch and always tests.
+`site-pages.yml` and the `site-scan-*.yml` workflows do nothing unless the repository variable `CI_SITE_DEPLOY_ENABLED` is `true`. Every job in them carries the condition, so with the variable unset each run ends as skipped, not failed. A fork does not inherit the variable, so it does not publish the site. `test-site.yml` ignores the switch and always tests.
 
 To publish the site:
 
@@ -203,10 +202,12 @@ To stop deploys and scans, set the variable to `false` or delete it. That does n
 | Workflow | Runs on | Needs the switch | Jobs |
 | --- | --- | --- | --- |
 | `test-site.yml` | PRs and pushes to `main` that touch `site/` or a [file the site is checked against](#path-filters), and by hand | no | `unit`: `npm ci`, `typecheck`, `test` and `build` in `site/` on Node 24. `visual`: builds, runs `build:analytics-test`, then `npm run test:visual:linux -- --no-build` in the official Playwright container. |
-| `site-pages.yml` | pushes to `main` that touch `site/` or a [file the site is built from](#path-filters), and by hand from `main` | yes | `build`: `typecheck` and `test`, then a build with `SITE_ANALYTICS=on` and the analytics ids, uploaded as the Pages artifact. `deploy`: publishes it to the `github-pages` environment. `agent-checks`: calls `site-agent-checks.yml` against the live site. |
-| `site-agent-checks.yml` | Mondays 14:00 UTC, by hand (input `url`), and from `site-pages.yml` after each deploy | yes | `readiness`: the IsItAgentReady scan. `afdocs`: the afdocs scan. Each writes its markdown report to the job summary and uploads its raw JSON as an artifact. |
+| `site-pages.yml` | pushes to `main` that touch `site/` or a [file the site is built from](#path-filters), and by hand from `main` | yes | `build`: `typecheck` and `test`, then a build with `SITE_ANALYTICS=on` and the analytics ids, uploaded as the Pages artifact. `deploy`: publishes it to the `github-pages` environment. `scan`: after a push, calls `site-scan-rollcall.yml` against the live site. |
+| `site-scan-monthly.yml` | the 1st of each month, 14:17 UTC, and by hand | yes | `scanners` and `rollcall`: call the two workflows below at the same time. |
+| `site-scan-scanners.yml` | by hand (input `url`), and from `site-scan-monthly.yml` | yes | `scan`: runs [Agentic Rollcall](https://github.com/andrewconnell/agentic-rollcall) against the site with three scanners that others make ([Agent scans](#agent-scans)). |
+| `site-scan-rollcall.yml` | by hand (inputs `url` and `profile`), from `site-scan-monthly.yml`, and from `site-pages.yml` after a push deploys the site | yes | `scan`: the same with Rollcall's own scanner. |
 
-`site/scripts/agent-docs/workflow.test.mts` checks the switch, the write permissions and the path filters of these workflows. It fails on a new `site-*.yml` that it does not cover, and on a job in any workflow, other than `deploy` in `site-pages.yml`, with `pages: write`.
+`scripts/site-workflows.test.mts` checks the switch, the write permissions and the path filters of these workflows. It fails on a new `site-*.yml` that it does not cover, and on a job in any workflow, other than `deploy` in `site-pages.yml`, with `pages: write`.
 
 ### Path filters
 
@@ -232,7 +233,7 @@ When the site starts to link to or read another file, add that file to both `pat
 - The concurrency group runs one deployment at a time and never cancels one in progress.
 - The custom domain is a repository Pages setting, so `site/dist` carries no `CNAME` file.
 
-The post-deploy scan is a final job in `site-pages.yml` that calls the reusable `site-agent-checks.yml`, not a `workflow_run` trigger. zizmor's `dangerous-triggers` audit reports every `workflow_run` workflow, and the reusable call scans only after a deployment the same run made, with read-only permissions.
+The post-deploy scan is a final job in `site-pages.yml` that calls the reusable `site-scan-rollcall.yml`, not a `workflow_run` trigger. zizmor's `dangerous-triggers` audit reports every `workflow_run` workflow, and the reusable call scans only after a deployment the same run made, with read-only permissions.
 
 ### Visual baselines
 
@@ -248,23 +249,19 @@ The run uses `--update-snapshots=all`, which also rewrites baselines carrying su
 
 ### Agent scans
 
-The scans run from `site/scripts/` and need no install: curl and jq are on the runner, and `npx` fetches afdocs.
+[Agentic Rollcall](https://github.com/andrewconnell/agentic-rollcall) reports how well AI agents can read the site. Two workflows run it, and each writes a scorecard to the job summary:
 
-| Script | Scanner | Output |
-| --- | --- | --- |
-| `verify-agent-readiness.sh [URL]` | [IsItAgentReady](https://isitagentready.com/) | level, every check by category, and what the next level requires (`agent-readiness/report.jq`) |
-| `verify-agent-friendly-docs.sh [URL] [afdocs flags]` | [afdocs](https://afdocs.dev/), pinned to 0.21.0 | grade, every check linked to the spec, section scores, failing pages and fixes (`agent-docs/report.jq`) |
+| Workflow | Scanners | Sends the URL to | Artifacts |
+| --- | --- | --- | --- |
+| `site-scan-scanners.yml` | [isitagentready.com](https://isitagentready.com/), [isagentready.com](https://isagentready.com/) and [afdocs](https://afdocs.dev/) | the two hosted scanners | `agentic-rollcall-three-scanners`, `report-three-scanners.html` |
+| `site-scan-rollcall.yml` | Rollcall's own scanner, with the `content` profile unless `profile` names others | no scanning service | `agentic-rollcall-own-scanner`, `report-own-scanner.html` |
 
-Both default to the live site. `JSON_OUT=<file>` keeps the readiness JSON, and `OUT_DIR=<dir>` keeps the afdocs JSON, the page list and the uncapped failing-pages list. The afdocs page list is every URL in the target's `sitemap.xml`, tagged by section (`agent-docs/build-pages.mts`), cut to an evenly spaced 50 when the sitemap is longer. Pass `--sampling` or `--urls` to let afdocs choose pages instead.
+- **Findings never fail a run or a deploy.** To leave out a rule that cannot apply to this site, add an [accept file](https://github.com/andrewconnell/agentic-rollcall#accept-a-failure-you-chose) and give it to both workflows as `accept-file`.
+- **afdocs reads every page in the sitemap.** The workflow lists the pages just before the scan, and the job fails when it cannot. Otherwise afdocs would pick a random sample, which could pass for a full audit. A run by hand for another URL uses the sample.
+- **A site that does not answer is not scanned.** The run shows a warning instead.
+- **The action is pinned** to a commit of a release, and Dependabot updates it.
 
-```bash
-npm --prefix site run verify:agent-readiness
-npm --prefix site run verify:agent-docs -- https://slingshot.andrewconnell.com/ --sampling none
-```
-
-A failing check is a finding in the report, not a failed run. A scan fails only when it gets no usable result, such as no JSON from the scanner or no sitemap from the site.
-
-The tests in `site/scripts/` run on `node --test`. The root `npm run test:scripts` runs them, and the root `npm run typecheck:scripts` type-checks them, so `test-scripts.yml` covers them on every PR. Upgrading afdocs is a deliberate change: `agent-docs/report.jq` reads its JSON shape.
+`scripts/site-scans.test.mts` checks these workflows under `npm run test:scripts`.
 
 ## Analytics
 
@@ -335,12 +332,11 @@ A copy sends its event only when the copy worked. One delegated listener catches
 1. Replace `test/facts.test.ts` and `test/runbook.test.ts` with checks against the new project, or delete them. Update the product text that the other tests and the specs in `e2e/` expect.
 1. Replace or delete `tools/screenshot.mts`, which draws this product's stats view, and its npm script.
 1. Run `npm run diagrams`, `npm run social-image`, `npm test` and `npm run test:visual:update`, then review the new baselines.
-1. Copy the three workflows. Change the repository name in the `SITE_ANALYTICS` line of `site-pages.yml`, or the site gets no analytics. Change the URL in the workflows and in the two scan scripts in `scripts/`. Update the path filters, and the lists in `scripts/agent-docs/workflow.test.mts` that check them.
+1. Copy the site workflows, and `scripts/site-workflows.test.mts` and `scripts/site-scans.test.mts`, which check them. Change the repository name in the `SITE_ANALYTICS` line of `site-pages.yml`, or the site gets no analytics. Change the URL and the repository name in the scan workflows and in `site-scans.test.mts`. Update the path filters, and the lists in `site-workflows.test.mts` that check them.
 1. Register the site in the project:
     - the variable `CI_SITE_DEPLOY_ENABLED`, unset until launch, and its entry in `.github/settings-names.json` when the project has that registry
     - `site` in `exclude-paths` in `release-please-config.json`, so that a site change cuts no release
     - an npm entry for `/site` in `.github/dependabot.yml`
-    - `site/scripts/agent-readiness/*.test.mts` and `site/scripts/agent-docs/*.test.mts` in the root `test:scripts` script, and `js-yaml` in the root `devDependencies`, which `workflow.test.mts` imports
-    - `site/scripts/**/*.mts` in `include` in `tsconfig.scripts.json`, which the root `typecheck:scripts` script uses
+    - `js-yaml` in the root `devDependencies`, which the two workflow tests import
     - the workflows in `.github/workflows/actions.lock`: run `npm run actions:lock`, and never edit the file by hand
 1. Replace or remove the `analytics` block in `site.yml`. The consent script runs only on sites it lists under `andrewconnell.com`. On any other domain, leave the Google Analytics, Clarity and Application Insights variables unset, and write a `privacyNote` that fits what runs.

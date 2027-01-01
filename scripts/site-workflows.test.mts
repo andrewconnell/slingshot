@@ -4,29 +4,19 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { load as yamlLoad } from 'js-yaml';
 
-// Guards for the four site workflows, and for who may write to Pages in
-// any workflow. js-yaml comes from the repo's root, whose
-// `npm run test:scripts` runs this file.
+// Guards for the site workflows, and for who may write to Pages in any
+// workflow. What the scans do is in site-scans.test.mts.
 
-const WORKFLOWS = resolve(import.meta.dirname, '../../../.github/workflows');
+const WORKFLOWS = resolve(import.meta.dirname, '../.github/workflows');
 
-interface Step {
-  name?: string;
-  run?: unknown;
-  shell?: string;
-}
 type Permissions = Record<string, string> | 'read-all' | 'write-all';
 interface Job {
   if?: unknown;
-  uses?: string;
   permissions?: Permissions;
-  defaults?: { run?: { shell?: string } };
-  steps?: Step[];
 }
 interface Workflow {
   on: Record<string, { paths?: string[] } | null>;
   permissions?: Permissions;
-  defaults?: { run?: { shell?: string } };
   jobs: Record<string, Job>;
 }
 
@@ -35,16 +25,16 @@ const load = (file: string) => yamlLoad(readFileSync(resolve(WORKFLOWS, file), '
 
 const TEST = 'test-site.yml';
 const PAGES = 'site-pages.yml';
-const CHECKS = 'site-agent-checks.yml';
+const SCANS = ['site-scan-monthly.yml', 'site-scan-scanners.yml', 'site-scan-rollcall.yml'];
 
 // Nothing publishes or scans the site until the owner turns
 // the switch on. Every job carries it, the reusable workflow's caller
 // too, so each run on main is a clean skip while it is off.
 const SWITCH = "vars.CI_SITE_DEPLOY_ENABLED == 'true'";
-const CONDITIONS = {
+const CONDITIONS: Record<string, string> = {
   // main only, so a dispatch from a branch cannot publish it
   [PAGES]: `${SWITCH} && github.ref == 'refs/heads/main'`,
-  [CHECKS]: SWITCH,
+  ...Object.fromEntries(SCANS.map((file) => [file, SWITCH])),
 };
 
 const workflowFiles = () => readdirSync(WORKFLOWS).filter((file) => /\.ya?ml$/.test(file));
@@ -60,7 +50,12 @@ for (const [file, condition] of Object.entries(CONDITIONS)) {
   test(`${file}: every job waits for the publishing switch`, () => {
     const jobs = Object.entries(load(file).jobs);
     assert.ok(jobs.length > 0);
-    for (const [name, job] of jobs) assert.equal(job.if, condition, `job "${name}"`);
+    // a job may add to the condition, never take from it
+    for (const [name, job] of jobs) {
+      const own = String(job.if);
+      assert.ok(own === condition || own.startsWith(`${condition} && `), `job "${name}": ${own}`);
+      assert.ok(!own.includes('||'), `job "${name}": ${own}`);
+    }
   });
 }
 
@@ -72,7 +67,7 @@ test('the site is tested whether or not it is published', () => {
 
 test('only the deploy job can write', () => {
   const writes: Record<string, string[]> = {};
-  for (const file of [TEST, PAGES, CHECKS]) {
+  for (const file of [TEST, PAGES, ...SCANS]) {
     const { permissions, jobs } = load(file);
     assert.deepEqual(permissions, { contents: 'read' }, file);
     for (const [name, job] of Object.entries(jobs)) {
@@ -97,10 +92,6 @@ test('no other job in any workflow can write to Pages', () => {
       .map(([name]) => `${file} ${name}`);
   });
   assert.deepEqual(writers, [`${PAGES} deploy`]);
-});
-
-test('the live site is scanned after each deploy', () => {
-  assert.equal(load(PAGES).jobs['agent-checks']?.uses, `./.github/workflows/${CHECKS}`);
 });
 
 // The files outside site/ that its tests check it against. A change to
@@ -133,32 +124,5 @@ test('site-pages.yml runs when a file the site is built from changes', () => {
   const paths = load(PAGES).on.push?.paths ?? [];
   for (const path of ['site/**', 'package.json', 'docs/setup.md', 'scripts/doc-includes.mts', `.github/workflows/${PAGES}`]) {
     assert.ok(paths.includes(path), `push paths miss ${path}`);
-  }
-});
-
-// A `run:` step with no `shell:` runs as `bash -e {0}`, which has no
-// pipefail: piping a scan through `tee` would swallow the script's
-// exit 1 (bad sitemap, non-JSON scanner output) and turn the run
-// green. Only an explicit `shell: bash` adds `-o pipefail`, and
-// actionlint does not flag its absence.
-test('every piped run step declares shell: bash so pipefail applies', () => {
-  const wf = load(CHECKS);
-  const piped = Object.values(wf.jobs).flatMap((job) =>
-    (job.steps ?? [])
-      .filter((step) => typeof step.run === 'string' && /\|\s*tee\b/.test(step.run))
-      .map((step) => ({ step, shell: step.shell ?? job.defaults?.run?.shell ?? wf.defaults?.run?.shell })),
-  );
-  assert.equal(piped.length, 2, 'expected both scan steps to pipe through tee');
-  for (const { step, shell } of piped) {
-    assert.equal(shell, 'bash', `step "${step.name}" needs shell: bash`);
-  }
-});
-
-test('each scan runs its own script', () => {
-  const runs = Object.values(load(CHECKS).jobs)
-    .flatMap((job) => job.steps ?? [])
-    .map((step) => (typeof step.run === 'string' ? step.run : ''));
-  for (const script of ['verify-agent-readiness.sh', 'verify-agent-friendly-docs.sh']) {
-    assert.ok(runs.some((r) => r.includes(`bash site/scripts/${script}`)), `no step runs ${script}`);
   }
 });
