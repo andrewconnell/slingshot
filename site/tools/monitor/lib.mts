@@ -22,8 +22,8 @@ export interface Response {
   status: number;
   headers: { get(name: string): string | null };
 }
-/** fetch, narrowed to what the checks use. Never follows redirects. */
-export type Fetcher = (url: string) => Promise<Response>;
+/** fetch, narrowed to what the checks use. Never follows redirects. `accept` is the Accept header. */
+export type Fetcher = (url: string, accept?: string) => Promise<Response>;
 /** The certificate's notAfter for a host. */
 export type CertReader = (host: string) => Promise<Date>;
 export type Sleep = (ms: number) => Promise<void>;
@@ -60,6 +60,45 @@ export function checkStatus(fetcher: Fetcher, url: string, options?: RetryOption
     return { name, ok: res.status === 200, detail: `HTTP ${res.status}${where ? ` to ${where}` : ""}` };
   }, options).then((c) => ({ ...c, name }));
 }
+
+/** What the shared Worker in front of the site adds to a page. See docs/site.md, "How the site is served". */
+const PAGE_HEADERS: readonly (readonly [name: string, expected: RegExp])[] = [
+  ["strict-transport-security", /max-age=[1-9]/],
+  ["x-content-type-options", /^nosniff$/],
+  ["x-frame-options", /^DENY$/],
+  ["referrer-policy", /^strict-origin-when-cross-origin$/],
+  ["link", /\/index\.md>.*\/llms\.txt>/],
+  ["vary", /(^|,)\s*accept\s*(,|$)/i],
+];
+
+/** The headers that are missing or wrong. The content policy counts while it is report-only, and once it is enforced. */
+function wrongHeaders(headers: { get(name: string): string | null }): string[] {
+  const wrong = PAGE_HEADERS.filter(([name, expected]) => !expected.test(headers.get(name) ?? "")).map(([name]) => name);
+  const policy = headers.get("content-security-policy") ?? headers.get("content-security-policy-report-only") ?? "";
+  return policy.includes("'nonce-") ? wrong : [...wrong, "content-security-policy"];
+}
+
+/** The page has every header that the shared Worker adds. */
+export function checkHeaders(fetcher: Fetcher, url: string, options?: RetryOptions): Promise<Check> {
+  const name = `Response headers of ${url}`;
+  return retry(async () => {
+    const wrong = wrongHeaders((await fetcher(url)).headers);
+    return { name, ok: wrong.length === 0, detail: wrong.length === 0 ? "all present" : `missing or wrong: ${wrong.join(", ")}` };
+  }, options).then((c) => ({ ...c, name }));
+}
+
+/** The page answers with its markdown when the request asks for it. */
+export function checkMarkdown(fetcher: Fetcher, url: string, options?: RetryOptions): Promise<Check> {
+  const name = `GET ${url} as markdown`;
+  return retry(async () => {
+    const res = await fetcher(url, "text/markdown");
+    const type = res.headers.get("content-type") ?? "no Content-Type";
+    return { name, ok: res.status === 200 && type.startsWith("text/markdown"), detail: `HTTP ${res.status}, ${type}` };
+  }, options).then((c) => ({ ...c, name }));
+}
+
+/** The shared Worker serves the andrewconnell.com project sites, not a copy of the site on another domain. */
+const behindSharedWorker = (url: string): boolean => new URL(url).hostname.endsWith(".andrewconnell.com");
 
 /** http:// answers with a permanent redirect to the same host on https://. */
 export function checkHttpsRedirect(fetcher: Fetcher, siteUrl: string, options?: RetryOptions): Promise<Check> {
@@ -108,6 +147,10 @@ export async function runChecks(siteUrl: string, deps: MonitorDeps): Promise<Che
   const base = siteUrl.endsWith("/") ? siteUrl : `${siteUrl}/`;
   const checks: Check[] = [];
   for (const path of PATHS) checks.push(await checkStatus(deps.fetcher, new URL(path, base).href, deps.retry));
+  if (behindSharedWorker(base)) {
+    checks.push(await checkHeaders(deps.fetcher, base, deps.retry));
+    checks.push(await checkMarkdown(deps.fetcher, base, deps.retry));
+  }
   checks.push(await checkHttpsRedirect(deps.fetcher, base, deps.retry));
   checks.push(await checkCertificate(deps.readCert, base, deps.now, deps.retry));
   return checks;

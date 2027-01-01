@@ -41,6 +41,8 @@ docs/              documentation, specs, and ADRs (docs/adrs/)
 
 The product site in `site/` has its own lockfile and commands, which the root `npm install`, `typecheck` and `test` do not cover: run them in `site/`. Its page copies blocks of `docs/setup.md` into `llms.txt`. See [`docs/site.md`](docs/site.md).
 
+The product site's response headers, its content policy and its markdown answers come from a Cloudflare Worker shared by the project sites, not from this repo. Never try to set a header in `site/`. Before you add a third-party host to the site, have it added to the shared content policy. See [`docs/site.md`](docs/site.md#how-the-site-is-served).
+
 Naming is uniform: folder `packages/<name>`, npm package `@andrewconnell/slingshot-<name>`, Cloudflare Worker `slingshot-<name>`. See ADR [0009](docs/adrs/0009-naming-conventions.md).
 
 ## Rules

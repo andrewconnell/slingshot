@@ -2,7 +2,7 @@
 
 The one-page product site for `slingshot.andrewconnell.com` lives in [`site/`](../site/). It is its own npm package, outside the root workspace: TypeScript, Vite, React 19, Tailwind CSS v4, Vitest and Playwright. The page is prerendered to static HTML at build time and hydrated in the browser, so it reads fully without JavaScript. Nothing under `site/` ships in a Worker or in the CLI, and nothing under it cuts a release.
 
-GitHub Pages serves the site. The workflows that publish, scan and watch it run only while the repository variable `CI_SITE_DEPLOY_ENABLED` is `true` ([Publishing switch](#publishing-switch)).
+GitHub Pages publishes the site, and visitors reach it through Cloudflare ([How the site is served](#how-the-site-is-served)). The workflows that publish, scan and watch it run only while the repository variable `CI_SITE_DEPLOY_ENABLED` is `true` ([Publishing switch](#publishing-switch)).
 
 ## Layout
 
@@ -124,6 +124,56 @@ To refresh the baselines after an intended visual change:
 1. Look at the changed PNGs before you commit them.
 1. Run `npm run test:visual` to confirm both platforms pass.
 
+## How the site is served
+
+```text
+browser or agent -> Cloudflare -> shared Worker -> GitHub Pages
+```
+
+GitHub Pages holds the files, but it sends fixed response headers and ignores `Accept`. One Cloudflare Worker in front of all the `andrewconnell.com` project sites adds what is missing ([ADR 0034](adrs/0034-response-headers-come-from-a-shared-worker.md)). It is not in this repo, and a deploy of the site needs no Cloudflare token.
+
+| Header | On | Value |
+| --- | --- | --- |
+| `Strict-Transport-Security`, `X-Content-Type-Options` | everything | one year; `nosniff`. Cloudflare sends these two for the whole domain. |
+| `Content-Security-Policy-Report-Only` | pages | one policy for all the project sites, with a new nonce for each response. It becomes `Content-Security-Policy` once its reports are clean. |
+| `X-Frame-Options` | pages | `DENY` |
+| `Referrer-Policy` | pages and their markdown | `strict-origin-when-cross-origin` |
+| `Link` | pages | the page's `index.md` and `/llms.txt` |
+| `Vary` | pages and their markdown | `Accept` |
+| `Cache-Control` | everything | `private, no-cache` for HTML, `max-age=600` for other files |
+
+A client that prefers `text/markdown` gets the page's `index.md` at the page's own address. A page without one gets HTML.
+
+### What a change to the site must take into account
+
+- **Response headers** belong in the shared Worker. Do not add a `_headers` file or a `<meta>` policy: GitHub Pages ignores the first, and the second adds a policy on top of the Worker's.
+- **A new third-party host**, for a script, a style, an image, a font, a frame or a call, needs a change to the shared policy first. Once the policy is enforced, the browser blocks a host that it does not list.
+- **An inline script** needs nothing. The Worker puts the nonce on every `<script>` in the page.
+- **Each page needs an `index.md` beside it.** The build writes it.
+- **The custom domain** stays set in this repository's Pages settings. The Worker reads the site from GitHub Pages under that name.
+- **A local preview** sends none of these headers.
+
+### When the site breaks
+
+| Problem | What to do |
+| --- | --- |
+| A page has the wrong content | It is the site. Fix it here and deploy. |
+| The console shows a blocked resource | It is the policy. Have the host added to it, or the policy set back to report-only. |
+| A header or the markdown is wrong, or several project sites fail at once | It is the Worker. Have its last change reverted. |
+
+To take the site off Cloudflare, the owner of the domain sets its DNS record back to DNS only. Visitors then reach GitHub Pages directly, without the headers.
+
+> [!WARNING]
+> Check GitHub's own certificate for the site first. Browsers that have visited refuse the site for a year without a valid one, and GitHub may not renew it while the record goes through Cloudflare. When it is no longer valid, leave the record as it is and have the Worker fixed or taken out of the path instead.
+
+This shows the dates of GitHub's certificate. The name is the one that GitHub Pages answers for:
+
+```bash
+echo | openssl s_client -connect andrewconnell.github.io:443 \
+  -servername slingshot.andrewconnell.com 2>/dev/null |
+  openssl x509 -noout -subject -enddate
+```
+
 ## CI, deploy and scans
 
 Four workflows test the site, deploy it, scan it and watch it. None of them is a required check. `release-please-config.json` excludes `site`, so a change there cuts no release.
@@ -135,7 +185,7 @@ Four workflows test the site, deploy it, scan it and watch it. None of them is a
 To publish the site:
 
 1. In the repository's **Settings** > **Pages**, set the source to **GitHub Actions** and the custom domain to `slingshot.andrewconnell.com`.
-1. Add the DNS record: a `CNAME` from that name to `<owner>.github.io`, not proxied through Cloudflare, so that GitHub can issue and renew the certificate.
+1. Add the DNS record: a `CNAME` from that name to `<owner>.github.io`, not proxied through Cloudflare, so that GitHub can issue and renew the certificate. The record of `slingshot.andrewconnell.com` went through Cloudflare after its certificate was issued ([How the site is served](#how-the-site-is-served)).
 1. Beside the `CNAME`, add the DNS-AID record `_index._agents.slingshot`, which lets an agent find the site from DNS. It is an SVCB record with the value `1 slingshot.andrewconnell.com. alpn="h2" port=443`. The [CLI's records](../packages/cli/README.md#agent-discovery-records) have other values because they are for a shortlink domain, not for this site.
 1. Turn the switch on, then deploy. Setting the variable starts no run by itself.
 
@@ -219,11 +269,12 @@ The tests in `site/scripts/` run on `node --test`. The root `npm run test:script
 
 ### Site monitor
 
-GitHub Pages issues and renews the custom domain's TLS certificate itself, and a renewal can fail silently, for example if the `CNAME` is ever proxied through Cloudflare. `site-monitor.yml` runs `site/tools/monitor.mts` once a day. It checks that:
+`site-monitor.yml` runs `site/tools/monitor.mts` once a day. It checks that:
 
 - `/`, `llms.txt`, `index.md`, `robots.txt` and `sitemap.xml` each answer 200 directly, not through a redirect
+- the page has the headers that the shared Worker adds, and answers with markdown when the request asks for it ([How the site is served](#how-the-site-is-served)). A site on another domain skips these two
 - `http://` answers with a redirect to the same host on `https://`
-- the certificate is trusted and expires more than 14 days out
+- the certificate is trusted and expires more than 14 days out. Visitors get Cloudflare's certificate, not the one that GitHub Pages issues
 
 Each check gets three attempts, 10 seconds apart. The report goes to the job summary. A failure fails the run and opens an issue titled "Product site check failed", labeled `type:bug`, or comments on the open one; the next passing run closes it with a comment. The job alone gets `issues: write`, and the workflow keeps `contents: read`.
 
