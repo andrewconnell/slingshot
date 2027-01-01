@@ -1,0 +1,29 @@
+name: Scan site monthly
+
+# Scans the live project site once a month in both modes at the same
+# time: with the three scanners, and with Rollcall's own. Each scan is a
+# workflow of its own that also runs by hand, so this one holds only the
+# schedule. The own scanner also runs after a deploy (site-pages.yml).
+#
+# Every scan skips unless the repository variable CI_SITE_DEPLOY_ENABLED
+# is `true` (docs/site.md, "Publishing switch").
+
+on:
+  schedule:
+    # the 1st, 14:17 UTC: off the hour, when scheduled runs queue longest
+    - cron: '17 14 1 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scanners:
+    name: Three scanners
+    if: vars.CI_SITE_DEPLOY_ENABLED == 'true'
+    uses: ./.github/workflows/site-scan-scanners.yml
+
+  rollcall:
+    name: Own scanner
+    if: vars.CI_SITE_DEPLOY_ENABLED == 'true'
+    uses: ./.github/workflows/site-scan-rollcall.yml

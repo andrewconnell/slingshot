@@ -1,0 +1,122 @@
+name: Scan site (three scanners)
+
+# Scans the live project site with the three scanners that others make,
+# through the Agentic Rollcall action: the scorecard goes to the job
+# summary and the report files are kept as an artifact. Runs by hand,
+# and once a month from site-scan-monthly.yml.
+#
+# The site's URL goes to the two hosted scanners. afdocs reads every
+# page in the sitemap.
+#
+# Findings are reported, not gated: the step sets no `fail-on`, and an
+# unavailable scanner never fails the action. A site that does not
+# answer is not scanned: the report would list failures that are not
+# real, and the hosted scanners may publish them.
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: URL to scan
+        default: https://slingshot.andrewconnell.com/
+        type: string
+  workflow_call:
+    inputs:
+      url:
+        description: URL to scan
+        default: https://slingshot.andrewconnell.com/
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  # an emptied input falls back to the live site
+  URL: ${{ inputs.url || 'https://slingshot.andrewconnell.com/' }}
+
+jobs:
+  scan:
+    name: Scan with the three scanners
+    # a fork would scan the original site, not its own, and an
+    # unpublished site is not scanned
+    if: vars.CI_SITE_DEPLOY_ENABLED == 'true' && github.repository == 'andrewconnell/slingshot'
+    runs-on: ubuntu-latest
+    # afdocs alone is given 45 minutes
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repo codebase
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # no install: the action is a bundle
+      - name: 🔧  Setup Node v24
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.x'
+          package-manager-cache: false
+
+      # curl also checks the TLS certificate, which GitHub Pages issues
+      # some time after the domain is set
+      - name: 🩺  Wait for the site to answer
+        id: site
+        run: |
+          if curl -fsSL -o /dev/null --max-time 30 --retry 10 --retry-delay 15 --retry-all-errors "$URL"; then
+            echo "up=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::${URL} did not answer, so it was not scanned."
+          fi
+
+      # without a list afdocs picks a random sample of the pages. This
+      # fails the job rather than let a sample pass for the whole site. A
+      # run by hand for another URL keeps the sample
+      - name: 🗺️  List every page for afdocs
+        id: pages
+        if: steps.site.outputs.up == 'true' && env.URL == 'https://slingshot.andrewconnell.com/'
+        run: |
+          pages="$(curl -fsSL --max-time 30 --retry 3 "${URL}sitemap.xml" | grep -o '<loc>[^<]*</loc>' | sed -E 's|^<loc>(.*)</loc>$|  - "\1"|')"
+          {
+            echo "url: \"${URL}\""
+            echo 'pages:'
+            echo "$pages"
+            echo 'options:'
+            # afdocs tests 50 links by default
+            echo '  maxLinksToTest: 2000'
+          } | tee afdocs-config.yml
+          echo 'config=afdocs-config.yml' >> "$GITHUB_OUTPUT"
+
+      - name: ✅  Scan the site
+        if: steps.site.outputs.up == 'true'
+        uses: andrewconnell/agentic-rollcall@9198b8b2bdb4d6382528334508348560a687d54e # v0.5.0
+        with:
+          urls: ${{ env.URL }}
+          scanners: isitagentready,isagentready,afdocs
+          afdocs-config: ${{ steps.pages.outputs.config }}
+
+      - name: 💾  Keep the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          # site-scan-monthly.yml runs both scans in one run, where two
+          # artifacts cannot share a name
+          name: agentic-rollcall-three-scanners
+          path: agentic-rollcall/
+          if-no-files-found: warn
+
+      # an artifact without a zip takes the name of its file
+      - name: 🏷️  Name the readable report after the scan
+        if: always() && steps.site.outputs.up == 'true'
+        run: cp agentic-rollcall/report.html report-three-scanners.html
+
+      # one file and no zip, so it opens in the browser from the run
+      - name: 📄  Keep the readable report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: report-three-scanners.html
+          archive: false
+          if-no-files-found: warn

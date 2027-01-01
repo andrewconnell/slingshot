@@ -24,9 +24,7 @@
     "test:visual:darwin": "node tools/test-visual.mts --platform darwin",
     "test:visual:darwin:update": "node tools/test-visual.mts --platform darwin --update",
     "test:visual:linux": "node tools/test-visual.mts --platform linux",
-    "test:visual:linux:update": "node tools/test-visual.mts --platform linux --update",
-    "verify:agent-readiness": "bash scripts/verify-agent-readiness.sh",
-    "verify:agent-docs": "bash scripts/verify-agent-friendly-docs.sh"
+    "test:visual:linux:update": "node tools/test-visual.mts --platform linux --update"
   },
   "dependencies": {
     "react": "19.3.1",

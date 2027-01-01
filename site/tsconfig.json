@@ -17,5 +17,5 @@
     "noEmit": true
   },
   "include": ["src", "test", "e2e", "tools", "*.mts"],
-  "exclude": ["scripts/agent-readiness/**", "scripts/agent-docs/**", "node_modules", "dist", ".build"]
+  "exclude": ["node_modules", "dist", ".build"]
 }

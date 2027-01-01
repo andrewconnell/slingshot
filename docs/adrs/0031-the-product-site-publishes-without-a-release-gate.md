@@ -58,13 +58,13 @@ The product site in `site/` deploys from the same repo as the Workers. Every Wor
 | Rationale | The site is not part of the released product, so a product release has no reason to hold it |
 | Rejected Alternatives | Option 2: while a version bump is pending, a change to the site waits for a release that it is not part of. Option 3: it always waits for one |
 | Key Assumptions | Release PRs are merged promptly, as ADR [0003](0003-release-gated-deploys.md) also assumes |
-| Implementation Outline | `.github/workflows/site-pages.yml`, `CI_SITE_DEPLOY_ENABLED` in `.github/settings-names.json`, `site/scripts/agent-docs/workflow.test.mts` |
+| Implementation Outline | `.github/workflows/site-pages.yml`, `CI_SITE_DEPLOY_ENABLED` in `.github/settings-names.json`, `scripts/site-workflows.test.mts` |
 | Approval | 2026-12-27 |
 
 The rules:
 
 - **No gate.** `site-pages.yml` does not run `check-pending-release`. The Worker deploys keep the gate.
-- **The switch.** Every job in `site-pages.yml` and `site-agent-checks.yml` runs only while `CI_SITE_DEPLOY_ENABLED` is `true`. It is a switch and not a gate: it turns publishing on or off, and never asks whether a release is pending.
+- **The switch.** Every job in `site-pages.yml` and the scan workflows (`site-scan-*.yml` since 2027-01-01, `site-agent-checks.yml` before) runs only while `CI_SITE_DEPLOY_ENABLED` is `true`. It is a switch and not a gate: it turns publishing on or off, and never asks whether a release is pending.
 - **Tests before the deploy.** `site-pages.yml` type-checks and tests the site before it publishes. `test-site.yml` is path-filtered, so it cannot be a required check (ADR [0006](0006-tests-gate-prs-not-deploys.md)).
 
 ## Consequences

@@ -22,7 +22,7 @@ Every change that adds or alters behavior ships with tests. Tests gate pull requ
 npm install
 npm run typecheck          # workspace packages
 npm test                   # workspace package tests
-npm run typecheck:scripts  # scripts/**/*.mts and site/scripts/**/*.mts
+npm run typecheck:scripts  # scripts/**/*.mts
 npm run test:scripts       # guard tests and tooling tests
 npm run lint:workflows     # actionlint
 npm run lint:workflows:security  # zizmor
@@ -32,7 +32,7 @@ The product site in `site/` is its own npm package with its own checks. See [`do
 
 ## Repo guards
 
-`npm run test:scripts` runs the guard scripts in `scripts/`, and the tests of the product site's scans and workflows in `site/scripts/`. Each guard fails the build on a specific mistake:
+`npm run test:scripts` runs the guard scripts in `scripts/`. Each guard fails the build on a specific mistake:
 
 | Guard | Fails when |
 | --- | --- |
@@ -46,7 +46,8 @@ The product site in `site/` is its own npm package with its own checks. See [`do
 | `which-units.mts` | the release config points at a path that does not exist (`--check-paths`) |
 | `release-title-pattern.test.mts` | the release PR title pattern cannot round-trip through release-please's parser |
 | `package-tests-coverage.test.mts` | a workspace package is missing from the package tests workflow |
-| `workflow.test.mts` (in `site/scripts/agent-docs/`) | a job in a `site-*.yml` workflow does not wait for `CI_SITE_DEPLOY_ENABLED`, a new `site-*.yml` is not covered, a job in any workflow other than the site's `deploy` has `pages: write`, or a site path filter misses a file the site depends on |
+| `site-scans.test.mts` | a scan of the product site does not run monthly or after a deploy, fails a run on its findings, or reads only a sample of the pages with afdocs |
+| `site-workflows.test.mts` | a job in a `site-*.yml` workflow does not wait for `CI_SITE_DEPLOY_ENABLED`, a new `site-*.yml` is not covered, a job in any workflow other than the site's `deploy` has `pages: write`, or a site path filter misses a file the site depends on |
 
 After changing any `uses:` line or adding a workflow, run `npm run actions:lock` and commit the lockfile. See `CLAUDE.md` for the action pin and lockfile rules.
 
