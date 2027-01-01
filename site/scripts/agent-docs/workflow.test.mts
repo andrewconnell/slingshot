@@ -36,9 +36,8 @@ const load = (file: string) => yamlLoad(readFileSync(resolve(WORKFLOWS, file), '
 const TEST = 'test-site.yml';
 const PAGES = 'site-pages.yml';
 const CHECKS = 'site-agent-checks.yml';
-const MONITOR = 'site-monitor.yml';
 
-// Nothing publishes, scans or watches the site until the owner turns
+// Nothing publishes or scans the site until the owner turns
 // the switch on. Every job carries it, the reusable workflow's caller
 // too, so each run on main is a clean skip while it is off.
 const SWITCH = "vars.CI_SITE_DEPLOY_ENABLED == 'true'";
@@ -46,7 +45,6 @@ const CONDITIONS = {
   // main only, so a dispatch from a branch cannot publish it
   [PAGES]: `${SWITCH} && github.ref == 'refs/heads/main'`,
   [CHECKS]: SWITCH,
-  [MONITOR]: SWITCH,
 };
 
 const workflowFiles = () => readdirSync(WORKFLOWS).filter((file) => /\.ya?ml$/.test(file));
@@ -72,9 +70,9 @@ test('the site is tested whether or not it is published', () => {
   for (const [name, job] of Object.entries(jobs)) assert.equal(job.if, undefined, `job "${name}"`);
 });
 
-test('only the deploy and monitor jobs can write', () => {
+test('only the deploy job can write', () => {
   const writes: Record<string, string[]> = {};
-  for (const file of [TEST, PAGES, CHECKS, MONITOR]) {
+  for (const file of [TEST, PAGES, CHECKS]) {
     const { permissions, jobs } = load(file);
     assert.deepEqual(permissions, { contents: 'read' }, file);
     for (const [name, job] of Object.entries(jobs)) {
@@ -84,7 +82,6 @@ test('only the deploy and monitor jobs can write', () => {
   }
   assert.deepEqual(writes, {
     [`${PAGES} deploy`]: ['id-token: write', 'pages: write'],
-    [`${MONITOR} check`]: ['issues: write'],
   });
 });
 

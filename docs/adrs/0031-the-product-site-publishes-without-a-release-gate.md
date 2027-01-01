@@ -64,7 +64,7 @@ The product site in `site/` deploys from the same repo as the Workers. Every Wor
 The rules:
 
 - **No gate.** `site-pages.yml` does not run `check-pending-release`. The Worker deploys keep the gate.
-- **The switch.** Every job in `site-pages.yml`, `site-agent-checks.yml` and `site-monitor.yml` runs only while `CI_SITE_DEPLOY_ENABLED` is `true`. It is a switch and not a gate: it turns publishing on or off, and never asks whether a release is pending.
+- **The switch.** Every job in `site-pages.yml` and `site-agent-checks.yml` runs only while `CI_SITE_DEPLOY_ENABLED` is `true`. It is a switch and not a gate: it turns publishing on or off, and never asks whether a release is pending.
 - **Tests before the deploy.** `site-pages.yml` type-checks and tests the site before it publishes. `test-site.yml` is path-filtered, so it cannot be a required check (ADR [0006](0006-tests-gate-prs-not-deploys.md)).
 
 ## Consequences

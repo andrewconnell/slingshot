@@ -109,7 +109,7 @@ The redirect deploy never applies D1 migrations: `deploy-slingshot-admin.yml` ow
 | --- | --- | --- |
 | `CI_DEPLOY_ENABLED` | variable | Set to `true` to let the Worker deploy workflows run. Optional: unset skips the deploy job. |
 | `CI_NPM_PUBLISH_ENABLED` | variable | Set to `true` to let the CLI publish workflow run. Optional: unset skips the publish job. Set it once the npm trusted publisher is configured. |
-| `CI_SITE_DEPLOY_ENABLED` | variable | Set to `true` to let the product site's deploy, scan and monitor workflows run. Optional: unset skips every job in them ([`site.md`](site.md#publishing-switch)). |
+| `CI_SITE_DEPLOY_ENABLED` | variable | Set to `true` to let the product site's deploy and scan workflows run. Optional: unset skips every job in them ([`site.md`](site.md#publishing-switch)). |
 | `CLOUDFLARE_ACCOUNT_ID` | secret | The Cloudflare account that hosts the Workers. `cf` reads it in both deploys, and it is also a var of the admin Worker, for the Analytics Engine SQL API. |
 | `CLOUDFLARE_API_TOKEN` | secret | API token from the Edit Cloudflare Workers template, scoped to the instance account. The admin deploy also needs D1 Edit. If a deploy with a logs destination fails on the destination with an authorization error, add the Workers Observability permission. |
 | `CLOUDFLARE_D1_DATABASE_ID` | secret | The id of the D1 database, read by the build. The admin deploy also applies the migrations to it. |
@@ -283,7 +283,7 @@ REPO=$(gh repo view --json nameWithOwner -q .nameWithOwner)
 | PR version advisor | [`.github/workflows/version-advisor.yml`](../.github/workflows/version-advisor.yml) |
 | scripts/ tests | [`.github/workflows/test-scripts.yml`](../.github/workflows/test-scripts.yml) (PRs and pushes to `main`) |
 | package tests | [`.github/workflows/test-packages.yml`](../.github/workflows/test-packages.yml) (PRs and pushes to `main`; never gates a deploy) |
-| product site | [`site.md`](site.md): its tests, Pages deploy, scans and monitor |
+| product site | [`site.md`](site.md): its tests, Pages deploy and scans |
 | Run the script tests | `npm run test:scripts` |
 | Run the package tests | `npm test` |
 | Lint the workflows | `npm run lint:workflows` (needs `brew install actionlint`) |

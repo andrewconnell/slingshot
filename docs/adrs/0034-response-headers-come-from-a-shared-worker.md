@@ -48,7 +48,6 @@ Positive Impacts:
 
 - The site sends the headers and the markdown, and a new page needs no change to the Worker.
 - An inline script needs no hash, because each response has its own nonce.
-- The daily check of the live site fails when a header or the markdown goes missing.
 
 Trade-Offs:
 
