@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   certificateCheck,
+  checkHeaders,
   checkHttpsRedirect,
+  checkMarkdown,
   checkStatus,
   DEFAULT_URL,
   findOpenIssue,
@@ -23,14 +25,27 @@ const SITE = "https://slingshot.andrewconnell.com/";
 const NOW = new Date("2026-12-21T12:00:00Z");
 const noWait = { sleep: async () => {}, delayMs: 0 };
 
-const res = (status: number, location?: string): Response => ({ status, headers: { get: (n) => (n.toLowerCase() === "location" ? (location ?? null) : null) } });
+const withHeaders = (status: number, headers: Record<string, string>): Response => ({ status, headers: new Headers(headers) });
+const res = (status: number, location?: string): Response => withHeaders(status, location === undefined ? {} : { location });
 
-/** A fetcher answering from a table of url -> responses, the last one repeating. */
+/** What the shared Worker adds to a page. */
+const PAGE = {
+  "strict-transport-security": "max-age=31536000",
+  "x-content-type-options": "nosniff",
+  "x-frame-options": "DENY",
+  "referrer-policy": "strict-origin-when-cross-origin",
+  link: `<${SITE}index.md>; rel="alternate"; type="text/markdown", <${SITE}llms.txt>; rel="describedby"`,
+  vary: "Accept-Encoding, Accept",
+  "content-security-policy-report-only": "default-src 'self'; script-src 'nonce-abc'",
+};
+const MARKDOWN = withHeaders(200, { "content-type": "text/markdown; charset=utf-8" });
+
+/** A fetcher answering from a table of url -> responses, the last one repeating. A request with an Accept is "url accept". */
 function fakeFetch(table: Record<string, Response[]>): Fetcher & { calls: string[] } {
   const calls: string[] = [];
-  const f = (async (url: string) => {
+  const f = (async (url: string, accept?: string) => {
     calls.push(url);
-    const answers = table[url];
+    const answers = table[accept ? `${url} ${accept}` : url];
     if (!answers) throw new Error(`fetch failed: ${url}`);
     return answers.length > 1 ? (answers.shift() as Response) : (answers[0] as Response);
   }) as Fetcher & { calls: string[] };
@@ -40,7 +55,8 @@ function fakeFetch(table: Record<string, Response[]>): Fetcher & { calls: string
 
 const healthy = () =>
   fakeFetch({
-    [SITE]: [res(200)],
+    [SITE]: [withHeaders(200, PAGE)],
+    [`${SITE} text/markdown`]: [MARKDOWN],
     [`${SITE}llms.txt`]: [res(200)],
     [`${SITE}index.md`]: [res(200)],
     [`${SITE}robots.txt`]: [res(200)],
@@ -116,6 +132,44 @@ describe("checkHttpsRedirect", () => {
   });
 });
 
+describe("checkHeaders", () => {
+  const once = { attempts: 1, ...noWait };
+  const check = (headers: Record<string, string>) => checkHeaders(fakeFetch({ [SITE]: [withHeaders(200, headers)] }), SITE, once);
+
+  it("passes with the policy report-only or enforced", async () => {
+    expect(await check(PAGE)).toEqual({ name: `Response headers of ${SITE}`, ok: true, detail: "all present" });
+    const { "content-security-policy-report-only": policy, ...rest } = PAGE;
+    expect((await check({ ...rest, "content-security-policy": policy })).ok).toBe(true);
+  });
+
+  it.each(Object.keys(PAGE))("fails without %s, and names it", async (name) => {
+    const c = await check(Object.fromEntries(Object.entries(PAGE).filter(([key]) => key !== name)));
+    expect(c.ok).toBe(false);
+    expect(c.detail).toContain(name.replace("-report-only", ""));
+  });
+
+  it("fails on a wrong value", async () => {
+    expect((await check({ ...PAGE, vary: "Accept-Encoding" })).detail).toContain("vary");
+    expect((await check({ ...PAGE, "strict-transport-security": "max-age=0" })).detail).toContain("strict-transport-security");
+    expect((await check({ ...PAGE, "content-security-policy-report-only": "default-src 'self'" })).detail).toContain("content-security-policy");
+  });
+});
+
+describe("checkMarkdown", () => {
+  const once = { attempts: 1, ...noWait };
+  const check = (answer: Response) => checkMarkdown(fakeFetch({ [`${SITE} text/markdown`]: [answer] }), SITE, once);
+
+  it("passes when the page answers with markdown", async () => {
+    expect(await check(MARKDOWN)).toEqual({ name: `GET ${SITE} as markdown`, ok: true, detail: "HTTP 200, text/markdown; charset=utf-8" });
+  });
+
+  it("fails on HTML, on no type and on an error", async () => {
+    expect((await check(withHeaders(200, { "content-type": "text/html" }))).detail).toContain("text/html");
+    expect((await check(res(200))).detail).toContain("no Content-Type");
+    expect((await check(withHeaders(404, { "content-type": "text/markdown" }))).ok).toBe(false);
+  });
+});
+
 describe("certificateCheck", () => {
   const host = "slingshot.andrewconnell.com";
   it("passes with more than 14 days left", () => {
@@ -136,7 +190,7 @@ describe("certificateCheck", () => {
 });
 
 describe("runChecks", () => {
-  it("checks the five files, the redirect and the certificate, in order", async () => {
+  it("checks the five files, the headers, the markdown, the redirect and the certificate, in order", async () => {
     const readCert = vi.fn(async () => new Date("2027-03-01T00:00:00Z"));
     const checks = await runChecks(SITE.slice(0, -1), { fetcher: healthy(), readCert, now: () => NOW, retry: noWait });
     expect(checks.map((c) => c.name)).toEqual([
@@ -145,11 +199,18 @@ describe("runChecks", () => {
       `GET ${SITE}index.md`,
       `GET ${SITE}robots.txt`,
       `GET ${SITE}sitemap.xml`,
+      `Response headers of ${SITE}`,
+      `GET ${SITE} as markdown`,
       "http://slingshot.andrewconnell.com/ redirects to https",
       "TLS certificate for slingshot.andrewconnell.com",
     ]);
     expect(checks.every((c) => c.ok)).toBe(true);
     expect(readCert).toHaveBeenCalledWith("slingshot.andrewconnell.com");
+  });
+
+  it("does not expect the shared Worker on another domain", async () => {
+    const checks = await runChecks("https://example.com/", { fetcher: async () => res(200), readCert: async () => new Date("2027-03-01"), now: () => NOW, retry: { attempts: 1, ...noWait } });
+    expect(checks.map((c) => c.name).filter((name) => /headers|markdown/.test(name))).toEqual([]);
   });
 
   it("reports a certificate it cannot read", async () => {

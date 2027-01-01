@@ -1,4 +1,5 @@
 // Checks the live product site: the page and its agent files answer 200,
+// the page has the headers and the markdown that the shared Worker adds,
 // http:// redirects to https://, and the TLS certificate has more than
 // 14 days left. Prints a Markdown report (and appends it to the job
 // summary in Actions), and exits 1 when a check fails.
@@ -14,7 +15,7 @@ import { appendFileSync } from "node:fs";
 import { connect } from "node:tls";
 import { labelExists, parseCliArgs, renderReport, runChecks, syncIssue, type CertReader, type Fetcher, type Gh } from "./monitor/lib.mts";
 
-const fetcher: Fetcher = (url) => fetch(url, { redirect: "manual", signal: AbortSignal.timeout(30_000), headers: { "User-Agent": "product-site-monitor" } });
+const fetcher: Fetcher = (url, accept) => fetch(url, { redirect: "manual", signal: AbortSignal.timeout(30_000), headers: { "User-Agent": "product-site-monitor", ...(accept ? { Accept: accept } : {}) } });
 
 /** The certificate's notAfter, read from a TLS handshake that still completes when the chain is bad. */
 const readCert: CertReader = (host) =>

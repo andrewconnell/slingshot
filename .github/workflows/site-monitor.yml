@@ -1,10 +1,10 @@
 name: Monitor site
 
 # Checks the live product site once a day: the page, llms.txt, index.md,
-# robots.txt and sitemap.xml answer 200 (with retries), http:// redirects
-# to https://, and the TLS certificate GitHub Pages renews has more than
-# 14 days left. A renewal can fail silently, for example if the CNAME is
-# ever proxied through Cloudflare.
+# robots.txt and sitemap.xml answer 200 (with retries), the page has the
+# headers and the markdown that the shared Worker adds, http:// redirects
+# to https://, and the TLS certificate visitors get has more than 14 days
+# left.
 #
 # The checks are site/tools/monitor.mts (tested in site/test/), run
 # straight from the checkout with no install. A failure opens the
