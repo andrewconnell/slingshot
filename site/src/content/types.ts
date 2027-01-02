@@ -20,6 +20,7 @@ export interface SiteContent {
   features?: FeaturesSection;
   quickStart?: QuickStartSection;
   usedOn?: UsedOnSection;
+  faq?: FaqSection;
   footer: Footer;
   /**
    * The analytics the page loads. Set only when the build runs with
@@ -182,6 +183,18 @@ export interface CodeSnippet {
   value: string;
   /** Optional language label shown above the block, such as "bash" or "yaml". */
   language?: string;
+}
+
+export interface FaqSection extends SectionIntro {
+  /** 4 to 6 questions read best. */
+  items: FaqItem[];
+}
+
+export interface FaqItem {
+  /** Plain text that ends with "?". */
+  question: string;
+  /** One paragraph. Inline Markdown allowed. */
+  answer: string;
 }
 
 export interface UsedOnSection {

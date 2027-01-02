@@ -1,9 +1,14 @@
 // The page's JSON-LD: one @graph with the WebSite, the WebPage, the
-// SoftwareApplication it is about, and the Person who wrote it. The
+// SoftwareApplication it is about, the quick start as a HowTo, the
+// questions as a FAQPage, and the Person who wrote it. The
 // Person's @id is the one andrewconnell.com uses, so crawlers join the
 // two sites' graphs on it.
 import type { SiteData } from "../content/types.ts";
 import { absolute, plainText } from "./urls.ts";
+
+/** The ids that the page gives the two sections. */
+const QUICK_START_ID = "quick-start";
+const FAQ_ID = "faq";
 
 export type JsonLdNode = Record<string, unknown>;
 
@@ -69,7 +74,43 @@ export function buildJsonLd({ content, meta }: SiteData): { "@context": string; 
     ...(meta.keywords.length > 0 ? { keywords: meta.keywords.join(", ") } : {}),
     sameAs,
   };
-  return { "@context": "https://schema.org", "@graph": [website, webpage, image, software, person] };
+  // the quick start's steps, as the page shows them
+  const howTo: JsonLdNode[] = content.quickStart
+    ? [
+        {
+          "@type": "HowTo",
+          "@id": `${meta.url}#howto`,
+          url: absolute(meta.url, `#${QUICK_START_ID}`),
+          name: `Set up ${product.name}`,
+          ...(content.quickStart.intro ? { description: plainText(content.quickStart.intro) } : {}),
+          inLanguage: meta.language,
+          isPartOf: { "@id": ids.webpage },
+          about: { "@id": ids.software },
+          step: content.quickStart.steps.map(({ text, code }, index) => ({
+            "@type": "HowToStep",
+            position: index + 1,
+            text: [plainText(text), ...(code ? [code.value] : [])].join("\n\n"),
+          })),
+        },
+      ]
+    : [];
+  const faq: JsonLdNode[] = content.faq
+    ? [
+        {
+          "@type": "FAQPage",
+          "@id": `${meta.url}#faq`,
+          url: absolute(meta.url, `#${FAQ_ID}`),
+          inLanguage: meta.language,
+          isPartOf: { "@id": ids.webpage },
+          mainEntity: content.faq.items.map(({ question, answer }) => ({
+            "@type": "Question",
+            name: question,
+            acceptedAnswer: { "@type": "Answer", text: plainText(answer) },
+          })),
+        },
+      ]
+    : [];
+  return { "@context": "https://schema.org", "@graph": [website, webpage, image, software, ...howTo, ...faq, person] };
 }
 
 /** The JSON-LD as a <script> body. `<` is escaped so no value can close the tag. */

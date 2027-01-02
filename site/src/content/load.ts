@@ -21,6 +21,7 @@ import {
   type Analytics,
   type ArchitectureSection,
   type DiagramAsset,
+  type FaqSection,
   type FeaturesSection,
   type HeroAction,
   type HowItWorksSection,
@@ -520,6 +521,18 @@ function loadSections(root: string, values: Record<string, string | undefined>):
       ...(o.docsLink !== undefined ? { docsLink: r.link(o.docsLink, "docsLink") } : {}),
       ...(paths ? { paths } : {}),
     } satisfies QuickStartSection;
+  }
+
+  const faq = readSection(root, "faq", values);
+  if (faq) {
+    const r: Reader = new Reader(faq.rel);
+    const o = r.obj(faq.data, "front matter", SECTION_KEYS);
+    const items = parseBlocks(faq.body, faq.rel, faq.bodyLine).map((b) => {
+      if (Object.keys(b.attrs).length > 0) r.fail("", `"${b.title}" takes no {…} attributes`);
+      if (!b.title.endsWith("?")) r.fail("", `"${b.title}" must be a question that ends with "?"`);
+      return { question: b.title, answer: b.text };
+    });
+    out.faq = { ...intro(r, o), items } satisfies FaqSection;
   }
   return out;
 }

@@ -23,7 +23,7 @@ const minimal: SiteContent = {
 describe("App", () => {
   it("renders every section the content has, and no used-on list or Marketplace link", () => {
     const html = renderToStaticMarkup(<App content={real} />);
-    for (const id of ["how-it-works", "architecture", "features", "quick-start"]) expect(html).toContain(`id="${id}"`);
+    for (const id of ["how-it-works", "architecture", "features", "quick-start", "faq"]) expect(html).toContain(`id="${id}"`);
     expect(html).not.toContain('id="used-on-title"');
     expect(html).not.toContain("/marketplace/");
     expect(html).toContain('id="agent-runbook-title"');
@@ -47,10 +47,16 @@ describe("App", () => {
     expect(html).toContain("What you get.");
   });
 
+  it("ends the page with the questions, after the used-on list", () => {
+    const html = renderToStaticMarkup(<App content={{ ...real, usedOn: { sites: [{ name: "example.com", href: "https://example.com" }] } }} />);
+    const sections = [...html.matchAll(/<section[^>]*aria-labelledby="([^"]+)"/g)].map((m) => m[1]);
+    expect(sections.slice(-2)).toEqual(["used-on-title", "faq-title"]);
+  });
+
   it("renders only the hero, header and footer for minimal content", () => {
     const html = renderToStaticMarkup(<App content={minimal} />);
     expect(html).toContain("Does a thing");
-    for (const id of ["how-it-works", "architecture", "features", "quick-start", "used-on-title"]) expect(html).not.toContain(`id="${id}"`);
+    for (const id of ["how-it-works", "architecture", "features", "quick-start", "used-on-title", "faq"]) expect(html).not.toContain(`id="${id}"`);
     expect(html).not.toContain("Copy workflow line");
     expect(html).not.toContain('role="tablist"');
     expect(html).not.toContain("agent-runbook-title");

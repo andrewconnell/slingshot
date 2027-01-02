@@ -9,7 +9,7 @@ GitHub Pages publishes the site, and visitors reach it through Cloudflare ([How 
 | Path | What it is |
 | --- | --- |
 | `site/content/site.yml` | Metadata, links, the hero, the agent prompt, the screenshot and the footer. Also the robots.txt content signal (`contentSignal`), the document `llms.txt` copies blocks from (`includesFrom`) and the `analytics` block ([Analytics](#analytics)). |
-| `site/content/sections/*.md` | The sections: `how-it-works.md`, `architecture.md`, `features.md`, `quick-start.md`. A missing file drops its section and its header link. |
+| `site/content/sections/*.md` | The sections: `how-it-works.md`, `architecture.md`, `features.md`, `quick-start.md`, `faq.md`. A missing file drops its section and its header link. `faq.md` has no header link. |
 | `site/content/llms.txt` | The agent runbook, served at `/llms.txt` with blocks of [`setup.md`](setup.md) filled in ([The runbook](#the-runbook)). |
 | `site/content/diagrams/*.mmd` | The Mermaid sources of the diagrams ([Diagrams](#diagrams)). |
 | `site/content/images/` | The drawn diagrams and the screenshot, copied to `dist/images/`. |
@@ -46,7 +46,8 @@ The loader validates everything and fails the build with the file and the proble
 
 - Strings in `site.yml`, the section files and `llms.txt` can use `{{url}}`, `{{repo}}`, `{{npm}}` and `{{version}}`. `{{marketplace}}` also exists, for a product with `software.marketplaceUrl`; it is not set here, so using it fails the build.
 - Inline text accepts `code`, **bold** and `[links](https://example.com)`. Nothing else is parsed, and no HTML from the content is injected.
-- A section file is YAML front matter (`title`, optional `navLabel` and `intro`) and a body. `how-it-works.md` and `features.md` use `## Title` blocks with one paragraph each; a feature sets its icon with `{icon=shield}` after the title. `quick-start.md` uses `1.` list items, each one paragraph with an optional fenced code block indented four spaces. `architecture.md` is front matter only.
+- A section file is YAML front matter (`title`, optional `navLabel` and `intro`) and a body. `how-it-works.md` and `features.md` use `## Title` blocks with one paragraph each; a feature sets its icon with `{icon=shield}` after the title. `quick-start.md` uses `1.` list items, each one paragraph with an optional fenced code block indented four spaces. `faq.md` uses `## Question?` blocks with one paragraph each, and is the last section of the page. `architecture.md` is front matter only.
+- The JSON-LD has the steps of `quick-start.md` as a `HowTo` and the questions of `faq.md` as a `FAQPage`, so it says only what the page shows. An answer says only what the README or the docs say. Google shows no rich result for either on this site. They are for other search engines and for answer engines.
 - `how-it-works.md` and `architecture.md` name a diagram with `diagram` and describe it with `diagramAlt`. The architecture section requires one.
 - `paths` in `quick-start.md` splits the setup section in two: the agent card first, headed by `paths.agent`, then the manual steps, headed by `paths.manual`. The card's text and prompt are the `agent` block of `site.yml`.
 - Image widths and heights are read from the files. A light and dark pair must be the same size.
