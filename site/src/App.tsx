@@ -1,5 +1,6 @@
 import type { SiteContent } from "./content/types";
 import { Architecture, ARCHITECTURE_ID } from "./components/Architecture";
+import { Faq } from "./components/Faq";
 import { Features, FEATURES_ID } from "./components/Features";
 import { Footer } from "./components/Footer";
 import { Header, type NavItem } from "./components/Header";
@@ -22,7 +23,7 @@ export function buildNav(content: SiteContent): NavItem[] {
 }
 
 export function App({ content }: { content: SiteContent }) {
-  const { product, hero, agent, screenshot, howItWorks, architecture, features, quickStart, usedOn, footer, analytics } = content;
+  const { product, hero, agent, screenshot, howItWorks, architecture, features, quickStart, usedOn, faq, footer, analytics } = content;
   return (
     <div id="top">
       <Header product={product} nav={buildNav(content)} />
@@ -34,6 +35,7 @@ export function App({ content }: { content: SiteContent }) {
         {features && <Features section={features} />}
         {quickStart && <QuickStart section={quickStart} agent={agent} />}
         {usedOn && usedOn.sites.length > 0 && <UsedOn section={usedOn} />}
+        {faq && <Faq section={faq} />}
       </main>
       <Footer product={product} footer={footer} privacyNote={analytics?.privacyNote} />
     </div>
